@@ -41,3 +41,15 @@ endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(render PRIVATE -Wall -Wextra)
 endif()
+
+# Desktop copy of the Warps bootloader's receiver, to check firmware WAVs
+# before playing them into a module.
+add_executable(qpsk_decode
+  src/qpsk_decode.cc
+  "${EURORACK_DIR}/stm_audio_bootloader/qpsk/demodulator.cc"
+  "${EURORACK_DIR}/stm_audio_bootloader/qpsk/packet_decoder.cc")
+target_include_directories(qpsk_decode PRIVATE "${EURORACK_DIR}" src)
+target_compile_definitions(qpsk_decode PRIVATE TEST _USE_MATH_DEFINES)
+if(WIN32)
+  target_compile_definitions(qpsk_decode PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
