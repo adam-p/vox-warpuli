@@ -51,8 +51,10 @@ class LpcAnalyzer {
  public:
   // lag_window_hz: width of the Gaussian lag window, which smooths the
   // estimated spectrum so the fit follows formants rather than harmonics.
-  void Init(float sample_rate, int order, float lag_window_hz) {
+  // estimate_voicing: compute LpcFrame::noise (otherwise left at 0).
+  void Init(float sample_rate, int order, float lag_window_hz, bool estimate_voicing) {
     order_ = order;
+    estimate_voicing_ = estimate_voicing;
     std::fill(pre_emphasized_, pre_emphasized_ + kWindow, 0.0f);
     std::fill(raw_, raw_ + kWindow, 0.0f);
     pre_emphasis_state_ = 0.0f;
@@ -92,6 +94,8 @@ class LpcAnalyzer {
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
     float error = Levinson(r, order_, frame->k);
     frame->gain = sqrtf(error / window_power_);
+    frame->noise = 0.0f;
+    if (!estimate_voicing_) return;
 
     // Voicing from the zero-crossing rate of the raw signal: vowels cross
     // zero rarely, fricatives (s, sh, f) cross it constantly.
@@ -105,6 +109,7 @@ class LpcAnalyzer {
 
  private:
   int order_;
+  bool estimate_voicing_;
   float pre_emphasized_[kWindow];
   float raw_[kWindow];
   float window_[kWindow];
@@ -133,8 +138,8 @@ class LpcVocoder {
     sample_rate_ = sample_rate;
     modulator_order_ = modulator_order;
     carrier_order_ = carrier_order;
-    modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz);
-    carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz);
+    modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz, true);
+    carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz, false);
     current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
     std::fill(whiten_state_, whiten_state_ + kMaxOrder + 1, 0.0f);
     std::fill(synth_state_, synth_state_ + kMaxOrder + 1, 0.0f);
