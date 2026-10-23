@@ -1,0 +1,287 @@
+// LPC cross-synthesis vocoder (float prototype).
+//
+// Every kHop samples, the modulator's spectral envelope is estimated with
+// linear prediction (autocorrelation + Levinson-Durbin) and stored as
+// reflection coefficients in an LpcFrame. The carrier is whitened with its own
+// low-order LPC filter, so that any carrier becomes a flat excitation, then
+// shaped by the modulator's all-pole filter. Unvoiced modulator frames (s, t,
+// sh...) blend in noise.
+//
+// Frames can be recorded and replayed at any speed or direction, independently
+// of the carrier.
+
+#ifndef VOCODER_LAB_LPC_VOCODER_H_
+#define VOCODER_LAB_LPC_VOCODER_H_
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+const int kMaxOrder = 48;
+const int kHop = 256;
+const int kWindow = 768;
+
+struct LpcFrame {
+  float k[kMaxOrder + 1];  // Reflection coefficients, k[1..order].
+  float gain;              // RMS of the modulator's prediction error.
+  float noise;             // 0 = voiced, 1 = unvoiced.
+};
+
+// Levinson-Durbin recursion: r[0..order] -> k[1..order]. Returns the
+// prediction error power.
+inline float Levinson(const float* r, int order, float* k) {
+  float a[kMaxOrder + 1] = { 0 }, previous[kMaxOrder + 1];
+  float error = r[0];
+  for (int i = 1; i <= order; ++i) {
+    float acc = r[i];
+    for (int j = 1; j < i; ++j) acc += a[j] * r[i - j];
+    float ki = error > 1e-12f ? -acc / error : 0.0f;
+    ki = std::max(-0.999f, std::min(0.999f, ki));
+    k[i] = ki;
+    std::copy(a, a + i, previous);
+    a[i] = ki;
+    for (int j = 1; j < i; ++j) a[j] = previous[j] + ki * previous[i - j];
+    error *= 1.0f - ki * ki;
+  }
+  return std::max(error, 0.0f);
+}
+
+class LpcAnalyzer {
+ public:
+  // lag_window_hz: width of the Gaussian lag window, which smooths the
+  // estimated spectrum so the fit follows formants rather than harmonics.
+  void Init(float sample_rate, int order, float lag_window_hz) {
+    order_ = order;
+    std::fill(pre_emphasized_, pre_emphasized_ + kWindow, 0.0f);
+    std::fill(raw_, raw_ + kWindow, 0.0f);
+    pre_emphasis_state_ = 0.0f;
+    window_power_ = 0.0f;
+    for (int i = 0; i < kWindow; ++i) {
+      window_[i] = 0.5f - 0.5f * cosf(2.0f * float(M_PI) * (i + 0.5f) / kWindow);
+      window_power_ += window_[i] * window_[i];
+    }
+    for (int i = 0; i <= kMaxOrder; ++i) {
+      float x = 2.0f * float(M_PI) * lag_window_hz * i / sample_rate;
+      lag_window_[i] = expf(-0.5f * x * x);
+    }
+  }
+
+  // Consumes kHop new samples and analyzes the latest kWindow samples.
+  // pre_emphasized receives the kHop new samples after pre-emphasis.
+  void Analyze(const float* in, float* pre_emphasized, LpcFrame* frame) {
+    std::copy(pre_emphasized_ + kHop, pre_emphasized_ + kWindow, pre_emphasized_);
+    std::copy(raw_ + kHop, raw_ + kWindow, raw_);
+    for (int i = 0; i < kHop; ++i) {
+      float x = in[i];
+      float y = x - 0.95f * pre_emphasis_state_;
+      pre_emphasis_state_ = x;
+      pre_emphasized_[kWindow - kHop + i] = y;
+      raw_[kWindow - kHop + i] = x;
+      pre_emphasized[i] = y;
+    }
+    float windowed[kWindow];
+    for (int i = 0; i < kWindow; ++i) windowed[i] = pre_emphasized_[i] * window_[i];
+    float r[kMaxOrder + 1];
+    for (int lag = 0; lag <= order_; ++lag) {
+      float acc = 0.0f;
+      for (int i = lag; i < kWindow; ++i) acc += windowed[i] * windowed[i - lag];
+      r[lag] = acc * lag_window_[lag];
+    }
+    r[0] *= 1.0001f;  // White noise correction.
+    std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
+    float error = Levinson(r, order_, frame->k);
+    frame->gain = sqrtf(error / window_power_);
+
+    // Voicing from the zero-crossing rate of the raw signal: vowels cross
+    // zero rarely, fricatives (s, sh, f) cross it constantly.
+    int crossings = 0;
+    for (int i = 1; i < kWindow; ++i) {
+      crossings += (raw_[i] >= 0.0f) != (raw_[i - 1] >= 0.0f);
+    }
+    float zero_crossing_rate = float(crossings) / kWindow;
+    frame->noise = std::max(0.0f, std::min(1.0f, (zero_crossing_rate - 0.15f) / 0.15f));
+  }
+
+ private:
+  int order_;
+  float pre_emphasized_[kWindow];
+  float raw_[kWindow];
+  float window_[kWindow];
+  float window_power_;
+  float lag_window_[kMaxOrder + 1];
+  float pre_emphasis_state_;
+};
+
+class LpcVocoder {
+ public:
+  struct Settings {
+    bool freeze = false;          // Hold the current frame (shape and level).
+    float sibilance = 1.0f;       // Noise blended in unvoiced frames.
+    float breath = 0.0f;          // Noise always blended in.
+    float tone_hz = 1000.0f;      // Corner of the output first-order shelf.
+    float tone = 0.25f;           // Shelf gain above tone_hz: 1 = flat,
+                                  // 0 = low-pass. 0.25 matches the Warps
+                                  // filter bank's spectral balance.
+    float dispersion = 0.0f;      // All-pass smearing of the excitation, 0..1.
+    bool use_playback = false;    // Use recorded frames instead of live input.
+    float playback_speed = 1.0f;  // Frames per hop; negative plays backwards.
+  };
+
+  void Init(float sample_rate, int modulator_order, int carrier_order,
+            float lag_window_hz = 80.0f) {
+    sample_rate_ = sample_rate;
+    modulator_order_ = modulator_order;
+    carrier_order_ = carrier_order;
+    modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz);
+    carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz);
+    current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
+    std::fill(whiten_state_, whiten_state_ + kMaxOrder + 1, 0.0f);
+    std::fill(synth_state_, synth_state_ + kMaxOrder + 1, 0.0f);
+    std::fill(dispersion_x_, dispersion_x_ + kDispersionStages, 0.0f);
+    std::fill(dispersion_y_, dispersion_y_ + kDispersionStages, 0.0f);
+    de_emphasis_state_ = 0.0f;
+    tone_state_ = 0.0f;
+    noise_state_ = 12345;
+    recording_.clear();
+    playback_position_ = 0.0f;
+  }
+
+  // Processes exactly kHop samples. When record is set, the modulator's frame
+  // is appended to the recording.
+  void Process(const float* modulator, const float* carrier, float* out,
+               const Settings& s, bool record) {
+    LpcFrame live;
+    float unused[kHop];
+    modulator_analyzer_.Analyze(modulator, unused, &live);
+    if (record) recording_.push_back(live);
+
+    previous_ = current_;
+    if (!s.freeze) {
+      current_ = s.use_playback && !recording_.empty()
+          ? PlaybackFrame(s.playback_speed)
+          : live;
+    }
+
+    float carrier_pre_emphasized[kHop];
+    carrier_previous_ = carrier_current_;
+    carrier_analyzer_.Analyze(carrier, carrier_pre_emphasized, &carrier_current_);
+
+    const float tone_coefficient = 1.0f - expf(-2.0f * float(M_PI) * s.tone_hz / sample_rate_);
+    for (int n = 0; n < kHop; ++n) {
+      float t = (n + 1.0f) / kHop;
+      float carrier_k[kMaxOrder + 1], modulator_k[kMaxOrder + 1];
+      for (int i = 1; i <= carrier_order_; ++i) {
+        carrier_k[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t);
+      }
+      for (int i = 1; i <= modulator_order_; ++i) {
+        modulator_k[i] = Lerp(previous_.k[i], current_.k[i], t);
+      }
+      float carrier_gain = Lerp(carrier_previous_.gain, carrier_current_.gain, t);
+      float modulator_gain = Lerp(previous_.gain, current_.gain, t);
+      float noise_amount = std::max(
+          s.breath, s.sibilance * Lerp(previous_.noise, current_.noise, t));
+
+      // 1. Whiten the carrier into a flat, unit-RMS excitation.
+      float e = carrier_gain > 1e-4f
+          ? Whiten(carrier_pre_emphasized[n], carrier_k) / carrier_gain
+          : 0.0f;
+
+      // 2. Blend in noise (uniform, unit RMS) for unvoiced frames and breath.
+      noise_state_ = noise_state_ * 1664525u + 1013904223u;
+      float noise = (float(noise_state_ >> 8) / 16777216.0f - 0.5f) * 3.4641f;
+      e += (noise - e) * noise_amount;
+      e = Disperse(e, 0.75f * s.dispersion);
+
+      // 3. Shape with the modulator's envelope, then undo pre-emphasis.
+      float y = Synthesize(e * modulator_gain, modulator_k);
+      de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
+
+      // 4. Tone: first-order high shelf. Whitening removed the carrier's own
+      // high-frequency roll-off; this restores as much of it as wanted.
+      tone_state_ += tone_coefficient * (de_emphasis_state_ - tone_state_);
+      float shelved = tone_state_ + s.tone * (de_emphasis_state_ - tone_state_);
+      out[n] = tanhf(shelved * 1.5f) / 1.5f;
+    }
+  }
+
+  size_t recorded_frames() const { return recording_.size(); }
+
+ private:
+  static const int kDispersionStages = 8;
+
+  static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+  LpcFrame PlaybackFrame(float speed) {
+    const float length = float(recording_.size());
+    playback_position_ += speed;
+    while (playback_position_ < 0.0f) playback_position_ += length;
+    while (playback_position_ >= length) playback_position_ -= length;
+    size_t a = size_t(playback_position_), b = (a + 1) % recording_.size();
+    float t = playback_position_ - float(a);
+    LpcFrame f;
+    for (int i = 0; i <= kMaxOrder; ++i) {
+      f.k[i] = Lerp(recording_[a].k[i], recording_[b].k[i], t);
+    }
+    f.gain = Lerp(recording_[a].gain, recording_[b].gain, t);
+    f.noise = Lerp(recording_[a].noise, recording_[b].noise, t);
+    return f;
+  }
+
+  // Cascade of first-order all-passes: same magnitude spectrum, but each click
+  // in the excitation is smeared over a few milliseconds (as in the pulse
+  // dispersion filter of the MELP speech codec).
+  float Disperse(float x, float a) {
+    if (a == 0.0f) return x;
+    for (int i = 0; i < kDispersionStages; ++i) {
+      float y = -a * x + dispersion_x_[i] + a * dispersion_y_[i];
+      dispersion_x_[i] = x;
+      dispersion_y_[i] = y;
+      x = y;
+    }
+    return x;
+  }
+
+  // Lattice FIR: e = A(z) x.
+  float Whiten(float x, const float* k) {
+    float f = x, b = x;
+    for (int i = 1; i <= carrier_order_; ++i) {
+      float delayed = whiten_state_[i - 1];
+      whiten_state_[i - 1] = b;
+      float f_next = f + k[i] * delayed;
+      b = delayed + k[i] * f;
+      f = f_next;
+    }
+    return f;
+  }
+
+  // Lattice IIR: y = e / A(z). Stable as long as |k| < 1.
+  float Synthesize(float e, const float* k) {
+    float f = e;
+    for (int i = modulator_order_; i >= 1; --i) {
+      f -= k[i] * synth_state_[i - 1];
+      synth_state_[i] = synth_state_[i - 1] + k[i] * f;
+    }
+    synth_state_[0] = f;
+    return f;
+  }
+
+  float sample_rate_;
+  int modulator_order_;
+  int carrier_order_;
+  LpcAnalyzer modulator_analyzer_;
+  LpcAnalyzer carrier_analyzer_;
+  LpcFrame current_, previous_;
+  LpcFrame carrier_current_, carrier_previous_;
+  float whiten_state_[kMaxOrder + 1];
+  float synth_state_[kMaxOrder + 1];
+  float dispersion_x_[kDispersionStages];
+  float dispersion_y_[kDispersionStages];
+  float de_emphasis_state_;
+  float tone_state_;
+  uint32_t noise_state_;
+  std::vector<LpcFrame> recording_;
+  float playback_position_;
+};
+
+#endif  // VOCODER_LAB_LPC_VOCODER_H_
