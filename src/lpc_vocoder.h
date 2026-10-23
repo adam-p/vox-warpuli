@@ -7,16 +7,21 @@
 // shaped by the modulator's all-pole filter. Unvoiced modulator frames (s, t,
 // sh...) blend in noise.
 //
-// Frames can be recorded and replayed at any speed or direction, independently
-// of the carrier.
+// The work is split as a firmware runs it. Process() runs in the audio
+// interrupt: it synthesizes every sample and collects the inputs in hops.
+// Analyze() runs in the main loop: when a hop is complete, it analyzes both
+// signals. A frame analyzed from hop N is adopted at the start of hop N + 2
+// and reached by its end, so Analyze() has one hop to finish, and the spectral
+// envelope reaches the output two hops after the analysis window ends.
 
 #ifndef VOCODER_LAB_LPC_VOCODER_H_
 #define VOCODER_LAB_LPC_VOCODER_H_
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <vector>
 
 #include "stmlib/dsp/dsp.h"
 
@@ -26,7 +31,8 @@ const int kWindow = 768;
 
 struct LpcFrame {
   float k[kMaxOrder + 1];  // Reflection coefficients, k[1..order].
-  float gain;              // RMS of the modulator's prediction error.
+  float gain;              // RMS of the prediction error.
+  float rms;               // RMS of the input.
   float noise;             // 0 = voiced, 1 = unvoiced.
 };
 
@@ -72,17 +78,14 @@ class LpcAnalyzer {
   }
 
   // Consumes kHop new samples and analyzes the latest kWindow samples.
-  // pre_emphasized receives the kHop new samples after pre-emphasis.
-  void Analyze(const float* in, float* pre_emphasized, LpcFrame* frame) {
+  void Analyze(const float* in, LpcFrame* frame) {
     std::copy(pre_emphasized_ + kHop, pre_emphasized_ + kWindow, pre_emphasized_);
     std::copy(raw_ + kHop, raw_ + kWindow, raw_);
     for (int i = 0; i < kHop; ++i) {
       float x = in[i];
-      float y = x - 0.95f * pre_emphasis_state_;
+      pre_emphasized_[kWindow - kHop + i] = x - 0.95f * pre_emphasis_state_;
       pre_emphasis_state_ = x;
-      pre_emphasized_[kWindow - kHop + i] = y;
       raw_[kWindow - kHop + i] = x;
-      pre_emphasized[i] = y;
     }
     float windowed[kWindow];
     for (int i = 0; i < kWindow; ++i) windowed[i] = pre_emphasized_[i] * window_[i];
@@ -96,6 +99,12 @@ class LpcAnalyzer {
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
     float error = Levinson(r, order_, frame->k);
     frame->gain = sqrtf(error / window_power_);
+    float power = 0.0f;
+    for (int i = 0; i < kWindow; ++i) {
+      float x = raw_[i] * window_[i];
+      power += x * x;
+    }
+    frame->rms = sqrtf(power / window_power_);
     frame->noise = 0.0f;
     if (!estimate_voicing_) return;
 
@@ -131,8 +140,6 @@ class LpcVocoder {
                                   // 0 = low-pass. 0.25 matches the Warps
                                   // filter bank's spectral balance.
     float dispersion = 0.0f;      // All-pass smearing of the excitation, 0..1.
-    bool use_playback = false;    // Use recorded frames instead of live input.
-    float playback_speed = 1.0f;  // Frames per hop; negative plays backwards.
   };
 
   void Init(float sample_rate, int modulator_order, int carrier_order,
@@ -143,61 +150,55 @@ class LpcVocoder {
     modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz, true);
     carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz, false);
     current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
+    analyzed_ = carrier_analyzed_ = LpcFrame();
+    std::fill(carrier_k_, carrier_k_ + kMaxOrder + 1, 0.0f);
+    std::fill(modulator_k_, modulator_k_ + kMaxOrder + 1, 0.0f);
     std::fill(whiten_state_, whiten_state_ + kMaxOrder + 1, 0.0f);
     std::fill(synth_state_, synth_state_ + kMaxOrder + 1, 0.0f);
     std::fill(dispersion_x_, dispersion_x_ + kDispersionStages, 0.0f);
     std::fill(dispersion_y_, dispersion_y_ + kDispersionStages, 0.0f);
+    whitening_gain_ = previous_whitening_gain_ = 1.0f;
+    carrier_pre_emphasis_state_ = 0.0f;
     de_emphasis_state_ = 0.0f;
     tone_state_ = 0.0f;
     noise_state_ = 12345;
-    recording_.clear();
-    playback_position_ = 0.0f;
+    position_ = 0;
+    collecting_ = 0;
+    analysis_slot_ = 0;
+    analysis_pending_.store(false);
   }
 
-  // Processes exactly kHop samples. When record is set, the modulator's frame
-  // is appended to the recording.
-  void Process(const float* modulator, const float* carrier, float* out,
-               const Settings& s, bool record) {
-    LpcFrame live;
-    float unused[kHop];
-    modulator_analyzer_.Analyze(modulator, unused, &live);
-    if (record) recording_.push_back(live);
-
-    previous_ = current_;
-    if (!s.freeze) {
-      current_ = s.use_playback && !recording_.empty()
-          ? PlaybackFrame(s.playback_speed)
-          : live;
-    }
-
-    float carrier_pre_emphasized[kHop];
-    carrier_previous_ = carrier_current_;
-    carrier_analyzer_.Analyze(carrier, carrier_pre_emphasized, &carrier_current_);
-
+  // Audio interrupt side: processes size <= kHop samples. When a hop is
+  // complete, sets analysis_pending().
+  void Process(const float* modulator, const float* carrier, float* out, size_t size,
+               const Settings& s) {
     const float tone_coefficient = 1.0f - expf(-2.0f * float(M_PI) * s.tone_hz / sample_rate_);
-    float carrier_k[kMaxOrder + 1], modulator_k[kMaxOrder + 1];
-    for (int n = 0; n < kHop; ++n) {
+    for (size_t n = 0; n < size; ++n) {
+      hop_modulator_[collecting_][position_] = modulator[n];
+      hop_carrier_[collecting_][position_] = carrier[n];
+      float carrier_pre_emphasized = carrier[n] - 0.95f * carrier_pre_emphasis_state_;
+      carrier_pre_emphasis_state_ = carrier[n];
+
       // Reflection coefficients step once per sub-block, reaching the current
       // frame on the last one; levels below are interpolated per sample.
-      if (n % kCoefficientSubBlock == 0) {
-        float t_k = float(n + kCoefficientSubBlock) / kHop;
+      if (position_ % kCoefficientSubBlock == 0) {
+        float t_k = float(position_ + kCoefficientSubBlock) / kHop;
         for (int i = 1; i <= carrier_order_; ++i) {
-          carrier_k[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t_k);
+          carrier_k_[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t_k);
         }
         for (int i = 1; i <= modulator_order_; ++i) {
-          modulator_k[i] = Lerp(previous_.k[i], current_.k[i], t_k);
+          modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
         }
       }
-      float t = (n + 1.0f) / kHop;
-      float carrier_gain = Lerp(carrier_previous_.gain, carrier_current_.gain, t);
+      float t = (position_ + 1.0f) / kHop;
+      float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
       float modulator_gain = Lerp(previous_.gain, current_.gain, t);
       float noise_amount = std::max(
           s.breath, s.sibilance * Lerp(previous_.noise, current_.noise, t));
 
-      // 1. Whiten the carrier into a flat, unit-RMS excitation.
-      float e = carrier_gain > 1e-4f
-          ? Whiten(carrier_pre_emphasized[n], carrier_k) / carrier_gain
-          : 0.0f;
+      // 1. Whiten the carrier into a flat excitation at the carrier's own
+      // level, which follows the carrier sample by sample.
+      float e = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain * kExcitationGain;
 
       // 2. Blend in noise (uniform, unit RMS) for unvoiced frames and breath.
       noise_state_ = noise_state_ * 1664525u + 1013904223u;
@@ -206,7 +207,7 @@ class LpcVocoder {
       e = Disperse(e, 0.75f * s.dispersion);
 
       // 3. Shape with the modulator's envelope, then undo pre-emphasis.
-      float y = Synthesize(e * modulator_gain, modulator_k);
+      float y = Synthesize(e * modulator_gain, modulator_k_);
       de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
 
       // 4. Tone: first-order high shelf. Whitening removed the carrier's own
@@ -214,32 +215,57 @@ class LpcVocoder {
       tone_state_ += tone_coefficient * (de_emphasis_state_ - tone_state_);
       float shelved = tone_state_ + s.tone * (de_emphasis_state_ - tone_state_);
       out[n] = stmlib::SoftClip(shelved * 1.5f) / 1.5f;
+
+      if (++position_ == kHop) {
+        position_ = 0;
+        StartHop(s.freeze);
+      }
     }
   }
 
-  size_t recorded_frames() const { return recording_.size(); }
+  // True from the end of a hop until Analyze() has run on it.
+  bool analysis_pending() const { return analysis_pending_.load(std::memory_order_acquire); }
+
+  // Main loop side: analyzes the last complete hop. Must finish before
+  // Process() completes the next hop; if it is late, the frames in use are
+  // held for a hop, and an analysis still running when a second hop completes
+  // reads a hop buffer that is being overwritten.
+  void Analyze() {
+    const int slot = analysis_slot_;
+    modulator_analyzer_.Analyze(hop_modulator_[slot], &analyzed_);
+    carrier_analyzer_.Analyze(hop_carrier_[slot], &carrier_analyzed_);
+    analysis_pending_.store(false, std::memory_order_release);
+  }
 
  private:
   static const int kDispersionStages = 8;
   static const int kCoefficientSubBlock = 16;  // 0.5 ms at 32 kHz.
+  // Makeup gain on the excitation: brings the lab's chord carrier to the
+  // output level of a unit-RMS excitation. To be set on hardware against a
+  // typical carrier through the Level 1 amplifier.
+  static constexpr float kExcitationGain = 6.0f;
   static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
-  LpcFrame PlaybackFrame(float speed) {
-    const float length = float(recording_.size());
-    playback_position_ += speed;
-    while (playback_position_ < 0.0f) playback_position_ += length;
-    while (playback_position_ >= length) playback_position_ -= length;
-    size_t a = size_t(playback_position_), b = (a + 1) % recording_.size();
-    float t = playback_position_ - float(a);
-    LpcFrame f;
-    for (int i = 0; i <= kMaxOrder; ++i) {
-      f.k[i] = Lerp(recording_[a].k[i], recording_[b].k[i], t);
+  // At a hop boundary: adopts the frames analyzed from the hop before last,
+  // and hands the hop just completed to Analyze().
+  void StartHop(bool freeze) {
+    previous_ = current_;
+    carrier_previous_ = carrier_current_;
+    previous_whitening_gain_ = whitening_gain_;
+    if (!analysis_pending_.load(std::memory_order_acquire)) {
+      if (!freeze) current_ = analyzed_;
+      carrier_current_ = carrier_analyzed_;
+      // Undoes the whitening's loss of level, which depends on the carrier's
+      // spectrum but not on its level. Held while the carrier is silent.
+      if (carrier_current_.gain > 1e-5f) {
+        whitening_gain_ = carrier_current_.rms / carrier_current_.gain;
+      }
     }
-    f.gain = Lerp(recording_[a].gain, recording_[b].gain, t);
-    f.noise = Lerp(recording_[a].noise, recording_[b].noise, t);
-    return f;
+    analysis_slot_ = collecting_;
+    collecting_ ^= 1;
+    analysis_pending_.store(true, std::memory_order_release);
   }
 
   // Cascade of first-order all-passes: same magnitude spectrum, but each click
@@ -285,17 +311,29 @@ class LpcVocoder {
   int carrier_order_;
   LpcAnalyzer modulator_analyzer_;
   LpcAnalyzer carrier_analyzer_;
+
+  // Written by Analyze(), read by StartHop() while no analysis is pending.
+  LpcFrame analyzed_, carrier_analyzed_;
+  float hop_modulator_[2][kHop];
+  float hop_carrier_[2][kHop];
+  int collecting_;     // Hop buffer that Process() fills.
+  int analysis_slot_;  // Hop buffer that Analyze() reads.
+  std::atomic<bool> analysis_pending_;
+
   LpcFrame current_, previous_;
   LpcFrame carrier_current_, carrier_previous_;
+  float carrier_k_[kMaxOrder + 1];
+  float modulator_k_[kMaxOrder + 1];
   float whiten_state_[kMaxOrder + 1];
   float synth_state_[kMaxOrder + 1];
   float dispersion_x_[kDispersionStages];
   float dispersion_y_[kDispersionStages];
+  float whitening_gain_, previous_whitening_gain_;
+  float carrier_pre_emphasis_state_;
   float de_emphasis_state_;
   float tone_state_;
   uint32_t noise_state_;
-  std::vector<LpcFrame> recording_;
-  float playback_position_;
+  int position_;  // Sample within the current hop.
 };
 
 #endif  // VOCODER_LAB_LPC_VOCODER_H_

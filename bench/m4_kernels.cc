@@ -19,7 +19,11 @@ void BenchLpcInit(void* memory) {
 void BenchLpcProcess(LpcVocoder* vocoder, const float* modulator,
                      const float* carrier, float* out) {
   const LpcVocoder::Settings settings;
-  vocoder->Process(modulator, carrier, out, settings, false);
+  vocoder->Process(modulator, carrier, out, kHop, settings);
+}
+
+void BenchLpcAnalyze(LpcVocoder* vocoder) {
+  vocoder->Analyze();
 }
 
 void BenchSaturatingAmplifierInit(void* memory) {

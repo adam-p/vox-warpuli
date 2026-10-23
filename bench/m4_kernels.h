@@ -21,9 +21,12 @@ extern const unsigned kSizeofSrcDown3;
 extern const unsigned kSizeofSrcUp3;
 
 void BenchLpcInit(void* memory);
-// One hop (kHop samples at 32 kHz) with the default settings.
+// The audio interrupt's share of one hop: Process() on kHop samples at
+// 32 kHz with the default settings, ending at a hop boundary.
 void BenchLpcProcess(LpcVocoder* vocoder, const float* modulator,
                      const float* carrier, float* out);
+// The main loop's share of one hop: Analyze() on the hop just completed.
+void BenchLpcAnalyze(LpcVocoder* vocoder);
 
 void BenchSaturatingAmplifierInit(void* memory);
 // Calibration reference: the Warps source states this costs 5.8% CPU per

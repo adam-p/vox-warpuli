@@ -8,7 +8,6 @@
 //          lpc:        [--order 40] [--carrier-order 4] [--lag-window-hz 80]
 //                      [--tone 0.25] [--tone-hz 1000] [--dispersion 0]
 //                      [--breath 0] [--sibilance 1]
-//                      [--replay-speed <frames per hop>]
 //
 // Input WAVs must be mono 16-bit at the method's sample rate.
 
@@ -126,31 +125,23 @@ std::vector<float> RenderFilterBank(const std::vector<float>& modulator,
   return out;
 }
 
+// Runs the vocoder as the firmware does: Process() on 20-sample blocks (one
+// 60-sample Warps block at 32 kHz), and Analyze() between blocks whenever a
+// hop is complete. The firmware's main loop runs Analyze() at some point in
+// the following hop instead; the output is the same, because the frames are
+// only adopted at the next hop boundary.
 std::vector<float> RenderLpc(const std::vector<float>& modulator,
                              const std::vector<float>& carrier, int order,
                              int carrier_order, float lag_window_hz,
-                             const LpcVocoder::Settings& settings, bool replay) {
+                             const LpcVocoder::Settings& settings) {
+  const size_t kBlockSize = 20;
   LpcVocoder vocoder;
   vocoder.Init(kLpcSampleRate, order, carrier_order, lag_window_hz);
-  size_t n = modulator.size() / kHop * kHop;
+  size_t n = modulator.size() / kBlockSize * kBlockSize;
   std::vector<float> out(n);
-  if (replay) {
-    // First pass records the modulator as frames; the carrier is irrelevant.
-    std::vector<float> silence(kHop, 0.0f), discard(kHop);
-    for (size_t i = 0; i < n; i += kHop) {
-      vocoder.Process(&modulator[i], silence.data(), discard.data(),
-                      LpcVocoder::Settings(), true);
-    }
-    std::vector<float> zeros(kHop, 0.0f);
-    LpcVocoder::Settings playback = settings;
-    playback.use_playback = true;
-    for (size_t i = 0; i < n; i += kHop) {
-      vocoder.Process(zeros.data(), &carrier[i], &out[i], playback, false);
-    }
-  } else {
-    for (size_t i = 0; i < n; i += kHop) {
-      vocoder.Process(&modulator[i], &carrier[i], &out[i], settings, false);
-    }
+  for (size_t i = 0; i < n; i += kBlockSize) {
+    vocoder.Process(&modulator[i], &carrier[i], &out[i], kBlockSize, settings);
+    if (vocoder.analysis_pending()) vocoder.Analyze();
   }
   return out;
 }
@@ -183,15 +174,13 @@ int main(int argc, char** argv) {
       s.dispersion = args.GetFloat("dispersion", s.dispersion);
       s.breath = args.GetFloat("breath", s.breath);
       s.sibilance = args.GetFloat("sibilance", s.sibilance);
-      bool replay = args.Has("replay-speed");
-      s.playback_speed = args.GetFloat("replay-speed", 1.0f);
       int order = static_cast<int>(args.GetFloat("order", 40.0f));
       int carrier_order = static_cast<int>(args.GetFloat("carrier-order", 4.0f));
       if (order < 1 || order > kMaxOrder || carrier_order < 1 || carrier_order > kMaxOrder) {
         throw std::runtime_error("orders must be between 1 and " + std::to_string(kMaxOrder));
       }
       out = RenderLpc(modulator, carrier, order, carrier_order,
-                      args.GetFloat("lag-window-hz", 80.0f), s, replay);
+                      args.GetFloat("lag-window-hz", 80.0f), s);
     } else {
       throw std::runtime_error("--method must be filterbank or lpc");
     }

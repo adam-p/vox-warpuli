@@ -63,9 +63,7 @@ target_link_options(warps_bench PRIVATE
   "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/warps_bench.map"
   -Wl,--gc-sections
   # stm32f4xx_flash_application_large.ld plus a section for .ARM.exidx.
-  -T "${CMAKE_CURRENT_SOURCE_DIR}/warps_bench.ld"
-  # std::vector in LpcVocoder pulls in malloc: nosys provides _sbrk & co.
-  --specs=nosys.specs)
+  -T "${CMAKE_CURRENT_SOURCE_DIR}/warps_bench.ld")
 
 add_custom_command(TARGET warps_bench POST_BUILD
   COMMAND ${CMAKE_OBJCOPY} -O binary warps_bench.elf warps_bench.bin

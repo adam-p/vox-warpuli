@@ -6,8 +6,8 @@
 // the result; the button steps through the results, shown by the main LED's
 // colour:
 //
-//   0 red      LPC hop, mean cycles               Hz = cycles / 1000
-//   1 yellow   LPC hop, max cycles                Hz = cycles / 1000
+//   0 red      LPC Process per hop, mean cycles   Hz = cycles / 1000
+//   1 yellow   LPC Analyze per hop, mean cycles   Hz = cycles / 1000
 //   2 green    SaturatingAmplifier, mean cycles   Hz = cycles / 10
 //   3 cyan     SrcDown3, mean cycles              Hz = cycles / 10
 //   4 blue     SrcUp3, mean cycles                Hz = cycles / 10
@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
 #include "bench_data.h"
 #include "m4_kernels.h"
@@ -96,19 +95,20 @@ void RunBenchmarks() {
 
   LpcVocoder* vocoder = reinterpret_cast<LpcVocoder*>(vocoder_memory);
   BenchLpcInit(vocoder);
-  float lpc_sum = 0.0f, lpc_max = 0.0f;
+  float process_sum = 0.0f, analyze_sum = 0.0f;
   for (size_t hop = 0; hop < kBenchWarmupHops + kBenchMeasuredHops; ++hop) {
     size_t offset = hop * kHop;
-    float cycles = measure([=] {
+    float process = measure([=] {
       BenchLpcProcess(vocoder, modulator + offset, carrier + offset, out + offset);
     });
+    float analyze = measure([=] { BenchLpcAnalyze(vocoder); });
     if (hop >= kBenchWarmupHops) {
-      lpc_sum += cycles;
-      lpc_max = std::max(lpc_max, cycles);
+      process_sum += process;
+      analyze_sum += analyze;
     }
   }
-  results[0] = lpc_sum / kBenchMeasuredHops;
-  results[1] = lpc_max;
+  results[0] = process_sum / kBenchMeasuredHops;
+  results[1] = analyze_sum / kBenchMeasuredHops;
 
   SaturatingAmplifier* amplifier = reinterpret_cast<SaturatingAmplifier*>(amplifier_memory);
   BenchSaturatingAmplifierInit(amplifier);
@@ -166,19 +166,6 @@ void FillBuffer(Codec::Frame* input, Codec::Frame* output, size_t n) {
 }
 
 }  // namespace
-
-// std::vector (LpcVocoder's frame recording, unused here) references these
-// libstdc++ helpers, whose library versions throw and so pull in the C++
-// unwinder, which the stock linker script has no section for. With
-// exceptions disabled they are never reached.
-namespace std {
-void __throw_length_error(const char*) { while (1); }
-void __throw_bad_alloc() { while (1); }
-void __throw_bad_array_new_length() { while (1); }
-}  // namespace std
-void* operator new(size_t size) { return malloc(size); }
-void operator delete(void* pointer) noexcept { free(pointer); }
-void operator delete(void* pointer, size_t) noexcept { free(pointer); }
 
 // Interrupt handlers referenced by the startup code's vector table.
 extern "C" {

@@ -10,9 +10,9 @@ tables 3-1 and 7-1):
   - a load or store that directly follows a load or store costs one cycle
     less (pipelining);
   - a taken branch, call or return costs 2 cycles of pipeline refill.
-Flash wait states and bus contention are not modelled. The result is
-calibrated against warps::SaturatingAmplifier, which the Warps source states
-costs 5.8% CPU per channel.
+Flash wait states and bus contention are not modelled. CPU shares are
+estimated by scaling each kernel's model cycles by its hardware/model ratio,
+measured on a Warps with firmware/warps_bench (HARDWARE_RATIO).
 
 The emulated core is a Cortex-A15 in Thumb state: same Thumb-2 and VFPv4
 instructions, and Unicorn can enable its FPU directly. Only the instruction
@@ -53,7 +53,7 @@ CFLAGS = ['-g', '-O2', '-std=gnu++17', '-fasm', '-finline', '-finline-functions-
           '-mfloat-abi=hard', '-mfpu=fpv4-sp-d16', '-mthumb-interwork', '-funroll-loops',
           '-fno-exceptions', '-fno-rtti', '-DGCC_ARMCM4', '-DSTM32F40_41xxx', '-DSTM32F4XX',
           '-DARM_MATH_CM4', '-D__FPU_PRESENT', f'-I{EURORACK}', f'-I{ROOT / "src"}']
-ENTRY_POINTS = ['BenchLpcInit', 'BenchLpcProcess', 'BenchSaturatingAmplifierInit',
+ENTRY_POINTS = ['BenchLpcInit', 'BenchLpcProcess', 'BenchLpcAnalyze', 'BenchSaturatingAmplifierInit',
                 'BenchSaturatingAmplifier', 'BenchSrcInit', 'BenchSrcDown3', 'BenchSrcUp3',
                 'kSizeofLpcVocoder', 'kSizeofSaturatingAmplifier', 'kSizeofSrcDown3',
                 'kSizeofSrcUp3']
@@ -71,8 +71,12 @@ BLOCKS_PER_SECOND = 96000 / WARPS_BLOCK
 BLOCK_BUDGET = CPU_HZ / BLOCKS_PER_SECOND
 HOP = 256                             # kHop in src/lpc_vocoder.h.
 HOPS_PER_SECOND = 32000 / HOP
-STATED_AMPLIFIER_SHARE = 0.058        # warps/dsp/modulator.cc comment.
 STATED_NORMALIZATION_SHARE = 0.008    # warps/warps.cc comment.
+# Hardware cycles / model cycles per kernel, measured on a Warps with
+# firmware/warps_bench built from commit 7539a64 (LPC hop 517,410 vs 469,866;
+# SaturatingAmplifier 5,718 vs 5,267; SrcDown3 4,863 vs 4,537; SrcUp3 3,148
+# vs 3,084). Re-measure after changes that alter the code's shape.
+HARDWARE_RATIO = {'lpc': 1.10, 'amplifier': 1.09, 'src_down': 1.07, 'src_up': 1.02}
 TAKEN_BRANCH_PENALTY = 2
 
 LOADS = {'ldr', 'ldrh', 'ldrb', 'ldrsh', 'ldrsb', 'vldr'}
@@ -328,13 +332,16 @@ def main():
     out = emu.allocate(span * 4)
     vocoder = emu.allocate(emu.word('kSizeofLpcVocoder'))
     emu.call('BenchLpcInit', vocoder)
-    for hop in range(warmup):
-        emu.call('BenchLpcProcess', vocoder, modulator + hop * HOP * 4, carrier + hop * HOP * 4,
-                 out + hop * HOP * 4)
-    lpc = measure(emu, 'BenchLpcProcess',
-                  lambda i: (vocoder, modulator + (warmup + i) * HOP * 4,
-                             carrier + (warmup + i) * HOP * 4, out + (warmup + i) * HOP * 4),
-                  MEASURED_HOPS)
+    synthesis, analysis = [], []
+    for hop in range(warmup + MEASURED_HOPS):
+        offset = hop * HOP * 4
+        process = (vocoder, modulator + offset, carrier + offset, out + offset)
+        if hop < warmup:
+            emu.call('BenchLpcProcess', *process)
+            emu.call('BenchLpcAnalyze', vocoder)
+        else:
+            synthesis += measure(emu, 'BenchLpcProcess', lambda _: process, 1)
+            analysis += measure(emu, 'BenchLpcAnalyze', lambda _: (vocoder,), 1)
 
     amplifier = emu.allocate(emu.word('kSizeofSaturatingAmplifier'))
     emu.call('BenchSaturatingAmplifierInit', amplifier)
@@ -358,44 +365,49 @@ def main():
     emulated_out = np.frombuffer(emu.uc.mem_read(out, span * 4), dtype='<f4')
     print(f'Output RMS of the measured hops: {output_rms(emulated_out):.6f}')
 
-    lpc_hop = np.array([p.total() for p in lpc])
+    synthesis_hop = np.array([p.total() for p in synthesis])
+    analysis_hop = np.array([p.total() for p in analysis])
+    lpc_hop = synthesis_hop + analysis_hop
     amp_call = np.mean([p.total() for p in amp])
     down_call = np.mean([p.total() for p in src_down])
     up_call = np.mean([p.total() for p in src_up])
-    calibration = STATED_AMPLIFIER_SHARE * BLOCK_BUDGET / amp_call
 
-    print('Model cycles per call (uncalibrated)')
-    print(f'  LPC hop (256 samples @ 32 kHz): mean {lpc_hop.mean():,.0f}, max {lpc_hop.max():,.0f} '
-          f'over {MEASURED_HOPS} hops')
+    print(f'Model cycles per call (LPC: per hop of 256 samples @ 32 kHz, over {MEASURED_HOPS} hops)')
+    print(f'  LPC Process (audio interrupt): mean {synthesis_hop.mean():,.0f}, '
+          f'max {synthesis_hop.max():,.0f}')
+    print(f'  LPC Analyze (main loop):       mean {analysis_hop.mean():,.0f}, '
+          f'max {analysis_hop.max():,.0f}')
     print(f'  SaturatingAmplifier (60 samples): {amp_call:,.0f}')
     print(f'  SrcDown3 (60 -> 20 samples): {down_call:,.0f}   SrcUp3 (20 -> 60): {up_call:,.0f}')
-    print(f'\nCalibration: stated 5.8% of the {BLOCK_BUDGET:,.0f}-cycle block budget = '
-          f'{STATED_AMPLIFIER_SHARE * BLOCK_BUDGET:,.0f} cycles; model {amp_call:,.0f} '
-          f'-> factor {calibration:.2f}')
+
+    block_src_cycles = (2 * down_call * HARDWARE_RATIO['src_down']
+                        + up_call * HARDWARE_RATIO['src_up'])
+    block_stock_cycles = (2 * amp_call * HARDWARE_RATIO['amplifier']
+                          + STATED_NORMALIZATION_SHARE * BLOCK_BUDGET)
 
     def share(cycles_per_second):
-        return 100 * cycles_per_second * calibration / CPU_HZ
+        return 100 * cycles_per_second / CPU_HZ
 
-    lpc_share = share(lpc_hop.mean() * HOPS_PER_SECOND)
-    src_share = share((2 * down_call + up_call) * BLOCKS_PER_SECOND)
-    stock_share = 100 * (2 * STATED_AMPLIFIER_SHARE + STATED_NORMALIZATION_SHARE)
-    print('\nAverage CPU at 168 MHz (calibrated)')
+    lpc_share = share(lpc_hop.mean() * HARDWARE_RATIO['lpc'] * HOPS_PER_SECOND)
+    src_share = share(block_src_cycles * BLOCKS_PER_SECOND)
+    stock_share = share(block_stock_cycles * BLOCKS_PER_SECOND)
+    print('\nAverage CPU at 168 MHz (model cycles x HARDWARE_RATIO)')
     print(f'  LPC vocoder (order 40, carrier order 4):        {lpc_share:5.1f}%')
     print(f'  Sample-rate conversion (2 x down, 1 x up):      {src_share:5.1f}%')
-    print(f'  Stock: input amplifiers x2 + normalization:     {stock_share:5.1f}%  (stated in source)')
+    print(f'  Stock: input amplifiers x2 + normalization:     {stock_share:5.1f}%  '
+          f'(normalization as stated in source)')
     print(f'  Total:                                          {lpc_share + src_share + stock_share:5.1f}%')
 
-    block_other = (2 * down_call + up_call) * calibration + stock_share / 100 * BLOCK_BUDGET
-    whole_hop_block = lpc_hop.max() * calibration + block_other
-    spread_block = lpc_hop.max() * calibration * 20 / HOP + block_other
-    print(f'\nWorst 60-sample block, budget {BLOCK_BUDGET:,.0f} cycles')
-    print(f'  whole hop processed in one block: {whole_hop_block:,.0f} '
-          f'({100 * whole_hop_block / BLOCK_BUDGET:.0f}%)')
-    print(f'  hop spread evenly over blocks:    {spread_block:,.0f} '
-          f'({100 * spread_block / BLOCK_BUDGET:.0f}%)')
+    block_cycles = (synthesis_hop.max() * HARDWARE_RATIO['lpc'] * 20 / HOP
+                    + block_src_cycles + block_stock_cycles)
+    interrupt_share = block_cycles / BLOCK_BUDGET
+    print(f'\nAudio interrupt, per 60-sample block: {block_cycles:,.0f} of {BLOCK_BUDGET:,.0f} '
+          f'cycles ({100 * interrupt_share:.0f}%)')
+    analysis_ms = 1000 * analysis_hop.max() * HARDWARE_RATIO['lpc'] / (CPU_HZ * (1 - interrupt_share))
+    print(f'Main loop: Analyze takes {analysis_ms:.1f} ms of the {1000 / HOPS_PER_SECOND:.0f} ms hop')
 
     combined = Profile(listing)
-    for p in lpc:
+    for p in synthesis + analysis:
         combined.executed.update(p.executed)
         combined.pipelined.update(p.pipelined)
         combined.taken.update(p.taken)

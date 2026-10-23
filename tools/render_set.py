@@ -25,7 +25,6 @@ VARIANTS = [
     ('04_lpc_chord_tone', 'lpc', ['--carrier', 'chord']),
     ('05_lpc_chord_tone_dispersion', 'lpc', ['--carrier', 'chord', '--dispersion', '1']),
     ('06_lpc_saw_tone', 'lpc', ['--carrier', 'saw']),
-    ('07_lpc_chord_tone_replay_half', 'lpc', ['--carrier', 'chord', '--replay-speed', '0.5']),
 ]
 
 
