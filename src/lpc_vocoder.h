@@ -175,15 +175,20 @@ class LpcVocoder {
     carrier_analyzer_.Analyze(carrier, carrier_pre_emphasized, &carrier_current_);
 
     const float tone_coefficient = 1.0f - expf(-2.0f * float(M_PI) * s.tone_hz / sample_rate_);
+    float carrier_k[kMaxOrder + 1], modulator_k[kMaxOrder + 1];
     for (int n = 0; n < kHop; ++n) {
+      // Reflection coefficients step once per sub-block, reaching the current
+      // frame on the last one; levels below are interpolated per sample.
+      if (n % kCoefficientSubBlock == 0) {
+        float t_k = float(n + kCoefficientSubBlock) / kHop;
+        for (int i = 1; i <= carrier_order_; ++i) {
+          carrier_k[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t_k);
+        }
+        for (int i = 1; i <= modulator_order_; ++i) {
+          modulator_k[i] = Lerp(previous_.k[i], current_.k[i], t_k);
+        }
+      }
       float t = (n + 1.0f) / kHop;
-      float carrier_k[kMaxOrder + 1], modulator_k[kMaxOrder + 1];
-      for (int i = 1; i <= carrier_order_; ++i) {
-        carrier_k[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t);
-      }
-      for (int i = 1; i <= modulator_order_; ++i) {
-        modulator_k[i] = Lerp(previous_.k[i], current_.k[i], t);
-      }
       float carrier_gain = Lerp(carrier_previous_.gain, carrier_current_.gain, t);
       float modulator_gain = Lerp(previous_.gain, current_.gain, t);
       float noise_amount = std::max(
@@ -216,6 +221,8 @@ class LpcVocoder {
 
  private:
   static const int kDispersionStages = 8;
+  static const int kCoefficientSubBlock = 16;  // 0.5 ms at 32 kHz.
+  static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
