@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "stmlib/dsp/dsp.h"
+
 const int kMaxOrder = 48;
 const int kHop = 256;
 const int kWindow = 768;
@@ -206,7 +208,7 @@ class LpcVocoder {
       // high-frequency roll-off; this restores as much of it as wanted.
       tone_state_ += tone_coefficient * (de_emphasis_state_ - tone_state_);
       float shelved = tone_state_ + s.tone * (de_emphasis_state_ - tone_state_);
-      out[n] = tanhf(shelved * 1.5f) / 1.5f;
+      out[n] = stmlib::SoftClip(shelved * 1.5f) / 1.5f;
     }
   }
 
