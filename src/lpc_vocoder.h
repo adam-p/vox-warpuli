@@ -86,7 +86,7 @@ class LpcAnalyzer {
     }
     float windowed[kWindow];
     for (int i = 0; i < kWindow; ++i) windowed[i] = pre_emphasized_[i] * window_[i];
-    float r[kMaxOrder + 1];
+    float r[kMaxOrder + 1] = { 0.0f };
     for (int lag = 0; lag <= order_; ++lag) {
       float acc = 0.0f;
       for (int i = lag; i < kWindow; ++i) acc += windowed[i] * windowed[i - lag];

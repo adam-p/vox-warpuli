@@ -250,6 +250,34 @@ def chord(samples, sample_rate):
     return 0.18 * saw
 
 
+WARMUP_HOPS = 4
+MEASURED_HOPS = 6
+CALLS = 10  # Calls of the amplifier and converter kernels; the first is discarded.
+
+
+def bench_inputs():
+    """Inputs shared by this emulation and firmware/warps_bench, so that both
+    run the kernels on bit-identical data."""
+    modulator_32k, _ = eval_vocoder.load(str(INPUTS / 'modulator_32k.wav'))
+    modulator_96k, _ = eval_vocoder.load(str(INPUTS / 'modulator_96k.wav'))
+    span = (WARMUP_HOPS + MEASURED_HOPS) * HOP
+    start = 32000  # 1 s in: past the leading silence of the recording.
+    block_input = modulator_96k[96000:96000 + CALLS * WARPS_BLOCK]
+    return {
+        'modulator': modulator_32k[start:start + span].astype(np.float32),
+        # Quantized to 16 bits so that the desktop render sees identical input.
+        'carrier': (np.round(chord(span, 32000) * 32767) / 32768).astype(np.float32),
+        'amplifier_in': np.repeat(np.round(block_input * 32767), 2).astype(np.int16),
+        'src_in': block_input.astype(np.float32),
+    }
+
+
+def output_rms(samples):
+    """RMS of the measured hops' output: compared between emulation and hardware."""
+    measured = samples[WARMUP_HOPS * HOP:]
+    return float(np.sqrt(np.mean(np.square(measured, dtype=np.float64))))
+
+
 def write_wav(path, samples, sample_rate):
     pcm = np.clip(np.round(np.asarray(samples) * 32767), -32768, 32767).astype('<i2')
     with wave.open(str(path), 'wb') as w:
@@ -289,24 +317,15 @@ def measure(emulator, name, args, calls):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--hops', type=int, default=6, help='LPC hops to measure')
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     listing = Listing(build())
     emu = Emulator(listing)
+    inputs = bench_inputs()
+    warmup, span = WARMUP_HOPS, (WARMUP_HOPS + MEASURED_HOPS) * HOP
 
-    modulator_32k, _ = eval_vocoder.load(str(INPUTS / 'modulator_32k.wav'))
-    modulator_96k, _ = eval_vocoder.load(str(INPUTS / 'modulator_96k.wav'))
-    warmup = 4
-    start = 32000  # 1 s in: past the leading silence of the recording.
-    span = (warmup + args.hops) * HOP
-    modulator_samples = modulator_32k[start:start + span]
-    # Quantized to 16 bits so that the desktop render sees identical input.
-    carrier_samples = np.round(chord(span, 32000) * 32767) / 32768
-    modulator = emu.array(modulator_samples, np.float32)
-    carrier = emu.array(carrier_samples, np.float32)
+    modulator = emu.array(inputs['modulator'], np.float32)
+    carrier = emu.array(inputs['carrier'], np.float32)
     out = emu.allocate(span * 4)
-
     vocoder = emu.allocate(emu.word('kSizeofLpcVocoder'))
     emu.call('BenchLpcInit', vocoder)
     for hop in range(warmup):
@@ -315,28 +334,29 @@ def main():
     lpc = measure(emu, 'BenchLpcProcess',
                   lambda i: (vocoder, modulator + (warmup + i) * HOP * 4,
                              carrier + (warmup + i) * HOP * 4, out + (warmup + i) * HOP * 4),
-                  args.hops)
+                  MEASURED_HOPS)
 
     amplifier = emu.allocate(emu.word('kSizeofSaturatingAmplifier'))
     emu.call('BenchSaturatingAmplifierInit', amplifier)
-    stereo = np.repeat(np.round(modulator_96k[96000:96000 + 10 * WARPS_BLOCK] * 32767), 2)
-    amplifier_in = emu.array(stereo, np.int16)
+    amplifier_in = emu.array(inputs['amplifier_in'], np.int16)
     amplifier_out = emu.allocate(WARPS_BLOCK * 4)
     amplifier_raw = emu.array(np.zeros(WARPS_BLOCK), np.float32)
     amp = measure(emu, 'BenchSaturatingAmplifier',
                   lambda i: (amplifier, amplifier_in + i * WARPS_BLOCK * 4, amplifier_out,
-                             amplifier_raw), 10)[1:]
+                             amplifier_raw), CALLS)[1:]
 
     down, up = (emu.allocate(emu.word('kSizeofSrcDown3')), emu.allocate(emu.word('kSizeofSrcUp3')))
     emu.call('BenchSrcInit', down, up)
-    src_in = emu.array(modulator_96k[96000:96000 + 10 * WARPS_BLOCK], np.float32)
+    src_in = emu.array(inputs['src_in'], np.float32)
     src_out = emu.allocate(WARPS_BLOCK * 4)
     src_down = measure(emu, 'BenchSrcDown3',
-                       lambda i: (down, src_in + i * WARPS_BLOCK * 4, src_out), 10)[1:]
+                       lambda i: (down, src_in + i * WARPS_BLOCK * 4, src_out), CALLS)[1:]
     src_up = measure(emu, 'BenchSrcUp3',
-                     lambda i: (up, src_in + i * 20 * 4, src_out), 10)[1:]
+                     lambda i: (up, src_in + i * 20 * 4, src_out), CALLS)[1:]
 
-    validate(emu, out, span, warmup, modulator_samples, carrier_samples)
+    validate(emu, out, span, warmup, inputs['modulator'], inputs['carrier'])
+    emulated_out = np.frombuffer(emu.uc.mem_read(out, span * 4), dtype='<f4')
+    print(f'Output RMS of the measured hops: {output_rms(emulated_out):.6f}')
 
     lpc_hop = np.array([p.total() for p in lpc])
     amp_call = np.mean([p.total() for p in amp])
@@ -346,7 +366,7 @@ def main():
 
     print('Model cycles per call (uncalibrated)')
     print(f'  LPC hop (256 samples @ 32 kHz): mean {lpc_hop.mean():,.0f}, max {lpc_hop.max():,.0f} '
-          f'over {args.hops} hops')
+          f'over {MEASURED_HOPS} hops')
     print(f'  SaturatingAmplifier (60 samples): {amp_call:,.0f}')
     print(f'  SrcDown3 (60 -> 20 samples): {down_call:,.0f}   SrcUp3 (20 -> 60): {up_call:,.0f}')
     print(f'\nCalibration: stated 5.8% of the {BLOCK_BUDGET:,.0f}-cycle block budget = '
