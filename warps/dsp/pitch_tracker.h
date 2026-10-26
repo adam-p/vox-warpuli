@@ -57,6 +57,8 @@ class PitchTracker {
       b.z1 = b.z2 = 0.0f;
     }
     std::fill(history_, history_ + kHistory, 0.0f);
+    std::fill(&block_correlation_[0][0], &block_correlation_[0][0] + kHopsPerWindow * (kMaxLag + 1), 0.0f);
+    newest_block_ = 0;
     phase_ = 0;
     frequency_ = 0.0f;
     aperiodicity_ = 1.0f;
@@ -66,9 +68,8 @@ class PitchTracker {
   // Consumes kHop input samples and estimates the pitch of the latest
   // kYinWindow + max lag decimated samples.
   void Process(const float* in) {
-    const int decimated = kHop / kDecimation;
-    std::copy(history_ + decimated, history_ + kHistory, history_);
-    float* out = history_ + kHistory - decimated;
+    std::copy(history_ + kDecimatedHop, history_ + kHistory, history_);
+    float* out = history_ + kHistory - kDecimatedHop;
     for (int i = 0; i < kHop; ++i) {
       float x = in[i];
       for (int j = 0; j < 2; ++j) x = low_pass_[j].Process(x);
@@ -82,10 +83,29 @@ class PitchTracker {
     for (int j = 0; j < kYinWindow; ++j) power += x[max_lag_ + j] * x[max_lag_ + j];
     power /= kYinWindow;
 
+    // Correlations sum x[j] * x[j + lag] over the window. The window is
+    // kHopsPerWindow blocks of one decimated hop each; a block's correlations
+    // do not change as the window slides, so only the newest block's are
+    // computed, and the window's are the sum of its blocks'. Four
+    // accumulators, so that the multiply-adds do not wait on each other.
+    const float* block = x + kYinWindow - kDecimatedHop;
+    float* newest = block_correlation_[newest_block_];
+    for (int lag = 1; lag <= max_lag_; ++lag) {
+      float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+      for (int j = 0; j < kDecimatedHop; j += 4) {
+        a0 += block[j] * block[j + lag];
+        a1 += block[j + 1] * block[j + 1 + lag];
+        a2 += block[j + 2] * block[j + 2 + lag];
+        a3 += block[j + 3] * block[j + 3 + lag];
+      }
+      newest[lag] = (a0 + a1) + (a2 + a3);
+    }
+    newest_block_ = (newest_block_ + 1) % kHopsPerWindow;
+
     // Difference function and its cumulative mean normalized form. The
-    // difference sum (x[j] - x[j + lag])^2 is computed as the energy of both
-    // windows minus twice their correlation: one multiply-add per term, and
-    // the energy of the lagged window slides by one sample per lag.
+    // difference sum (x[j] - x[j + lag])^2 is the energy of both windows
+    // minus twice their correlation; the energy of the lagged window slides
+    // by one sample per lag.
     float d[kMaxLag + 1];
     d[0] = 1.0f;
     float energy = 0.0f;
@@ -95,7 +115,7 @@ class PitchTracker {
     for (int lag = 1; lag <= max_lag_; ++lag) {
       lagged_energy += x[lag - 1 + kYinWindow] * x[lag - 1 + kYinWindow] - x[lag - 1] * x[lag - 1];
       float correlation = 0.0f;
-      for (int j = 0; j < kYinWindow; ++j) correlation += x[j] * x[j + lag];
+      for (int b = 0; b < kHopsPerWindow; ++b) correlation += block_correlation_[b][lag];
       float difference = std::max(energy + lagged_energy - 2.0f * correlation, 0.0f);
       running_sum += difference;
       d[lag] = running_sum > 0.0f ? difference * lag / running_sum : 1.0f;
@@ -166,7 +186,11 @@ class PitchTracker {
   static const int kYinWindow = 256;  // 32 ms at 8 kHz.
   static const int kMaxLag = 160;     // 50 Hz at 8 kHz.
   static const int kHistory = kYinWindow + kMaxLag;
+  static const int kDecimatedHop = kHop / kDecimation;
+  static const int kHopsPerWindow = kYinWindow / kDecimatedHop;
   static_assert(kHop % kDecimation == 0, "kHop must be a multiple of the decimation");
+  static_assert(kYinWindow % kDecimatedHop == 0, "the window must be whole hops");
+  static_assert(kDecimatedHop % 4 == 0, "the correlation loop takes four samples at a time");
   static_assert(kHop / kDecimation <= kHistory, "a hop must fit in the history");
   static constexpr float kMinFrequency = 60.0f;
   static constexpr float kMaxFrequency = 1000.0f;
@@ -194,6 +218,8 @@ class PitchTracker {
   int max_lag_;
   Biquad low_pass_[2];
   float history_[kHistory];
+  float block_correlation_[kHopsPerWindow][kMaxLag + 1];  // Lags 1 to max_lag_.
+  int newest_block_;  // Next to overwrite: the oldest.
   int phase_;
   float frequency_;
   float aperiodicity_;
