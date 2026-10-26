@@ -91,14 +91,14 @@ void Ui::Poll() {
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
-        // Blue when frozen; otherwise from green (no breath) through yellow
-        // to red (most breath).
+        // Blue when frozen; otherwise from green (no glide) through yellow
+        // to red (longest glide).
         const Parameters& p = modulator_->parameters();
         if (p.freeze) {
           leds_.set_main(0, 0, 255);
         } else {
-          int32_t breath = static_cast<int32_t>(p.breath * (510.0f / kMaxBreath));
-          leds_.set_main(min<int32_t>(breath, 255), min<int32_t>(510 - breath, 255), 0);
+          int32_t glide = static_cast<int32_t>(p.glide * 510.0f);
+          leds_.set_main(min<int32_t>(glide, 255), min<int32_t>(510 - glide, 255), 0);
         }
         leds_.set_osc(
             carrier_shape_ >= 2 ? 255 : 0,

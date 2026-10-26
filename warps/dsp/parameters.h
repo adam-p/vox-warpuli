@@ -39,13 +39,11 @@ enum OscillatorShape {
   OSCILLATOR_SHAPE_NOISE_LP
 };
 
-const float kMaxBreath = 0.5f;
-
 struct Parameters {
   float channel_drive[2];
-  float breath;  // Noise always blended into the excitation, 0..kMaxBreath.
-  bool freeze;   // Hold the modulator's spectral envelope.
-  float tone;    // Output shelf gain above 1 kHz: 0 = low-pass, 1 = flat.
+  float glide;          // How slowly the modulator's envelope follows, 0..1.
+  bool freeze;          // Hold the modulator's envelope.
+  float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
   float note;
 
   int32_t carrier_shape;  // 0 = external

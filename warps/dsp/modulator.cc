@@ -30,6 +30,8 @@
 
 #include <algorithm>
 
+#include "stmlib/dsp/units.h"
+
 namespace warps {
 
 using namespace std;
@@ -43,6 +45,10 @@ const int kCarrierOrder = 4;
 // Brings the internal oscillators to RMS 0.15, the carrier level that
 // LpcVocoder's excitation gain is set for.
 const float kInternalCarrierGain = 0.26f;
+
+// Glide time constant at Parameters::glide = 1; it grows as the cube of
+// Parameters::glide, for finer control of short times.
+const float kMaxGlideTime = 2.0f;
 
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
@@ -103,8 +109,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
-  settings.breath = parameters_.breath;
-  settings.tone = parameters_.tone;
+  float glide = parameters_.glide;
+  settings.glide_time = kMaxGlideTime * glide * glide * glide;
+  settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
 
   // Convert back to integer and clip.

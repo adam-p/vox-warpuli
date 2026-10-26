@@ -66,9 +66,9 @@ void TestModulator() {
     p->carrier_shape = 1;
     p->channel_drive[0] = 0.0f;
     p->channel_drive[1] = 0.5f;
-    p->breath = kMaxBreath * triangle;
+    p->glide = 0.0f;
     p->freeze = false;
-    p->tone = 0.25f;
+    p->formant_shift = triangle;
     p->note = 48.0f;
 
     ShortFrame input[kBlockSize];
@@ -104,9 +104,9 @@ void TestOscillators() {
   p->carrier_shape = 2;
   p->channel_drive[0] = 0.0f;
   p->channel_drive[1] = 0.0f;
-  p->breath = 0.0f;
+  p->glide = 0.0f;
   p->freeze = false;
-  p->tone = 0.25f;
+  p->formant_shift = 0.5f;
 
   ShortFrame input[kBlockSize];
   ShortFrame zero;
@@ -139,9 +139,9 @@ void TestGain() {
     p->carrier_shape = 0;
     p->channel_drive[0] = triangle * 1.0f;
     p->channel_drive[1] = 0.5f;
-    p->breath = 0.0f;
+    p->glide = 0.0f;
     p->freeze = false;
-    p->tone = 0.25f;
+    p->formant_shift = 0.5f;
     p->note = 36.0f;
 
     ShortFrame input[kBlockSize];

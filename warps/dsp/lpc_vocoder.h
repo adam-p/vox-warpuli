@@ -30,7 +30,8 @@
 // low-order LPC filter, so that any carrier becomes a flat excitation at the
 // carrier's own level, then shaped by the modulator's all-pole filter.
 // Unvoiced modulator frames (s, t, sh...) blend in noise at the carrier's
-// level.
+// level. Analyzing the modulator resampled scales its envelope in frequency
+// (formant shift), and the modulator's frames can glide from one to the next.
 //
 // The work is split as the firmware runs it. Process() runs in the audio
 // interrupt: it synthesizes every sample and collects the inputs in hops.
@@ -55,6 +56,8 @@ namespace warps {
 const int kMaxOrder = 48;
 const int kHop = 256;
 const int kWindow = 768;
+constexpr float kMinFrequencyScale = 0.5f;
+constexpr float kMaxFrequencyScale = 2.0f;
 
 struct LpcFrame {
   float k[kMaxOrder + 1];  // Reflection coefficients, k[1..order].
@@ -90,9 +93,7 @@ class LpcAnalyzer {
   void Init(float sample_rate, int order, float lag_window_hz, bool estimate_voicing) {
     order_ = order;
     estimate_voicing_ = estimate_voicing;
-    std::fill(pre_emphasized_, pre_emphasized_ + kWindow, 0.0f);
-    std::fill(raw_, raw_ + kWindow, 0.0f);
-    pre_emphasis_state_ = 0.0f;
+    std::fill(raw_, raw_ + kHistory, 0.0f);
     window_power_ = 0.0f;
     for (int i = 0; i < kWindow; ++i) {
       window_[i] = 0.5f - 0.5f * cosf(2.0f * float(M_PI) * (i + 0.5f) / kWindow);
@@ -104,18 +105,31 @@ class LpcAnalyzer {
     }
   }
 
-  // Consumes kHop new samples and analyzes the latest kWindow samples.
-  void Analyze(const float* in, LpcFrame* frame) {
-    std::copy(pre_emphasized_ + kHop, pre_emphasized_ + kWindow, pre_emphasized_);
-    std::copy(raw_ + kHop, raw_ + kWindow, raw_);
-    for (int i = 0; i < kHop; ++i) {
-      float x = in[i];
-      pre_emphasized_[kWindow - kHop + i] = x - 0.95f * pre_emphasis_state_;
-      pre_emphasis_state_ = x;
-      raw_[kWindow - kHop + i] = x;
+  // Consumes kHop new samples and analyzes kWindow samples ending on the
+  // newest one, read every frequency_scale input samples: the input played
+  // faster or slower, so the estimated envelope is scaled in frequency by
+  // frequency_scale (kMinFrequencyScale..kMaxFrequencyScale).
+  void Analyze(const float* in, float frequency_scale, LpcFrame* frame) {
+    std::copy(raw_ + kHop, raw_ + kHistory, raw_);
+    std::copy(in, in + kHop, raw_ + kHistory - kHop);
+    frequency_scale = std::max(kMinFrequencyScale, std::min(kMaxFrequencyScale, frequency_scale));
+
+    // Linear interpolation, one sample more than the window for the
+    // pre-emphasis. At a scale of 1, the samples are read unchanged.
+    float resampled[kWindow + 1];
+    for (int i = 0; i <= kWindow; ++i) {
+      float position = (kHistory - 1) - (kWindow - i) * frequency_scale;
+      int integral = std::min(static_cast<int>(position), kHistory - 2);
+      float fractional = position - integral;
+      resampled[i] = raw_[integral] + (raw_[integral + 1] - raw_[integral]) * fractional;
     }
     float windowed[kWindow];
-    for (int i = 0; i < kWindow; ++i) windowed[i] = pre_emphasized_[i] * window_[i];
+    float power = 0.0f;
+    for (int i = 0; i < kWindow; ++i) {
+      windowed[i] = (resampled[i + 1] - 0.95f * resampled[i]) * window_[i];
+      float x = resampled[i + 1] * window_[i];
+      power += x * x;
+    }
     float r[kMaxOrder + 1] = { 0.0f };
     for (int lag = 0; lag <= order_; ++lag) {
       float acc = 0.0f;
@@ -126,40 +140,45 @@ class LpcAnalyzer {
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
     float error = Levinson(r, order_, frame->k);
     frame->gain = sqrtf(error / window_power_);
-    float power = 0.0f;
-    for (int i = 0; i < kWindow; ++i) {
-      float x = raw_[i] * window_[i];
-      power += x * x;
-    }
     frame->rms = sqrtf(power / window_power_);
     frame->noise = 0.0f;
     if (!estimate_voicing_) return;
 
-    // Voicing from the zero-crossing rate of the raw signal: vowels cross
-    // zero rarely, fricatives (s, sh, f) cross it constantly.
+    // Voicing from the zero-crossing rate of the last kWindow input samples,
+    // as recorded: vowels cross zero rarely, fricatives (s, sh, f) cross it
+    // constantly.
+    const float* recent = raw_ + kHistory - kWindow;
     int crossings = 0;
     for (int i = 1; i < kWindow; ++i) {
-      crossings += (raw_[i] >= 0.0f) != (raw_[i - 1] >= 0.0f);
+      crossings += (recent[i] >= 0.0f) != (recent[i - 1] >= 0.0f);
     }
     float zero_crossing_rate = float(crossings) / kWindow;
     frame->noise = std::max(0.0f, std::min(1.0f, (zero_crossing_rate - 0.15f) / 0.15f));
   }
 
  private:
+  // Input history: a window read at kMaxFrequencyScale, and the sample
+  // before it.
+  static const int kHistory = static_cast<int>(kWindow * kMaxFrequencyScale) + 2;
+
   int order_;
   bool estimate_voicing_;
-  float pre_emphasized_[kWindow];
-  float raw_[kWindow];
+  float raw_[kHistory];
   float window_[kWindow];
   float window_power_;
   float lag_window_[kMaxOrder + 1];
-  float pre_emphasis_state_;
 };
 
 class LpcVocoder {
  public:
   struct Settings {
     bool freeze = false;          // Hold the modulator's frame (shape and level).
+    float glide_time = 0.0f;      // Time constant (s) with which the
+                                  // modulator's frame follows the analysis;
+                                  // 0 = adopted at once.
+    float formant_shift = 1.0f;   // Scale of the modulator's envelope in
+                                  // frequency, kMinFrequencyScale to
+                                  // kMaxFrequencyScale.
     float sibilance = 1.0f;       // Noise blended in unvoiced frames.
     float breath = 0.0f;          // Noise always blended in.
     float tone_hz = 1000.0f;      // Corner of the output first-order shelf.
@@ -192,6 +211,8 @@ class LpcVocoder {
     position_ = 0;
     collecting_ = 0;
     analysis_slot_ = 0;
+    analysis_formant_shift_ = 1.0f;
+    modulator_power_ = 0.0f;
     analysis_pending_.store(false);
   }
 
@@ -248,7 +269,7 @@ class LpcVocoder {
 
       if (++position_ == kHop) {
         position_ = 0;
-        StartHop(s.freeze);
+        StartHop(s);
       }
     }
   }
@@ -262,8 +283,8 @@ class LpcVocoder {
   // reads a hop buffer that is being overwritten.
   void Analyze() {
     const int slot = analysis_slot_;
-    modulator_analyzer_.Analyze(hop_modulator_[slot], &analyzed_);
-    carrier_analyzer_.Analyze(hop_carrier_[slot], &carrier_analyzed_);
+    modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
+    carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
     analysis_pending_.store(false, std::memory_order_release);
   }
 
@@ -278,14 +299,42 @@ class LpcVocoder {
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+  // Prediction error power / input power of the filter with reflection
+  // coefficients k[1..order].
+  static float PredictionErrorShare(const float* k, int order) {
+    float share = 1.0f;
+    for (int i = 1; i <= order; ++i) share *= 1.0f - k[i] * k[i];
+    return share;
+  }
+
   // At a hop boundary: adopts the frames analyzed from the hop before last,
   // and hands the hop just completed to Analyze().
-  void StartHop(bool freeze) {
+  void StartHop(const Settings& s) {
     previous_ = current_;
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     if (!analysis_pending_.load(std::memory_order_acquire)) {
-      if (!freeze) current_ = analyzed_;
+      if (!s.freeze) {
+        // The modulator's frame moves towards the analysis by one step of a
+        // one-pole filter with time constant glide_time. Reflection
+        // coefficients between two stable frames give a stable filter. The
+        // power of the modulator's pre-emphasized input glides too, and the
+        // gain is derived from it: gliding the gain itself would lose level,
+        // because the glided filter resonates less than the frames it lies
+        // between.
+        float follow = s.glide_time > 0.0f
+            ? 1.0f - expf(-kHop / (sample_rate_ * s.glide_time))
+            : 1.0f;
+        float analyzed_share = PredictionErrorShare(analyzed_.k, modulator_order_);
+        float analyzed_power = analyzed_.gain * analyzed_.gain / std::max(analyzed_share, 1e-30f);
+        modulator_power_ = Lerp(modulator_power_, analyzed_power, follow);
+        for (int i = 1; i <= modulator_order_; ++i) {
+          current_.k[i] = Lerp(current_.k[i], analyzed_.k[i], follow);
+        }
+        current_.gain = sqrtf(
+            modulator_power_ * PredictionErrorShare(current_.k, modulator_order_));
+        current_.noise = Lerp(current_.noise, analyzed_.noise, follow);
+      }
       carrier_current_ = carrier_analyzed_;
       // Undoes the whitening's loss of level, which depends on the carrier's
       // spectrum but not on its level. Held while the carrier is silent.
@@ -293,6 +342,7 @@ class LpcVocoder {
         whitening_gain_ = carrier_current_.rms / carrier_current_.gain;
       }
     }
+    analysis_formant_shift_ = s.formant_shift;
     analysis_slot_ = collecting_;
     collecting_ ^= 1;
     analysis_pending_.store(true, std::memory_order_release);
@@ -348,9 +398,11 @@ class LpcVocoder {
   float hop_carrier_[2][kHop];
   int collecting_;     // Hop buffer that Process() fills.
   int analysis_slot_;  // Hop buffer that Analyze() reads.
+  float analysis_formant_shift_;  // Settings::formant_shift for Analyze().
   std::atomic<bool> analysis_pending_;
 
   LpcFrame current_, previous_;
+  float modulator_power_;  // Power of the modulator's pre-emphasized input, glided.
   LpcFrame carrier_current_, carrier_previous_;
   float carrier_k_[kMaxOrder + 1];
   float modulator_k_[kMaxOrder + 1];

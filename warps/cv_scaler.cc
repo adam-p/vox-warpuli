@@ -42,10 +42,10 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-// Algorithm (knob + CV): breath from 0 to kMaxBreath up to kFreezeRelease,
-// freeze from kFreezeThreshold, with hysteresis between the two.
-const float kFreezeThreshold = 0.95f;
-const float kFreezeRelease = 0.93f;
+// Algorithm (knob + CV): glide from 0 to 1 up to kFreezeRelease, freeze from
+// kFreezeThreshold, with hysteresis between the two.
+const float kFreezeThreshold = 0.98f;
+const float kFreezeRelease = 0.97f;
 
 void CvScaler::Init(CalibrationData* calibration_data) {
   calibration_data_ = calibration_data;
@@ -130,9 +130,8 @@ void CvScaler::Read(Parameters* p) {
 
   freeze_ = algorithm >= (freeze_ ? kFreezeRelease : kFreezeThreshold);
   p->freeze = freeze_;
-  p->breath = kMaxBreath * min(algorithm / kFreezeRelease, 1.0f);
-  // 0.25 at noon: the Warps filter bank's spectral balance.
-  p->tone = timbre * timbre;
+  p->glide = min(algorithm / kFreezeRelease, 1.0f);
+  p->formant_shift = timbre;
 
   // Internal oscillator parameters.
   float note;
