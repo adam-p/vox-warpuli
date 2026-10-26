@@ -50,8 +50,7 @@ enum UiMode {
   UI_MODE_CALIBRATION_LOW,
   UI_MODE_CALIBRATION_HIGH,
   UI_MODE_CALIBRATION_ERROR,
-  UI_MODE_PANIC,
-  UI_MODE_EASTER_EGG_DANCE
+  UI_MODE_PANIC
 };
 
 enum FactoryTestingCommand {
@@ -89,7 +88,6 @@ class Ui {
   void CalibrateHigh();
 
   void UpdateCarrierShape();
-  bool DetectSecretHandshake();
 
   stmlib::EventQueue<16> queue_;
   
@@ -103,11 +101,7 @@ class Ui {
   UiMode mode_;
   uint32_t press_time_;
   uint8_t carrier_shape_;
-  uint8_t secret_handshake_[6];
-  
-  static const uint8_t palette_[10][3];
-  static const uint8_t easter_egg_palette_[10][3];
-  
+
   DISALLOW_COPY_AND_ASSIGN(Ui);
 };
 

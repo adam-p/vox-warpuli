@@ -28,6 +28,8 @@
 
 #include "warps/dsp/oscillator.h"
 
+#include <cmath>
+
 #include "stmlib/dsp/parameter_interpolator.h"
 #include "stmlib/utils/random.h"
 
@@ -36,19 +38,31 @@ namespace warps {
 using namespace stmlib;
 
 const float kToFloat = 1.0f / 4294967296.0f;
-const float kToUint32 = 4294967296.0f;
 
+// Corners of the one-pole low-pass filters smoothing the saw and pulse: the
+// coefficients 0.3 and 0.25 of the original 96 kHz oscillator.
+const float kSawCornerHz = 5450.0f;
+const float kPulseCornerHz = 4400.0f;
+const float kMaxFrequencyHz = 12000.0f;
+
+// The pulse is an impulse train and the noise is low-pass filtered, so their
+// power is proportional to the frequency; these gains, divided by the square
+// root of the normalized frequency, bring both to the saw's RMS level
+// (0.57), measured at 32 kHz from MIDI note 24 to 84.
+const float kPulseGain = 0.265f;
+const float kNoiseGain = 0.56f;
 
 void Oscillator::Init(float sample_rate) {
   one_hertz_ = 1.0f / sample_rate;
+  max_increment_ = kMaxFrequencyHz * one_hertz_;
+  saw_lp_coefficient_ = 1.0f - expf(-2.0f * M_PI_F * kSawCornerHz * one_hertz_);
+  pulse_lp_coefficient_ = 1.0f - expf(-2.0f * M_PI_F * kPulseCornerHz * one_hertz_);
 
   next_sample_ = 0.0f;
   phase_ = 0.0f;
   phase_increment_ = 100.0f * one_hertz_;
   hp_state_ = 0.0f;
   lp_state_ = 0.0f;
-  
-  high_ = false;
   
   external_input_level_ = 0.0f;
 
@@ -64,33 +78,6 @@ float Oscillator::Render(
   return (this->*fn_table_[shape])(note, modulation, out, size);
 }
 
-float Oscillator::RenderSine(
-    float note,
-    float* modulation,
-    float* out,
-    size_t size) {
-  float phase = phase_;
-  ParameterInterpolator phase_increment(
-      &phase_increment_,
-      midi_to_increment(note),
-      size);
-  while (size--) {
-    phase += phase_increment.Next();
-    if (phase >= 1.0f) {
-      phase -= 1.0f;
-    }
-    uint32_t modulated_phase = static_cast<uint32_t>(phase * kToUint32);
-    modulated_phase += static_cast<int32_t>(*modulation++ * 0.5f * kToUint32);
-    uint32_t integral = modulated_phase >> 22;
-    float fractional = static_cast<float>(modulated_phase << 10) * kToFloat;
-    float a = lut_sin[integral];
-    float b = lut_sin[integral + 1];
-    *out++ = a + (b - a) * fractional;
-  }
-  phase_ = phase;
-  return 1.0f;
-}
-
 template<OscillatorShape shape>
 float Oscillator::RenderPolyblep(
     float note,
@@ -104,7 +91,6 @@ float Oscillator::RenderPolyblep(
       size);
   
   float next_sample = next_sample_;
-  bool high = high_;
   float lp_state = lp_state_;
   float hp_state = hp_state_;
   
@@ -119,56 +105,32 @@ float Oscillator::RenderPolyblep(
     }
     phase += modulated_increment;
     
-    if (shape == OSCILLATOR_SHAPE_TRIANGLE) {
-      if (!high && phase >= 0.5f) {
-        float t = (phase - 0.5f) / modulated_increment;
-        this_sample += ThisBlepSample(t);
-        next_sample += NextBlepSample(t);
-        high = true;
-      }
-      if (phase >= 1.0f) {
-        phase -= 1.0f;
-        float t = phase / modulated_increment;
-        this_sample -= ThisBlepSample(t);
-        next_sample -= NextBlepSample(t);
-        high = false;
-      }
-      const float integrator_coefficient = modulated_increment * 0.0625f;
-      next_sample += phase < 0.5f ? 0.0f : 1.0f;
-      this_sample = 128.0f * (this_sample - 0.5f);
-      lp_state += integrator_coefficient * (this_sample - lp_state);
+    if (phase >= 1.0f) {
+      phase -= 1.0f;
+      float t = phase / modulated_increment;
+      this_sample -= ThisBlepSample(t);
+      next_sample -= NextBlepSample(t);
+    }
+    next_sample += phase;
+    
+    if (shape == OSCILLATOR_SHAPE_SAW) {
+      this_sample = this_sample * 2.0f - 1.0f;
+      lp_state += saw_lp_coefficient_ * (this_sample - lp_state);
       *out++ = lp_state;
     } else {
-      if (phase >= 1.0f) {
-        phase -= 1.0f;
-        float t = phase / modulated_increment;
-        this_sample -= ThisBlepSample(t);
-        next_sample -= NextBlepSample(t);
-      }
-      next_sample += phase;
-      
-      if (shape == OSCILLATOR_SHAPE_SAW) {
-        this_sample = this_sample * 2.0f - 1.0f;
-        // Slight roll-off of high frequencies - prevent high components near
-        // 48kHz that are not eliminated by the upsampling filter.
-        lp_state += 0.3f * (this_sample - lp_state);
-        *out++ = lp_state;
-      } else {
-        lp_state += 0.25f * ((hp_state - this_sample) - lp_state);
-        *out++ = 4.0f * lp_state;
-        hp_state = this_sample;
-      }
+      lp_state += pulse_lp_coefficient_ * ((hp_state - this_sample) - lp_state);
+      *out++ = 4.0f * lp_state;
+      hp_state = this_sample;
     }
   }
   
-  high_ = high;
   phase_ = phase;
   next_sample_ = next_sample;
   lp_state_ = lp_state;
   hp_state_ = hp_state;
   
   return shape == OSCILLATOR_SHAPE_PULSE
-      ?  0.025f / (0.0002f + phase_increment_)
+      ? kPulseGain / sqrtf(phase_increment_)
       : 1.0f;
 }
 
@@ -200,15 +162,17 @@ float Oscillator::RenderNoise(
     out[i] = 2.0f * noise - 1.0f;
   }
   Duck(out, modulation, out, size);
-  filter_.set_f_q<FREQUENCY_ACCURATE>(midi_to_increment(note) * 4.0f, 1.0f);
+  float cutoff = midi_to_increment(note) * 4.0f;
+  if (cutoff > 0.45f) {
+    cutoff = 0.45f;
+  }
+  filter_.set_f_q<FREQUENCY_ACCURATE>(cutoff, 1.0f);
   filter_.Process<FILTER_MODE_LOW_PASS>(out, out, size);
-  return 1.0f;
+  return kNoiseGain / sqrtf(cutoff);
 }
 
 /* static */
 Oscillator::RenderFn Oscillator::fn_table_[] = {
-  &Oscillator::RenderSine,
-  &Oscillator::RenderPolyblep<OSCILLATOR_SHAPE_TRIANGLE>,
   &Oscillator::RenderPolyblep<OSCILLATOR_SHAPE_SAW>,
   &Oscillator::RenderPolyblep<OSCILLATOR_SHAPE_PULSE>,
   &Oscillator::RenderNoise,

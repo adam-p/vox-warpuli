@@ -40,34 +40,6 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-/* static */
-const uint8_t Ui::palette_[10][3] = {
-  { 0, 192, 64 },
-  { 64, 255, 0 },
-  { 255, 255, 0 },
-  { 255, 64, 0 },
-  { 255, 0, 0 },
-  { 255, 0, 64 },
-  { 255, 0, 255 },
-  { 0, 0, 255 },
-  { 0, 255, 192 },
-  { 0, 255, 192 },
-};
-
-/* static */
-const uint8_t Ui::easter_egg_palette_[10][3] = {
-  { 0, 0, 64 },
-  { 0, 0, 255 },
-  { 0, 255, 192 },
-  { 0, 192, 64 },
-  { 64, 255, 0 },
-  { 255, 255, 0 },
-  { 255, 192, 0 },
-  { 255, 64, 0 },
-  { 255, 0, 0 },
-  { 255, 0, 0 },
-};
-
 void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   leds_.Init();
   switches_.Init();
@@ -76,8 +48,7 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   settings_ = settings;
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
-  
-  modulator_->set_easter_egg(settings_->state().boot_in_easter_egg_mode);
+
   carrier_shape_ = settings_->state().carrier_shape;
   UpdateCarrierShape();
 }
@@ -120,27 +91,15 @@ void Ui::Poll() {
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
-        uint8_t rgb[3];
-        float zone;
+        // Blue when frozen; otherwise from green (no breath) through yellow
+        // to red (most breath).
         const Parameters& p = modulator_->parameters();
-        const uint8_t (*palette)[3];
-        if (modulator_->easter_egg()) {
-          zone = p.phase_shift;
-          palette = easter_egg_palette_;
+        if (p.freeze) {
+          leds_.set_main(0, 0, 255);
         } else {
-          zone = p.modulation_algorithm;
-          palette = palette_;
+          int32_t breath = static_cast<int32_t>(p.breath * (510.0f / kMaxBreath));
+          leds_.set_main(min<int32_t>(breath, 255), min<int32_t>(510 - breath, 255), 0);
         }
-        zone *= 8.0f;
-        MAKE_INTEGRAL_FRACTIONAL(zone);
-        int32_t zone_fractional_i = static_cast<int32_t>(
-            zone_fractional * 256.0f);
-        for (int32_t i = 0; i < 3; ++i) {
-          int32_t a = palette[zone_integral][i];
-          int32_t b = palette[zone_integral + 1][i];
-          rgb[i] = a + ((b - a) * zone_fractional_i >> 8);
-        }
-        leds_.set_main(rgb[0], rgb[1], rgb[2]);
         leds_.set_osc(
             carrier_shape_ >= 2 ? 255 : 0,
             carrier_shape_ > 0 && carrier_shape_ <= 2 ? 255 : 0);
@@ -172,17 +131,6 @@ void Ui::Poll() {
       leds_.set_osc(blink ? 255 : 0, 0);
       leds_.set_main(blink ? 255 : 0, 0, 0);
       break;
-    
-    case UI_MODE_EASTER_EGG_DANCE:
-      {
-        leds_.set_osc(0, blink ? 255 : 0);
-        uint8_t color = (system_clock.milliseconds() >> 9) % 9;
-        leds_.set_main(
-            easter_egg_palette_[color][0],
-            easter_egg_palette_[color][1],
-            easter_egg_palette_[color][2]);
-      }
-      break;
   }
   
   if (modulator_->bypass()) {
@@ -196,18 +144,6 @@ void Ui::Poll() {
     leds_.set_main(red >> 3, green >> 3, blue >> 3);
   }
   leds_.Write();
-}
-
-bool Ui::DetectSecretHandshake() {
-  for (int32_t i = 0; i < 5; ++i) {
-    secret_handshake_[i] = secret_handshake_[i + 1];
-  }
-  secret_handshake_[5] = cv_scaler_->easter_egg_digit();
-  uint8_t expected[6] = { 2, 4, 3, 6, 1, 5 };
-  return equal(
-      &secret_handshake_[0],
-      &secret_handshake_[6],
-      &expected[0]);
 }
 
 void Ui::OnSwitchPressed(const Event& e) {
@@ -227,15 +163,7 @@ void Ui::OnSwitchPressed(const Event& e) {
           CalibrateHigh();
           break;
         default:
-          if (!DetectSecretHandshake()) {
-            carrier_shape_ = (carrier_shape_ + 1) & 3;
-          } else {
-            bool easter = !modulator_->easter_egg();
-            modulator_->set_easter_egg(easter);
-            settings_->mutable_state()->boot_in_easter_egg_mode = easter;
-            carrier_shape_ = 1;
-            mode_ = UI_MODE_EASTER_EGG_DANCE;
-          }
+          carrier_shape_ = (carrier_shape_ + 1) & 3;
           UpdateCarrierShape();
           settings_->Save();
           break;
@@ -310,7 +238,7 @@ void Ui::DoEvents() {
       }
     }
   }
-  if (mode_ == UI_MODE_EASTER_EGG_DANCE || mode_ == UI_MODE_CALIBRATION_ERROR) {
+  if (mode_ == UI_MODE_CALIBRATION_ERROR) {
     if (queue_.idle_time() > 6000) {
       mode_ = UI_MODE_NORMAL;
     }

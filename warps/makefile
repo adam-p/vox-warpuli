@@ -43,20 +43,21 @@ PACKAGES       = warps \
 		stmlib/dsp \
 		stmlib/utils \
 		stmlib/system
-RESOURCES      = warps/resources
 
 TOOLCHAIN_PATH ?= /usr/local/arm-4.8.3/
 
 include stmlib/makefile.inc
+
+# For current Arm GNU toolchains (tested with 15.2): the CMSIS headers use
+# 'register', which C++17 (the default since GCC 11) rejects, and trigger
+# deprecation warnings that -Werror would make fatal; newlib's memcpy has an
+# unwind-table entry that the stmlib linker script does not place.
+override CPPFLAGS += -std=gnu++14
+override CCFLAGS += -Wno-error
+override LINKER_SCRIPT = warps/stm32f4xx_flash_application_large.ld
 
 # Rule for building the firmware update file
 wav:  $(TARGET_BIN)
 	python stm_audio_bootloader/qpsk/encoder.py \
 		-t stm32f4 -s 48000 -b 12000 -c 6000 -p 256 \
 		$(TARGET_BIN)
-
-# Rule for generating the sample rate conversion filters
-src:
-	python warps/tools/generate_src_filters.py \
-		-p -c "4,36,0.06;6,48,0.06;3,72,0.325" \
-		-o warps/dsp/sample_rate_conversion_filters.h

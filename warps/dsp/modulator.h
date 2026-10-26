@@ -33,22 +33,15 @@
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/parameter_interpolator.h"
 
+#include "warps/dsp/lpc_vocoder.h"
 #include "warps/dsp/oscillator.h"
 #include "warps/dsp/parameters.h"
-#include "warps/dsp/quadrature_oscillator.h"
-#include "warps/dsp/quadrature_transform.h"
-#include "warps/dsp/sample_rate_converter.h"
-#include "warps/dsp/vocoder.h"
-#include "warps/resources.h"
 
 namespace warps {
 
 const size_t kMaxBlockSize = 96;
-const size_t kOversampling = 6;
-const size_t kNumOscillators = 1;
 
 typedef struct { short l; short r; } ShortFrame;
-typedef struct { float l; float r; } FloatFrame;
 
 class SaturatingAmplifier {
  public:
@@ -114,121 +107,35 @@ class SaturatingAmplifier {
   DISALLOW_COPY_AND_ASSIGN(SaturatingAmplifier);
 };
 
-enum XmodAlgorithm {
-  ALGORITHM_XFADE,
-  ALGORITHM_FOLD,
-  ALGORITHM_ANALOG_RING_MODULATION,
-  ALGORITHM_DIGITAL_RING_MODULATION,
-  ALGORITHM_XOR,
-  ALGORITHM_COMPARATOR,
-  ALGORITHM_NOP,
-  ALGORITHM_LAST
-};
-
 class Modulator {
  public:
-  typedef void (Modulator::*XmodFn)(
-      float balance,
-      float balance_end,
-      float parameter,
-      float parameter_end,
-      const float* in_1,
-      const float* in_2,
-      float* out,
-      size_t size);
-
   Modulator() { }
   ~Modulator() { }
 
   void Init(float sample_rate);
+  // Audio interrupt side.
   void Process(ShortFrame* input, ShortFrame* output, size_t size);
-  void ProcessEasterEgg(ShortFrame* input, ShortFrame* output, size_t size);
+  // Main loop side: see LpcVocoder::Analyze().
+  inline bool analysis_pending() const { return vocoder_.analysis_pending(); }
+  inline void Analyze() { vocoder_.Analyze(); }
+
   inline Parameters* mutable_parameters() { return &parameters_; }
   inline const Parameters& parameters() { return parameters_; }
   
   inline bool bypass() const { return bypass_; }
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
-  inline bool easter_egg() const { return easter_egg_; }
-  inline void set_easter_egg(bool easter_egg) { easter_egg_ = easter_egg; }
-  
  private:
-  template<XmodAlgorithm algorithm_1, XmodAlgorithm algorithm_2>
-  void ProcessXmod(
-      float balance,
-      float balance_end,
-      float parameter,
-      float parameter_end,
-      const float* in_1,
-      const float* in_2,
-      float* out,
-      size_t size) {
-    float step = 1.0f / static_cast<float>(size);
-    float parameter_increment = (parameter_end - parameter) * step;
-    float balance_increment = (balance_end - balance) * step; 
-    while (size) {
-      {
-        const float x_1 = *in_1++;
-        const float x_2 = *in_2++;
-        float a = Xmod<algorithm_1>(x_1, x_2, parameter);
-        float b = Xmod<algorithm_2>(x_1, x_2, parameter);
-        *out++ = a + (b - a) * balance;
-        parameter += parameter_increment;
-        balance += balance_increment;
-        size--;
-      }
-      {
-        const float x_1 = *in_1++;
-        const float x_2 = *in_2++;
-        float a = Xmod<algorithm_1>(x_1, x_2, parameter);
-        float b = Xmod<algorithm_2>(x_1, x_2, parameter);
-        *out++ = a + (b - a) * balance;
-        parameter += parameter_increment;
-        balance += balance_increment;
-        size--;
-      }
-      {
-        const float x_1 = *in_1++;
-        const float x_2 = *in_2++;
-        float a = Xmod<algorithm_1>(x_1, x_2, parameter);
-        float b = Xmod<algorithm_2>(x_1, x_2, parameter);
-        *out++ = a + (b - a) * balance;
-        parameter += parameter_increment;
-        balance += balance_increment;
-        size--;
-      }
-    }
-  }
-  
-  template<XmodAlgorithm algorithm>
-  static float Xmod(float x_1, float x_2, float parameter);
-  
-  static float Diode(float x);
-  
   bool bypass_;
-  bool easter_egg_;
   
   Parameters parameters_;
-  Parameters previous_parameters_;
   
   SaturatingAmplifier amplifier_[2];
-  Oscillator xmod_oscillator_;
-  Oscillator vocoder_oscillator_;
-  QuadratureOscillator quadrature_oscillator_;
-  
-  SampleRateConverter<SRC_UP, kOversampling, 48> src_up_[2];
-  SampleRateConverter<SRC_DOWN, kOversampling, 48> src_down_;
-
-  Vocoder vocoder_;
-  QuadratureTransform quadrature_transform_[2];
+  Oscillator oscillator_;
+  LpcVocoder vocoder_;
   
   float internal_modulation_[kMaxBlockSize];
-  float buffer_[3][kMaxBlockSize];
-  float src_buffer_[2][kMaxBlockSize * kOversampling];
-
-  float feedback_sample_;
-  
-  static XmodFn xmod_table_[];
+  float buffer_[4][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);
 };

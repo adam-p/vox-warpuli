@@ -43,7 +43,9 @@ struct CalibrationData {
 
 struct State {
   uint8_t carrier_shape;
-  uint8_t boot_in_easter_egg_mode;
+  // Unused; keeps the layout of the stock firmware, so that its saved
+  // calibration still loads.
+  uint8_t reserved;
 };
 
 struct SettingsData {

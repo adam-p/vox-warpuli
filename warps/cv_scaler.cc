@@ -36,18 +36,23 @@
 #include "stmlib/utils/random.h"
 
 #include "warps/dsp/parameters.h"
-#include "warps/resources.h"
 
 namespace warps {
 
 using namespace std;
 using namespace stmlib;
 
+// Algorithm (knob + CV): breath from 0 to kMaxBreath up to kFreezeRelease,
+// freeze from kFreezeThreshold, with hysteresis between the two.
+const float kFreezeThreshold = 0.95f;
+const float kFreezeRelease = 0.93f;
+
 void CvScaler::Init(CalibrationData* calibration_data) {
   calibration_data_ = calibration_data;
 
   adc_.Init();
   normalization_probe_.Init();
+  freeze_ = false;
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
   fill(&lp_state_[0], &lp_state_[ADC_LAST], 0.0f);
@@ -58,16 +63,11 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   normalization_probe_enabled_ = true;
 }
 
-float CvScaler::UnwrapPot(float x) const {
-  return Interpolate(lut_pot_curve, x, 512.0f);
-}
-
-#define BIND(destination, NAME, unwrap, scale, lp_coefficient, attenuate) \
+#define BIND(destination, NAME, scale, lp_coefficient, attenuate) \
   { \
     lp_state_[ADC_ ## NAME ## _POT] += 0.33f * lp_coefficient * (adc_.float_value(ADC_ ## NAME ## _POT) - lp_state_[ADC_ ## NAME ## _POT]); \
     lp_state_[ADC_ ## NAME ## _CV] += lp_coefficient * (adc_.float_value(ADC_ ## NAME ## _CV) - lp_state_[ADC_ ## NAME ## _CV]); \
     float pot = lp_state_[ADC_ ## NAME ## _POT]; \
-    if (unwrap) pot = UnwrapPot(pot); \
     float cv = calibration_data_->offset[ADC_ ## NAME ## _CV] - lp_state_[ADC_ ## NAME ## _CV]; \
     float value = attenuate ? (pot * pot * cv * scale) : (pot + cv * scale); \
     CONSTRAIN(value, 0.0f, 1.0f); \
@@ -108,7 +108,7 @@ void CvScaler::DetectAudioNormalization(Codec::Frame* in, size_t size) {
         --count;
       }
     }
-    float y = static_cast<float>(count) / static_cast<float>(size >> 4);
+    float y = static_cast<float>(count) / static_cast<float>((size + 15) >> 4);
     float x = normalization_probe_value_[0] ? -1.0f : 1.0f;
     
     normalization_detector_[channel + 2].Process(x, y);
@@ -122,28 +122,17 @@ void CvScaler::DetectAudioNormalization(Codec::Frame* in, size_t size) {
 
 void CvScaler::Read(Parameters* p) {
   // Modulation parameters.
-  BIND(p->channel_drive[0], LEVEL_1, false, 1.6f, 0.08f, true);
-  BIND(p->channel_drive[1], LEVEL_2, false, 1.6f, 0.08f, true);
-  BIND(p->modulation_algorithm, ALGORITHM, true, 2.0f, 0.08f, false);
-  BIND(p->modulation_parameter, PARAMETER, false, 2.0f, 0.08f, false);
-  
-  // Prevent wavefolder bleed caused by a slight offset in the pot or ADC.
-  if (p->modulation_algorithm <= 0.125f) {
-    p->modulation_algorithm = p->modulation_algorithm * 1.08f - 0.01f;
-    CONSTRAIN(p->modulation_algorithm, 0.0f, 1.0f);
-  }
-  
-  // Easter egg parameter mappings.
-  p->frequency_shift_pot = lp_state_[ADC_ALGORITHM_POT];
-  float frequency_shift_cv = -lp_state_[ADC_ALGORITHM_CV];
-  frequency_shift_cv += calibration_data_->offset[ADC_ALGORITHM_CV];
-  
-  p->frequency_shift_cv = frequency_shift_cv * 2.0f;
-  CONSTRAIN(p->frequency_shift_cv, -1.0f, 1.0f);
+  BIND(p->channel_drive[0], LEVEL_1, 1.6f, 0.08f, true);
+  BIND(p->channel_drive[1], LEVEL_2, 1.6f, 0.08f, true);
+  float algorithm, timbre;
+  BIND(algorithm, ALGORITHM, 2.0f, 0.08f, false);
+  BIND(timbre, PARAMETER, 2.0f, 0.08f, false);
 
-  float phase_shift = lp_state_[ADC_ALGORITHM_POT] + frequency_shift_cv * 2.0f;
-  CONSTRAIN(phase_shift, 0.0f, 1.0f);
-  p->phase_shift = phase_shift;
+  freeze_ = algorithm >= (freeze_ ? kFreezeRelease : kFreezeThreshold);
+  p->freeze = freeze_;
+  p->breath = kMaxBreath * min(algorithm / kFreezeRelease, 1.0f);
+  // 0.25 at noon: the Warps filter bank's spectral balance.
+  p->tone = timbre * timbre;
 
   // Internal oscillator parameters.
   float note;

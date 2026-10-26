@@ -32,13 +32,11 @@
 #include "stmlib/stmlib.h"
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/filter.h"
+#include "stmlib/dsp/units.h"
 
 #include "warps/dsp/parameters.h"
-#include "warps/resources.h"
 
 namespace warps {
-
-const float kInternalOscillatorSampleRate = 96000.0f;
 
 class Oscillator {
  public:
@@ -54,14 +52,16 @@ class Oscillator {
       float* out,
       size_t size);
 
+  // Phase increment per sample, from MIDI note -48 up to 12 kHz.
   inline float midi_to_increment(float midi_pitch) const {
-    int32_t pitch = static_cast<int32_t>(midi_pitch * 256.0f);
-    pitch = 32768 + stmlib::Clip16(pitch - 20480);
-    float increment = lut_midi_to_f_high[pitch >> 8] * \
-        lut_midi_to_f_low[pitch & 0xff];
-    return increment;
+    if (midi_pitch < -48.0f) {
+      midi_pitch = -48.0f;
+    }
+    float increment = 440.0f * one_hertz_ * \
+        stmlib::SemitonesToRatioSafe(midi_pitch - 69.0f);
+    return increment < max_increment_ ? increment : max_increment_;
   }
-  
+
   typedef float (Oscillator::*RenderFn)(
       float note, float* mod, float* out, size_t size);
 
@@ -74,7 +74,6 @@ class Oscillator {
 
   template<OscillatorShape shape>
   float RenderPolyblep(float, float*, float*, size_t);
-  float RenderSine(float, float*, float*, size_t);
   float RenderNoise(float, float*, float*, size_t);
   
   static inline float ThisBlepSample(float t) {
@@ -85,15 +84,17 @@ class Oscillator {
     return -0.5f * t * t;
   }
 
-  bool high_;
   float phase_;
   float phase_increment_;
   float next_sample_;
   float lp_state_;
   float hp_state_;
-  
+
   float external_input_level_;
   float one_hertz_;
+  float max_increment_;
+  float saw_lp_coefficient_;
+  float pulse_lp_coefficient_;
   
   static RenderFn fn_table_[];
   stmlib::Svf filter_;

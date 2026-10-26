@@ -44,7 +44,10 @@ Modulator modulator;
 Settings settings;
 Ui ui;
 
-int __errno;
+// 1600 blocks per second, as the original 60-sample blocks at 96 kHz: the UI
+// clock and the CV filters depend on this rate.
+const int32_t kSampleRate = 32000;
+const size_t kBlockSize = 20;
 
 // Default interrupt handlers.
 extern "C" {
@@ -88,16 +91,16 @@ void Init() {
   version.Init();
 
   // Init modulator.
-  modulator.Init(96000.0f);
+  modulator.Init(kSampleRate);
   settings.Init();
   cv_scaler.Init(settings.mutable_calibration_data());
   
   ui.Init(&settings, &cv_scaler, &modulator);
   
-  if (!codec.Init(!version.revised(), 96000)) {
+  if (!codec.Init(!version.revised(), kSampleRate)) {
     ui.Panic();
   }
-  if (!codec.Start(60, &FillBuffer)) {
+  if (!codec.Start(kBlockSize, &FillBuffer)) {
     ui.Panic();
   }
   codec.set_line_input_gain(24);  // Max input level: 16Vpp.
@@ -115,5 +118,8 @@ int main(void) {
   Init();
   while (1) {
     ui.DoEvents();
+    if (modulator.analysis_pending()) {
+      modulator.Analyze();
+    }
   }
 }

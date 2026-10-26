@@ -6,13 +6,10 @@ TARGET         = warps_test
 BUILD_ROOT     = build/
 BUILD_DIR      = $(BUILD_ROOT)$(TARGET)/
 CC_FILES       = warps_test.cc \
-		filter_bank.cc \
 		modulator.cc \
 		oscillator.cc \
 		random.cc \
-		resources.cc \
-		units.cc \
-		vocoder.cc
+		units.cc
 OBJ_FILES      = $(CC_FILES:.cc=.o)
 OBJS           = $(patsubst %,$(BUILD_DIR)%,$(OBJ_FILES)) $(STARTUP_OBJ)
 DEPS           = $(OBJS:.o=.d)
