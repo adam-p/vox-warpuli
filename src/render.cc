@@ -7,7 +7,8 @@
 //          filterbank: [--algorithm 0.8] [--timbre 0.5]
 //          lpc:        [--order 40] [--carrier-order 4] [--lag-window-hz 80]
 //                      [--tone 0.25] [--tone-hz 1000] [--dispersion 0]
-//                      [--breath 0] [--sibilance 1]
+//                      [--breath 0] [--sibilance 1] [--formant-shift 1]
+//                      [--glide-time 0]
 //
 // Input WAVs must be mono 16-bit at the method's sample rate.
 
@@ -174,6 +175,8 @@ int main(int argc, char** argv) {
       s.dispersion = args.GetFloat("dispersion", s.dispersion);
       s.breath = args.GetFloat("breath", s.breath);
       s.sibilance = args.GetFloat("sibilance", s.sibilance);
+      s.formant_shift = args.GetFloat("formant-shift", s.formant_shift);
+      s.glide_time = args.GetFloat("glide-time", s.glide_time);
       int order = static_cast<int>(args.GetFloat("order", 40.0f));
       int carrier_order = static_cast<int>(args.GetFloat("carrier-order", 4.0f));
       if (order < 1 || order > warps::kMaxOrder ||
