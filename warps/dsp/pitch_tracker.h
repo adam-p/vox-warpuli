@@ -1,0 +1,195 @@
+// Copyright 2026 Adam Pritchard.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+//
+// See http://creativecommons.org/licenses/MIT/ for more information.
+//
+// -----------------------------------------------------------------------------
+//
+// Pitch tracker: YIN (de Cheveigne and Kawahara, "YIN, a fundamental
+// frequency estimator for speech and music", JASA 2002) on the input
+// low-passed and decimated by kDecimation, once per hop of kHop input samples.
+
+#ifndef WARPS_DSP_PITCH_TRACKER_H_
+#define WARPS_DSP_PITCH_TRACKER_H_
+
+#include <algorithm>
+#include <cmath>
+
+#include "warps/dsp/lpc_vocoder.h"
+
+namespace warps {
+
+class PitchTracker {
+ public:
+  // sample_rate: of the input; the tracker runs at sample_rate / kDecimation.
+  void Init(float sample_rate) {
+    rate_ = sample_rate / kDecimation;
+    min_lag_ = std::max(2, static_cast<int>(rate_ / kMaxFrequency));
+    max_lag_ = std::min(kMaxLag, static_cast<int>(rate_ / kMinFrequency) + 1);
+    // Fourth-order Butterworth low-pass at kLowPassHz: two biquads.
+    const float q[2] = { 0.5412f, 1.3066f };
+    float w = tanf(float(M_PI) * kLowPassHz / sample_rate);
+    for (int i = 0; i < 2; ++i) {
+      float norm = 1.0f / (1.0f + w / q[i] + w * w);
+      Biquad& b = low_pass_[i];
+      b.b0 = w * w * norm;
+      b.b1 = 2.0f * b.b0;
+      b.b2 = b.b0;
+      b.a1 = 2.0f * (w * w - 1.0f) * norm;
+      b.a2 = (1.0f - w / q[i] + w * w) * norm;
+      b.z1 = b.z2 = 0.0f;
+    }
+    std::fill(history_, history_ + kHistory, 0.0f);
+    phase_ = 0;
+    frequency_ = 0.0f;
+    aperiodicity_ = 1.0f;
+    voiced_ = false;
+  }
+
+  // Consumes kHop input samples and estimates the pitch of the latest
+  // kYinWindow + max lag decimated samples.
+  void Process(const float* in) {
+    const int decimated = kHop / kDecimation;
+    std::copy(history_ + decimated, history_ + kHistory, history_);
+    float* out = history_ + kHistory - decimated;
+    for (int i = 0; i < kHop; ++i) {
+      float x = in[i];
+      for (int j = 0; j < 2; ++j) x = low_pass_[j].Process(x);
+      if (phase_ == 0) *out++ = x;
+      phase_ = (phase_ + 1) % kDecimation;
+    }
+
+    // x[0..kYinWindow + max_lag_): the latest decimated samples.
+    const float* x = history_ + kHistory - (kYinWindow + max_lag_);
+    float power = 0.0f;
+    for (int j = 0; j < kYinWindow; ++j) power += x[max_lag_ + j] * x[max_lag_ + j];
+    power /= kYinWindow;
+
+    // Difference function and its cumulative mean normalized form. The
+    // difference sum (x[j] - x[j + lag])^2 is computed as the energy of both
+    // windows minus twice their correlation: one multiply-add per term, and
+    // the energy of the lagged window slides by one sample per lag.
+    float d[kMaxLag + 1];
+    d[0] = 1.0f;
+    float energy = 0.0f;
+    for (int j = 0; j < kYinWindow; ++j) energy += x[j] * x[j];
+    float lagged_energy = energy;
+    float running_sum = 0.0f;
+    for (int lag = 1; lag <= max_lag_; ++lag) {
+      lagged_energy += x[lag - 1 + kYinWindow] * x[lag - 1 + kYinWindow] - x[lag - 1] * x[lag - 1];
+      float correlation = 0.0f;
+      for (int j = 0; j < kYinWindow; ++j) correlation += x[j] * x[j + lag];
+      float difference = std::max(energy + lagged_energy - 2.0f * correlation, 0.0f);
+      running_sum += difference;
+      d[lag] = running_sum > 0.0f ? difference * lag / running_sum : 1.0f;
+    }
+
+    // First dip below the threshold, followed to its minimum; otherwise the
+    // global minimum (an unvoiced hop).
+    int best = -1;
+    for (int lag = min_lag_; lag < max_lag_; ++lag) {
+      if (d[lag] < kThreshold) {
+        while (lag + 1 < max_lag_ && d[lag + 1] < d[lag]) ++lag;
+        best = lag;
+        break;
+      }
+    }
+    if (best < 0) {
+      best = min_lag_;
+      for (int lag = min_lag_ + 1; lag < max_lag_; ++lag) {
+        if (d[lag] < d[best]) best = lag;
+      }
+    }
+    // Octave check: a shallow dip at half the period can pass the threshold
+    // first. At the true period, the dip at twice the lag is about as deep;
+    // at half the period, the dip at twice the lag (the true period) is much
+    // deeper. Deep dips are not checked: there, small differences between
+    // multiples of the period would pass the ratio test.
+    int double_lag = 2 * best;
+    if (d[best] > kOctaveCheckFloor && double_lag + 1 < max_lag_) {
+      int lag = double_lag;
+      if (d[lag - 1] < d[lag]) --lag;
+      if (d[lag + 1] < d[lag]) ++lag;
+      if (d[lag] < kOctaveRatio * d[best]) best = lag;
+    }
+    aperiodicity_ = d[best];
+    // Hysteresis: a voiced run continues up to the looser kReleaseThreshold.
+    voiced_ = power > kMinPower &&
+        aperiodicity_ < (voiced_ ? kReleaseThreshold : kThreshold);
+    if (!voiced_) return;  // The last voiced frequency is held.
+
+    // Parabolic interpolation of the dip.
+    float lag = static_cast<float>(best);
+    if (best > min_lag_ && best + 1 < max_lag_) {
+      float a = d[best - 1], b = d[best], c = d[best + 1];
+      float denominator = a - 2.0f * b + c;
+      if (denominator > 0.0f) lag += 0.5f * (a - c) / denominator;
+    }
+    frequency_ = rate_ / lag;
+  }
+
+  // Frequency in Hz of the last voiced hop; 0 before the first one.
+  float frequency() const { return frequency_; }
+  // True if the last hop was periodic and loud enough.
+  bool voiced() const { return voiced_; }
+  // Normalized difference at the chosen lag: 0 = periodic, 1 = noise.
+  float aperiodicity() const { return aperiodicity_; }
+
+ private:
+  static const int kDecimation = 4;
+  static const int kYinWindow = 256;  // 32 ms at 8 kHz.
+  static const int kMaxLag = 160;     // 50 Hz at 8 kHz.
+  static const int kHistory = kYinWindow + kMaxLag;
+  static_assert(kHop % kDecimation == 0, "kHop must be a multiple of the decimation");
+  static_assert(kHop / kDecimation <= kHistory, "a hop must fit in the history");
+  static constexpr float kMinFrequency = 60.0f;
+  static constexpr float kMaxFrequency = 1000.0f;
+  static constexpr float kLowPassHz = 1000.0f;
+  static constexpr float kThreshold = 0.15f;
+  static constexpr float kReleaseThreshold = 0.25f;
+  static constexpr float kOctaveRatio = 0.5f;
+  static constexpr float kOctaveCheckFloor = 0.05f;
+  static constexpr float kMinPower = 1e-5f;  // -50 dBFS.
+
+  struct Biquad {
+    float b0, b1, b2, a1, a2, z1, z2;
+    // Transposed direct form II.
+    float Process(float x) {
+      float y = b0 * x + z1;
+      z1 = b1 * x - a1 * y + z2;
+      z2 = b2 * x - a2 * y;
+      return y;
+    }
+  };
+
+  float rate_;
+  int min_lag_;
+  int max_lag_;
+  Biquad low_pass_[2];
+  float history_[kHistory];
+  int phase_;
+  float frequency_;
+  float aperiodicity_;
+  bool voiced_;
+};
+
+}  // namespace warps
+
+#endif  // WARPS_DSP_PITCH_TRACKER_H_
