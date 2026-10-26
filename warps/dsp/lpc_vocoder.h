@@ -31,7 +31,7 @@
 // carrier's own level, then shaped by the modulator's all-pole filter.
 // Unvoiced modulator frames (s, t, sh...) blend in noise at the carrier's
 // level. Analyzing the modulator resampled scales its envelope in frequency
-// (formant shift), and the modulator's frames can glide from one to the next.
+// (formant shift).
 //
 // The work is split as the firmware runs it. Process() runs in the audio
 // interrupt: it synthesizes every sample and collects the inputs in hops.
@@ -173,9 +173,6 @@ class LpcVocoder {
  public:
   struct Settings {
     bool freeze = false;          // Hold the modulator's frame (shape and level).
-    float glide_time = 0.0f;      // Time constant (s) with which the
-                                  // modulator's frame follows the analysis;
-                                  // 0 = adopted at once.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
                                   // frequency, kMinFrequencyScale to
                                   // kMaxFrequencyScale.
@@ -212,7 +209,6 @@ class LpcVocoder {
     collecting_ = 0;
     analysis_slot_ = 0;
     analysis_formant_shift_ = 1.0f;
-    modulator_power_ = 0.0f;
     analysis_pending_.store(false);
   }
 
@@ -277,6 +273,11 @@ class LpcVocoder {
   // True from the end of a hop until Analyze() has run on it.
   bool analysis_pending() const { return analysis_pending_.load(std::memory_order_acquire); }
 
+  // Main loop side, while analysis_pending(): the modulator's last complete
+  // hop, the one Analyze() is about to analyze. Process() does not write it
+  // before the next hop boundary.
+  const float* analysis_modulator_hop() const { return hop_modulator_[analysis_slot_]; }
+
   // Main loop side: analyzes the last complete hop. Must finish before
   // Process() completes the next hop; if it is late, the frames in use are
   // held for a hop, and an analysis still running when a second hop completes
@@ -299,14 +300,6 @@ class LpcVocoder {
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
-  // Prediction error power / input power of the filter with reflection
-  // coefficients k[1..order].
-  static float PredictionErrorShare(const float* k, int order) {
-    float share = 1.0f;
-    for (int i = 1; i <= order; ++i) share *= 1.0f - k[i] * k[i];
-    return share;
-  }
-
   // At a hop boundary: adopts the frames analyzed from the hop before last,
   // and hands the hop just completed to Analyze().
   void StartHop(const Settings& s) {
@@ -314,27 +307,7 @@ class LpcVocoder {
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     if (!analysis_pending_.load(std::memory_order_acquire)) {
-      if (!s.freeze) {
-        // The modulator's frame moves towards the analysis by one step of a
-        // one-pole filter with time constant glide_time. Reflection
-        // coefficients between two stable frames give a stable filter. The
-        // power of the modulator's pre-emphasized input glides too, and the
-        // gain is derived from it: gliding the gain itself would lose level,
-        // because the glided filter resonates less than the frames it lies
-        // between.
-        float follow = s.glide_time > 0.0f
-            ? 1.0f - expf(-kHop / (sample_rate_ * s.glide_time))
-            : 1.0f;
-        float analyzed_share = PredictionErrorShare(analyzed_.k, modulator_order_);
-        float analyzed_power = analyzed_.gain * analyzed_.gain / std::max(analyzed_share, 1e-30f);
-        modulator_power_ = Lerp(modulator_power_, analyzed_power, follow);
-        for (int i = 1; i <= modulator_order_; ++i) {
-          current_.k[i] = Lerp(current_.k[i], analyzed_.k[i], follow);
-        }
-        current_.gain = sqrtf(
-            modulator_power_ * PredictionErrorShare(current_.k, modulator_order_));
-        current_.noise = Lerp(current_.noise, analyzed_.noise, follow);
-      }
+      if (!s.freeze) current_ = analyzed_;
       carrier_current_ = carrier_analyzed_;
       // Undoes the whitening's loss of level, which depends on the carrier's
       // spectrum but not on its level. Held while the carrier is silent.
@@ -402,7 +375,6 @@ class LpcVocoder {
   std::atomic<bool> analysis_pending_;
 
   LpcFrame current_, previous_;
-  float modulator_power_;  // Power of the modulator's pre-emphasized input, glided.
   LpcFrame carrier_current_, carrier_previous_;
   float carrier_k_[kMaxOrder + 1];
   float modulator_k_[kMaxOrder + 1];

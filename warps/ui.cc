@@ -91,14 +91,15 @@ void Ui::Poll() {
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
-        // Blue when frozen; otherwise from green (no glide) through yellow
-        // to red (longest glide).
+        // Blue when frozen; green for the vocoder; for pitch follow, from
+        // yellow (no snap) to red (full snap).
         const Parameters& p = modulator_->parameters();
         if (p.freeze) {
           leds_.set_main(0, 0, 255);
+        } else if (p.voice_model == VOICE_MODEL_VOCODER) {
+          leds_.set_main(0, 255, 0);
         } else {
-          int32_t glide = static_cast<int32_t>(p.glide * 510.0f);
-          leds_.set_main(min<int32_t>(glide, 255), min<int32_t>(510 - glide, 255), 0);
+          leds_.set_main(255, static_cast<uint8_t>(255.0f * (1.0f - p.snap)), 0);
         }
         leds_.set_osc(
             carrier_shape_ >= 2 ? 255 : 0,

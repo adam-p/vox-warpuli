@@ -35,11 +35,10 @@
 #include "warps/drivers/codec.h"
 #include "warps/drivers/normalization_probe.h"
 
+#include "warps/dsp/parameters.h"
 #include "warps/settings.h"
 
 namespace warps {
-
-class Parameters;
 
 class NormalizationDetector {
  public:
@@ -167,6 +166,8 @@ class CvScaler {
   
   float lp_state_[ADC_LAST];
   bool freeze_;
+  VoiceModel voice_model_;
+  float transpose_pot_;
   float note_cv_;
   float note_pot_;
   float note_pot_quantized_;

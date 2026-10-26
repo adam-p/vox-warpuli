@@ -66,7 +66,9 @@ void TestModulator() {
     p->carrier_shape = 1;
     p->channel_drive[0] = 0.0f;
     p->channel_drive[1] = 0.5f;
-    p->glide = 0.0f;
+    p->voice_model = VOICE_MODEL_VOCODER;
+    p->snap = 0.0f;
+    p->transpose = 0.0f;
     p->freeze = false;
     p->formant_shift = triangle;
     p->note = 48.0f;
@@ -104,7 +106,9 @@ void TestOscillators() {
   p->carrier_shape = 2;
   p->channel_drive[0] = 0.0f;
   p->channel_drive[1] = 0.0f;
-  p->glide = 0.0f;
+  p->voice_model = VOICE_MODEL_VOCODER;
+  p->snap = 0.0f;
+  p->transpose = 0.0f;
   p->freeze = false;
   p->formant_shift = 0.5f;
 
@@ -139,7 +143,9 @@ void TestGain() {
     p->carrier_shape = 0;
     p->channel_drive[0] = triangle * 1.0f;
     p->channel_drive[1] = 0.5f;
-    p->glide = 0.0f;
+    p->voice_model = VOICE_MODEL_VOCODER;
+    p->snap = 0.0f;
+    p->transpose = 0.0f;
     p->freeze = false;
     p->formant_shift = 0.5f;
     p->note = 36.0f;

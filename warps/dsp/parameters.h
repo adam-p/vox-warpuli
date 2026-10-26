@@ -39,12 +39,24 @@ enum OscillatorShape {
   OSCILLATOR_SHAPE_NOISE_LP
 };
 
+enum VoiceModel {
+  // The carrier (internal oscillator at note, or input 1) shaped by the
+  // modulator's envelope.
+  VOICE_MODEL_VOCODER,
+  // The same, with the internal oscillator at the modulator's own pitch.
+  VOICE_MODEL_PITCH_FOLLOW
+};
+
 struct Parameters {
   float channel_drive[2];
-  float glide;          // How slowly the modulator's envelope follows, 0..1.
+  VoiceModel voice_model;
   bool freeze;          // Hold the modulator's envelope.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
-  float note;
+  float note;           // Internal oscillator, VOICE_MODEL_VOCODER.
+  // VOICE_MODEL_PITCH_FOLLOW: how far the tracked pitch is rounded to the
+  // nearest semitone, 0..1, and the semitones added to it.
+  float snap;
+  float transpose;
 
   int32_t carrier_shape;  // 0 = external
 };

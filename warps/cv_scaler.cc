@@ -42,10 +42,17 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-// Algorithm (knob + CV): glide from 0 to 1 up to kFreezeRelease, freeze from
-// kFreezeThreshold, with hysteresis between the two.
+// Algorithm (knob + CV): VOICE_MODEL_VOCODER below kPitchFollowStart, then
+// VOICE_MODEL_PITCH_FOLLOW with snap from 0 to 1 up to kFreezeRelease, and
+// freeze from kFreezeThreshold. Each boundary has kHysteresis on either side.
+const float kPitchFollowStart = 0.5f;
 const float kFreezeThreshold = 0.98f;
 const float kFreezeRelease = 0.97f;
+const float kHysteresis = 0.01f;
+
+// Level 1 knob in VOICE_MODEL_PITCH_FOLLOW: transposition in whole
+// semitones, up to kMaxTranspose either side of noon.
+const float kMaxTranspose = 24.0f;
 
 void CvScaler::Init(CalibrationData* calibration_data) {
   calibration_data_ = calibration_data;
@@ -53,6 +60,8 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   adc_.Init();
   normalization_probe_.Init();
   freeze_ = false;
+  voice_model_ = VOICE_MODEL_VOCODER;
+  transpose_pot_ = 0.0f;
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
   fill(&lp_state_[0], &lp_state_[ADC_LAST], 0.0f);
@@ -130,7 +139,12 @@ void CvScaler::Read(Parameters* p) {
 
   freeze_ = algorithm >= (freeze_ ? kFreezeRelease : kFreezeThreshold);
   p->freeze = freeze_;
-  p->glide = min(algorithm / kFreezeRelease, 1.0f);
+  bool pitch_follow = algorithm >= kPitchFollowStart +
+      (voice_model_ == VOICE_MODEL_PITCH_FOLLOW ? -kHysteresis : kHysteresis);
+  voice_model_ = pitch_follow ? VOICE_MODEL_PITCH_FOLLOW : VOICE_MODEL_VOCODER;
+  p->voice_model = voice_model_;
+  p->snap = (algorithm - kPitchFollowStart) / (kFreezeRelease - kPitchFollowStart);
+  CONSTRAIN(p->snap, 0.0f, 1.0f);
   p->formant_shift = timbre;
 
   // Internal oscillator parameters.
@@ -159,7 +173,19 @@ void CvScaler::Read(Parameters* p) {
   if (normalization_detector_[0].normalized()) {
     p->note = note_pot_ + 24.0f;
   }
-  
+
+  // Transposition, for VOICE_MODEL_PITCH_FOLLOW: the knob in whole
+  // semitones, changing only once it is past the next one by a margin, plus
+  // the pitch CV (0 at 0 V) when patched.
+  float transpose = 2.0f * kMaxTranspose * (lp_state_[ADC_LEVEL_1_POT] - 0.5f);
+  if (fabsf(transpose - transpose_pot_) > 0.6f) {
+    transpose_pot_ = roundf(transpose);
+  }
+  p->transpose = transpose_pot_;
+  if (!normalization_detector_[0].normalized()) {
+    p->transpose += note_cv_;
+  }
+
   adc_.Convert();
 }
 

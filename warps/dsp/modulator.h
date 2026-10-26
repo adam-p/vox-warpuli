@@ -29,6 +29,8 @@
 #ifndef WARPS_DSP_MODULATOR_H_
 #define WARPS_DSP_MODULATOR_H_
 
+#include <atomic>
+
 #include "stmlib/stmlib.h"
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/parameter_interpolator.h"
@@ -36,6 +38,7 @@
 #include "warps/dsp/lpc_vocoder.h"
 #include "warps/dsp/oscillator.h"
 #include "warps/dsp/parameters.h"
+#include "warps/dsp/pitch_tracker.h"
 
 namespace warps {
 
@@ -115,9 +118,10 @@ class Modulator {
   void Init(float sample_rate);
   // Audio interrupt side.
   void Process(ShortFrame* input, ShortFrame* output, size_t size);
-  // Main loop side: see LpcVocoder::Analyze().
+  // Main loop side: tracks the pitch of the modulator's last complete hop,
+  // then see LpcVocoder::Analyze().
   inline bool analysis_pending() const { return vocoder_.analysis_pending(); }
-  inline void Analyze() { vocoder_.Analyze(); }
+  void Analyze();
 
   inline Parameters* mutable_parameters() { return &parameters_; }
   inline const Parameters& parameters() { return parameters_; }
@@ -133,7 +137,11 @@ class Modulator {
   SaturatingAmplifier amplifier_[2];
   Oscillator oscillator_;
   LpcVocoder vocoder_;
-  
+  PitchTracker pitch_tracker_;
+  // The modulator's tracked pitch as a MIDI note: written by Analyze(), read
+  // by Process().
+  std::atomic<float> tracked_note_;
+
   float internal_modulation_[kMaxBlockSize];
   float buffer_[4][kMaxBlockSize];
   

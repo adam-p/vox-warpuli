@@ -29,6 +29,7 @@
 #include "warps/dsp/modulator.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "stmlib/dsp/units.h"
 
@@ -46,18 +47,26 @@ const int kCarrierOrder = 4;
 // LpcVocoder's excitation gain is set for.
 const float kInternalCarrierGain = 0.26f;
 
-// Glide time constant at Parameters::glide = 1; it grows as the cube of
-// Parameters::glide, for finer control of short times.
-const float kMaxGlideTime = 2.0f;
-
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
-  
+
   for (int32_t i = 0; i < 2; ++i) {
     amplifier_[i].Init();
   }
   oscillator_.Init(sample_rate);
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
+  pitch_tracker_.Init(sample_rate);
+  tracked_note_.store(48.0f, memory_order_relaxed);
+}
+
+void Modulator::Analyze() {
+  // Before the vocoder's analysis, which hands the hop back to Process().
+  pitch_tracker_.Process(vocoder_.analysis_modulator_hop());
+  if (pitch_tracker_.voiced()) {
+    float note = 69.0f + 12.0f * log2f(pitch_tracker_.frequency() / 440.0f);
+    tracked_note_.store(note, memory_order_relaxed);
+  }
+  vocoder_.Analyze();
 }
 
 void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
@@ -96,9 +105,14 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
     OscillatorShape shape = static_cast<OscillatorShape>(
         parameters_.carrier_shape - 1);
+    float note = parameters_.note;
+    if (parameters_.voice_model == VOICE_MODEL_PITCH_FOLLOW) {
+      float tracked = tracked_note_.load(memory_order_relaxed);
+      note = tracked + parameters_.snap * (roundf(tracked) - tracked) + parameters_.transpose;
+    }
     float carrier_gain = kInternalCarrierGain * oscillator_.Render(
         shape,
-        parameters_.note,
+        note,
         internal_modulation_,
         aux_output,
         size);
@@ -109,8 +123,6 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
-  float glide = parameters_.glide;
-  settings.glide_time = kMaxGlideTime * glide * glide * glide;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
 
