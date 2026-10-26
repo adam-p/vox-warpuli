@@ -1,18 +1,21 @@
-"""Cortex-M4 cycle estimates for bench/m4_kernels.cc, by emulation.
+"""Cortex-M4 cycle estimates for bench/m4_kernels.cc and bench/m4_firmware.cc,
+by emulation.
 
-  uv run tools/m4_profile.py [--hops N]
+  uv run tools/m4_profile.py
 
-Links bench/m4_kernels.cc with the Warps firmware compiler flags (stmlib
-makefile.inc, f4xx) and the toolchain's newlib, runs the entry points in the
-Unicorn emulator on realistic input, records every executed instruction and
-every taken branch, and prices them with Cortex-M4 timings (ARM DDI 0439,
-tables 3-1 and 7-1):
+Links each with the Warps firmware compiler flags (stmlib makefile.inc, f4xx)
+and the toolchain's newlib, runs the entry points in the Unicorn emulator on
+realistic input, records every executed instruction and every taken branch,
+and prices them with Cortex-M4 timings (ARM DDI 0439, tables 3-1 and 7-1):
   - a load or store that directly follows a load or store costs one cycle
     less (pipelining);
   - a taken branch, call or return costs 2 cycles of pipeline refill.
-Flash wait states and bus contention are not modelled. CPU shares are
-estimated by scaling each kernel's model cycles by its hardware/model ratio,
-measured on a Warps with firmware/warps_bench (HARDWARE_RATIO).
+Flash wait states and bus contention are not modelled.
+
+bench/m4_kernels.cc holds the kernels that firmware/warps_bench times on a
+Warps; their hardware/model ratios (HARDWARE_RATIO) calibrate the model.
+bench/m4_firmware.cc runs the fork's warps::Modulator as the firmware does;
+its CPU estimate is the model cycles scaled by the LPC vocoder's ratio.
 
 The emulated core is a Cortex-A15 in Thumb state: same Thumb-2 and VFPv4
 instructions, and Unicorn can enable its FPU directly. Only the instruction
@@ -44,7 +47,6 @@ ROOT = Path(__file__).resolve().parent.parent
 EURORACK = ROOT.parent / 'eurorack'              # The fork: lpc_vocoder.h.
 STOCK_EURORACK = ROOT.parent / 'eurorack-stock'  # Stock Warps and stmlib.
 OUT = ROOT / 'build' / 'm4'
-ELF = OUT / 'm4_kernels.elf'
 INPUTS = ROOT / 'renders' / 'fortuneteller' / 'inputs'
 
 # stmlib/makefile.inc: CCFLAGS, CPPFLAGS, f4xx ARCHFLAGS and defines.
@@ -53,14 +55,30 @@ CFLAGS = ['-g', '-O2', '-std=gnu++17', '-fasm', '-finline', '-finline-functions-
           '-fno-move-loop-invariants', '-fno-unwind-tables', '-mcpu=cortex-m4', '-mthumb',
           '-mfloat-abi=hard', '-mfpu=fpv4-sp-d16', '-mthumb-interwork', '-funroll-loops',
           '-fno-exceptions', '-fno-rtti', '-DGCC_ARMCM4', '-DSTM32F40_41xxx', '-DSTM32F4XX',
-          '-DARM_MATH_CM4', '-D__FPU_PRESENT', f'-I{STOCK_EURORACK}',
-          f'-I{EURORACK / "warps" / "dsp"}']
-ENTRY_POINTS = ['BenchLpcInit', 'BenchLpcProcess', 'BenchLpcAnalyze', 'BenchSaturatingAmplifierInit',
-                'BenchSaturatingAmplifier', 'BenchSrcInit', 'BenchSrcDown3', 'BenchSrcUp3',
-                'kSizeofLpcVocoder', 'kSizeofSaturatingAmplifier', 'kSizeofSrcDown3',
-                'kSizeofSrcUp3']
-LDFLAGS = ['-nostartfiles', '--specs=nosys.specs', '-T', str(ROOT / 'bench' / 'm4_emulation.ld'),
-           '-Wl,--gc-sections', *[f'-Wl,-u,{name}' for name in ENTRY_POINTS], '-lm']
+          '-DARM_MATH_CM4', '-D__FPU_PRESENT']
+
+# bench/m4_kernels.cc: the LPC vocoder and stock Warps kernels, the ones
+# firmware/warps_bench times on hardware. The fork's warps/dsp directory
+# provides lpc_vocoder.h; every "warps/..." include resolves to stock Warps.
+KERNELS = {
+    'elf': OUT / 'm4_kernels.elf',
+    'sources': [ROOT / 'bench' / 'm4_kernels.cc'],
+    'includes': [STOCK_EURORACK, EURORACK / 'warps' / 'dsp'],
+    'entry_points': ['BenchLpcInit', 'BenchLpcProcess', 'BenchLpcAnalyze',
+                     'BenchSaturatingAmplifierInit', 'BenchSaturatingAmplifier', 'BenchSrcInit',
+                     'BenchSrcDown3', 'BenchSrcUp3', 'kSizeofLpcVocoder',
+                     'kSizeofSaturatingAmplifier', 'kSizeofSrcDown3', 'kSizeofSrcUp3'],
+}
+# bench/m4_firmware.cc: the fork's warps::Modulator, as the firmware runs it.
+FIRMWARE = {
+    'elf': OUT / 'm4_firmware.elf',
+    'sources': [ROOT / 'bench' / 'm4_firmware.cc', EURORACK / 'warps' / 'dsp' / 'modulator.cc',
+                EURORACK / 'warps' / 'dsp' / 'oscillator.cc', EURORACK / 'stmlib' / 'dsp' / 'units.cc',
+                EURORACK / 'stmlib' / 'utils' / 'random.cc'],
+    'includes': [EURORACK],
+    'entry_points': ['BenchModulatorInit', 'BenchModulatorProcess', 'BenchModulatorAnalyze',
+                     'kSizeofModulator', 'kModulatorBlockSize'],
+}
 
 FLASH, FLASH_SIZE = 0x08000000, 0x100000
 RAM, RAM_SIZE = 0x20000000, 0x40000
@@ -68,16 +86,17 @@ RETURN_ADDRESS = FLASH + FLASH_SIZE - 0x100  # Never executed: emulation stops h
 STACK_TOP = RAM + RAM_SIZE
 
 CPU_HZ = 168e6
-WARPS_BLOCK = 60                      # Samples per audio callback at 96 kHz.
-BLOCKS_PER_SECOND = 96000 / WARPS_BLOCK
+STOCK_BLOCK = 60                      # Samples per stock audio callback (96 kHz).
+FIRMWARE_BLOCK = 20                   # kBlockSize in the fork's warps/warps.cc (32 kHz).
+BLOCKS_PER_SECOND = 32000 / FIRMWARE_BLOCK  # 1600, as stock.
 BLOCK_BUDGET = CPU_HZ / BLOCKS_PER_SECOND
 HOP = 256                             # kHop in warps/dsp/lpc_vocoder.h.
 HOPS_PER_SECOND = 32000 / HOP
-STATED_NORMALIZATION_SHARE = 0.008    # warps/warps.cc comment.
 # Hardware cycles / model cycles per kernel, measured on a Warps with
 # firmware/warps_bench built from commit 7539a64 (LPC hop 517,410 vs 469,866;
 # SaturatingAmplifier 5,718 vs 5,267; SrcDown3 4,863 vs 4,537; SrcUp3 3,148
-# vs 3,084). Re-measure after changes that alter the code's shape.
+# vs 3,084). Re-measure after changes that alter the code's shape. The
+# firmware's Modulator, mostly LPC vocoder, is scaled by the LPC ratio.
 HARDWARE_RATIO = {'lpc': 1.10, 'amplifier': 1.09, 'src_down': 1.07, 'src_up': 1.02}
 TAKEN_BRANCH_PENALTY = 2
 
@@ -92,14 +111,19 @@ def tool(name):
     return path
 
 
-def build():
+def build(target):
+    """Builds KERNELS or FIRMWARE; returns its disassembly with source lines."""
     OUT.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run([tool('arm-none-eabi-g++'), *CFLAGS, str(ROOT / 'bench' / 'm4_kernels.cc'),
-                             *LDFLAGS, '-o', str(ELF)], capture_output=True, text=True)
+    ldflags = ['-nostartfiles', '--specs=nosys.specs', '-T', str(ROOT / 'bench' / 'm4_emulation.ld'),
+               '-Wl,--gc-sections', *[f'-Wl,-u,{name}' for name in target['entry_points']], '-lm']
+    result = subprocess.run([tool('arm-none-eabi-g++'), *CFLAGS,
+                             *[f'-I{path}' for path in target['includes']],
+                             *[str(path) for path in target['sources']],
+                             *ldflags, '-o', str(target['elf'])], capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(result.stderr)
     return subprocess.run([tool('arm-none-eabi-objdump'), '-d', '-l', '-C', '--no-show-raw-insn',
-                           str(ELF)], check=True, capture_output=True, text=True).stdout
+                           str(target['elf'])], check=True, capture_output=True, text=True).stdout
 
 
 def base_cycles(mnemonic, operands):
@@ -152,14 +176,14 @@ class Listing:
 
 
 class Emulator:
-    def __init__(self, listing):
+    def __init__(self, listing, elf_path):
         self.listing = listing
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         self.uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         self.uc.mem_map(FLASH, FLASH_SIZE)
         self.uc.mem_map(RAM, RAM_SIZE)
         self.symbols = {}
-        with open(ELF, 'rb') as f:
+        with open(elf_path, 'rb') as f:
             elf = ELFFile(f)
             for segment in elf.iter_segments():
                 if segment['p_type'] == 'PT_LOAD' and segment['p_filesz']:
@@ -198,6 +222,7 @@ class Emulator:
         return struct.unpack('<I', self.uc.mem_read(self.symbols[name], 4))[0]
 
     def call(self, name, *args, profile=None):
+        """Calls an entry point with up to four word arguments; returns r0."""
         for register, value in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3), args):
             self.uc.reg_write(register, value)
         self.uc.reg_write(UC_ARM_REG_SP, STACK_TOP)
@@ -207,6 +232,7 @@ class Emulator:
             self.uc.emu_start(self.symbols[name] | 1, RETURN_ADDRESS)
         finally:
             self.profile = None
+        return self.uc.reg_read(UC_ARM_REG_R0)
 
 
 class Profile:
@@ -268,7 +294,7 @@ def bench_inputs():
     modulator_96k, _ = eval_vocoder.load(str(INPUTS / 'modulator_96k.wav'))
     span = (WARMUP_HOPS + MEASURED_HOPS) * HOP
     start = 32000  # 1 s in: past the leading silence of the recording.
-    block_input = modulator_96k[96000:96000 + CALLS * WARPS_BLOCK]
+    block_input = modulator_96k[96000:96000 + CALLS * STOCK_BLOCK]
     return {
         'modulator': modulator_32k[start:start + span].astype(np.float32),
         # Quantized to 16 bits so that the desktop render sees identical input.
@@ -322,10 +348,46 @@ def measure(emulator, name, args, calls):
     return totals
 
 
+def run_firmware(listing, inputs, carrier_shape):
+    """Runs the bench input through the firmware's Modulator block by block,
+    with the chord on input 1 (left) and the modulator on input 2 (right).
+    Returns the model cycles of Process() per block and of Analyze() per
+    analyzed hop over the second half, and the RMS of the main output there."""
+    emu = Emulator(listing, FIRMWARE['elf'])
+    frames = np.empty((len(inputs['modulator']), 2), np.int16)
+    frames[:, 0] = np.round(inputs['carrier'] * 32768)
+    frames[:, 1] = np.clip(np.round(inputs['modulator'] * 32768), -32768, 32767)
+    block = emu.word('kModulatorBlockSize')
+    modulator = emu.allocate(emu.word('kSizeofModulator'))
+    emu.call('BenchModulatorInit', modulator, carrier_shape)
+    data = emu.array(frames, np.int16)
+    out = emu.allocate(frames.nbytes)
+    blocks = len(frames) // block
+    first_measured = blocks // 2
+    process, analyze = [], []
+    for b in range(blocks):
+        measured = b >= first_measured
+        process_profile = Profile(listing) if measured else None
+        emu.call('BenchModulatorProcess', modulator, data + b * block * 4, out + b * block * 4,
+                 profile=process_profile)
+        analyze_profile = Profile(listing) if measured else None
+        analyzed = emu.call('BenchModulatorAnalyze', modulator, profile=analyze_profile)
+        if measured:
+            process.append(process_profile.total())
+            if analyzed:
+                analyze.append(analyze_profile.total())
+    output = np.frombuffer(emu.uc.mem_read(out, frames.nbytes), dtype='<i2').reshape(-1, 2)
+    main_output = output[first_measured * block:blocks * block, 0] / 32768.0
+    rms = float(np.sqrt(np.mean(main_output ** 2)))
+    if not analyze or rms == 0.0:
+        sys.exit('firmware emulation produced no analysis or no output')
+    return np.array(process), np.array(analyze), rms
+
+
 def main():
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
-    listing = Listing(build())
-    emu = Emulator(listing)
+    listing = Listing(build(KERNELS))
+    emu = Emulator(listing, KERNELS['elf'])
     inputs = bench_inputs()
     warmup, span = WARMUP_HOPS, (WARMUP_HOPS + MEASURED_HOPS) * HOP
 
@@ -348,18 +410,18 @@ def main():
     amplifier = emu.allocate(emu.word('kSizeofSaturatingAmplifier'))
     emu.call('BenchSaturatingAmplifierInit', amplifier)
     amplifier_in = emu.array(inputs['amplifier_in'], np.int16)
-    amplifier_out = emu.allocate(WARPS_BLOCK * 4)
-    amplifier_raw = emu.array(np.zeros(WARPS_BLOCK), np.float32)
+    amplifier_out = emu.allocate(STOCK_BLOCK * 4)
+    amplifier_raw = emu.array(np.zeros(STOCK_BLOCK), np.float32)
     amp = measure(emu, 'BenchSaturatingAmplifier',
-                  lambda i: (amplifier, amplifier_in + i * WARPS_BLOCK * 4, amplifier_out,
+                  lambda i: (amplifier, amplifier_in + i * STOCK_BLOCK * 4, amplifier_out,
                              amplifier_raw), CALLS)[1:]
 
     down, up = (emu.allocate(emu.word('kSizeofSrcDown3')), emu.allocate(emu.word('kSizeofSrcUp3')))
     emu.call('BenchSrcInit', down, up)
     src_in = emu.array(inputs['src_in'], np.float32)
-    src_out = emu.allocate(WARPS_BLOCK * 4)
+    src_out = emu.allocate(STOCK_BLOCK * 4)
     src_down = measure(emu, 'BenchSrcDown3',
-                       lambda i: (down, src_in + i * WARPS_BLOCK * 4, src_out), CALLS)[1:]
+                       lambda i: (down, src_in + i * STOCK_BLOCK * 4, src_out), CALLS)[1:]
     src_up = measure(emu, 'BenchSrcUp3',
                      lambda i: (up, src_in + i * 20 * 4, src_out), CALLS)[1:]
 
@@ -381,32 +443,24 @@ def main():
           f'max {analysis_hop.max():,.0f}')
     print(f'  SaturatingAmplifier (60 samples): {amp_call:,.0f}')
     print(f'  SrcDown3 (60 -> 20 samples): {down_call:,.0f}   SrcUp3 (20 -> 60): {up_call:,.0f}')
+    print('  (the stock kernels are timed for the hardware calibration only)')
 
-    block_src_cycles = (2 * down_call * HARDWARE_RATIO['src_down']
-                        + up_call * HARDWARE_RATIO['src_up'])
-    block_stock_cycles = (2 * amp_call * HARDWARE_RATIO['amplifier']
-                          + STATED_NORMALIZATION_SHARE * BLOCK_BUDGET)
-
-    def share(cycles_per_second):
-        return 100 * cycles_per_second / CPU_HZ
-
-    lpc_share = share(lpc_hop.mean() * HARDWARE_RATIO['lpc'] * HOPS_PER_SECOND)
-    src_share = share(block_src_cycles * BLOCKS_PER_SECOND)
-    stock_share = share(block_stock_cycles * BLOCKS_PER_SECOND)
-    print('\nAverage CPU at 168 MHz (model cycles x HARDWARE_RATIO)')
-    print(f'  LPC vocoder (order 40, carrier order 4):        {lpc_share:5.1f}%')
-    print(f'  Sample-rate conversion (2 x down, 1 x up):      {src_share:5.1f}%')
-    print(f'  Stock: input amplifiers x2 + normalization:     {stock_share:5.1f}%  '
-          f'(normalization as stated in source)')
-    print(f'  Total:                                          {lpc_share + src_share + stock_share:5.1f}%')
-
-    block_cycles = (synthesis_hop.max() * HARDWARE_RATIO['lpc'] * 20 / HOP
-                    + block_src_cycles + block_stock_cycles)
-    interrupt_share = block_cycles / BLOCK_BUDGET
-    print(f'\nAudio interrupt, per 60-sample block: {block_cycles:,.0f} of {BLOCK_BUDGET:,.0f} '
-          f'cycles ({100 * interrupt_share:.0f}%)')
-    analysis_ms = 1000 * analysis_hop.max() * HARDWARE_RATIO['lpc'] / (CPU_HZ * (1 - interrupt_share))
-    print(f'Main loop: Analyze takes {analysis_ms:.1f} ms of the {1000 / HOPS_PER_SECOND:.0f} ms hop')
+    firmware_listing = Listing(build(FIRMWARE))
+    ratio = HARDWARE_RATIO['lpc']
+    print(f'\nFirmware: the fork\'s Modulator at 32 kHz, {FIRMWARE_BLOCK}-sample blocks, '
+          f'glide and formant shift on (model cycles x {ratio})')
+    for carrier_shape, name in ((0, 'external carrier'), (1, 'internal saw')):
+        process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape)
+        interrupt_share = process.mean() * ratio / BLOCK_BUDGET
+        cpu = 100 * (process.mean() * BLOCKS_PER_SECOND + analyze.mean() * HOPS_PER_SECOND) * ratio / CPU_HZ
+        analysis_ms = 1000 * analyze.max() * ratio / (CPU_HZ * (1 - interrupt_share))
+        print(f'  {name}: average CPU {cpu:.1f}%; audio interrupt mean '
+              f'{100 * interrupt_share:.0f}%, worst block '
+              f'{100 * process.max() * ratio / BLOCK_BUDGET:.0f}% of {BLOCK_BUDGET:,.0f} cycles; '
+              f'Analyze {analysis_ms:.1f} ms of the {1000 / HOPS_PER_SECOND:.0f} ms hop; '
+              f'output RMS {rms:.3f}')
+    print('  Not modelled: CvScaler (Read, DetectAudioNormalization), Ui::Poll, the codec '
+          'driver, Ui::DoEvents.')
 
     combined = Profile(listing)
     for p in synthesis + analysis:
