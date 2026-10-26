@@ -117,23 +117,23 @@ class PitchTracker {
         if (d[lag] < d[best]) best = lag;
       }
     }
-    // Octave check: a shallow dip at half the period can pass the threshold
-    // first. At the true period, the dip at twice the lag is about as deep;
-    // at half the period, the dip at twice the lag (the true period) is much
-    // deeper. Deep dips are not checked: there, small differences between
-    // multiples of the period would pass the ratio test.
-    int double_lag = 2 * best;
-    if (d[best] > kOctaveCheckFloor && double_lag + 1 < max_lag_) {
-      int lag = double_lag;
-      if (d[lag - 1] < d[lag]) --lag;
-      if (d[lag + 1] < d[lag]) ++lag;
-      if (d[lag] < kOctaveRatio * d[best]) best = lag;
+    // Period check: a shallow dip at a half or a third of the period can pass
+    // the threshold first. At the true period, the dips at multiples of the
+    // lag are about as deep; at a fraction of it, the dip at the true period
+    // is much deeper. Deep dips are not checked: there, small differences
+    // between multiples of the period would pass the ratio test.
+    if (d[best] > kPeriodCheckFloor) {
+      int candidate = best;
+      for (int multiple = 2; multiple <= 3; ++multiple) {
+        int lag = multiple * best;
+        if (lag + 1 >= max_lag_) break;
+        if (d[lag - 1] < d[lag]) --lag;
+        if (d[lag + 1] < d[lag]) ++lag;
+        if (d[lag] < kPeriodCheckRatio * d[best] && d[lag] < d[candidate]) candidate = lag;
+      }
+      best = candidate;
     }
     aperiodicity_ = d[best];
-    // Hysteresis: a voiced run continues up to the looser kReleaseThreshold.
-    voiced_ = power > kMinPower &&
-        aperiodicity_ < (voiced_ ? kReleaseThreshold : kThreshold);
-    if (!voiced_) return;  // The last voiced frequency is held.
 
     // Parabolic interpolation of the dip.
     float lag = static_cast<float>(best);
@@ -142,7 +142,16 @@ class PitchTracker {
       float denominator = a - 2.0f * b + c;
       if (denominator > 0.0f) lag += 0.5f * (a - c) / denominator;
     }
-    frequency_ = rate_ / lag;
+    float frequency = rate_ / lag;
+
+    // Hysteresis: a voiced run also continues up to the looser
+    // kReleaseThreshold, as long as the pitch stays within kMaxStepRatio of
+    // the last hop's.
+    bool periodic = aperiodicity_ < kThreshold;
+    bool continues = voiced_ && aperiodicity_ < kReleaseThreshold &&
+        frequency < frequency_ * kMaxStepRatio && frequency * kMaxStepRatio > frequency_;
+    voiced_ = power > kMinPower && (periodic || continues);
+    if (voiced_) frequency_ = frequency;  // Otherwise the last one is held.
   }
 
   // Frequency in Hz of the last voiced hop; 0 before the first one.
@@ -162,10 +171,11 @@ class PitchTracker {
   static constexpr float kMinFrequency = 60.0f;
   static constexpr float kMaxFrequency = 1000.0f;
   static constexpr float kLowPassHz = 1000.0f;
-  static constexpr float kThreshold = 0.15f;
+  static constexpr float kThreshold = 0.12f;
   static constexpr float kReleaseThreshold = 0.25f;
-  static constexpr float kOctaveRatio = 0.5f;
-  static constexpr float kOctaveCheckFloor = 0.05f;
+  static constexpr float kMaxStepRatio = 1.2599f;  // 4 semitones.
+  static constexpr float kPeriodCheckRatio = 0.5f;
+  static constexpr float kPeriodCheckFloor = 0.05f;
   static constexpr float kMinPower = 1e-5f;  // -50 dBFS.
 
   struct Biquad {
