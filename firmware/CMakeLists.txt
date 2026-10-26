@@ -1,25 +1,29 @@
-# Warps benchmark firmware. Mirrors what stmlib/makefile.inc does for an
+# Warps test firmwares. Mirrors what stmlib/makefile.inc does for an
 # FAMILY = f4xx, APPLICATION_LARGE = TRUE target (warps/makefile): same
 # compiler flags and defines, every StdPeriph driver, the CMSIS system file,
-# the GCC startup code and the application linker script (0x08008000), with
-# the one change described in warps_bench.ld.
+# the GCC startup code and an application linker script (0x08008000): the
+# fork's copy of the stmlib script, which also places .ARM.exidx.
+#
+#   warps_bench        times the kernels of bench/m4_kernels.cc.
+#   warps_output_test  plays a slow square wave, to see whether the outputs
+#                      are DC-coupled.
 #
 # Configure with:
 #   cmake -S firmware -B build/firmware -G "MinGW Makefiles"
 #         -DCMAKE_TOOLCHAIN_FILE=firmware/arm-none-eabi.cmake
 #         -DBENCH_DATA_DIR=<directory with bench_data.h and bench_data.cc>
-# (tools/build_bench_firmware.py does all of this.)
+# (tools/build_firmware.py does all of this.)
 
 cmake_minimum_required(VERSION 3.20)
-project(warps_bench C CXX ASM)
+project(warps_test_firmware C CXX ASM)
 
 set(EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../eurorack" CACHE PATH
-    "Checkout of the Warps LPC vocoder fork (branch lpc-vocoder), for lpc_vocoder.h")
+    "Checkout of the Warps LPC vocoder fork (branch lpc-vocoder)")
 set(STOCK_EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../eurorack-stock" CACHE PATH
     "Checkout of github.com/pichenettes/eurorack master, with the stmlib submodule")
 set(LAB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 if(NOT BENCH_DATA_DIR)
-  message(FATAL_ERROR "set BENCH_DATA_DIR (see tools/build_bench_firmware.py)")
+  message(FATAL_ERROR "set BENCH_DATA_DIR (see tools/build_firmware.py)")
 endif()
 
 set(STM32_PATH "${STOCK_EURORACK_DIR}/stmlib/third_party/STM")
@@ -38,39 +42,48 @@ set(DEFINES GCC_ARMCM4 STM32F40_41xxx STM32F4XX ARM_MATH_CM4 __FPU_PRESENT
     USE_STDPERIPH_DRIVER SYSCLK_FREQ_168MHz=168000000L)
 
 file(GLOB STDPERIPH_SOURCES "${FW_STDDRIVER_DIR}/src/*.c")
-add_executable(warps_bench
+
+# A Warps application named name, from the given sources plus the stock Warps
+# drivers, CMSIS and StdPeriph; writes name.elf and name.bin.
+function(add_warps_firmware name)
+  add_executable(${name}
+    ${ARGN}
+    "${STOCK_EURORACK_DIR}/warps/drivers/codec.cc"
+    "${STOCK_EURORACK_DIR}/warps/drivers/leds.cc"
+    "${STOCK_EURORACK_DIR}/warps/drivers/switches.cc"
+    "${STOCK_EURORACK_DIR}/warps/drivers/system.cc"
+    "${FW_CORE_DIR}/system_stm32f4xx.c"
+    "${FW_CORE_DIR}/startup/gcc/startup_stm32f4xx.s"
+    ${STDPERIPH_SOURCES})
+  set_target_properties(${name} PROPERTIES SUFFIX ".elf")
+  target_include_directories(${name} PRIVATE
+    "${STOCK_EURORACK_DIR}" "${STM32_PATH}" "${FW_CORE_DIR}" "${FW_CORE_DIR}/startup/gcc"
+    "${FW_STDDRIVER_DIR}/inc")
+  target_compile_definitions(${name} PRIVATE ${DEFINES})
+  target_compile_options(${name} PRIVATE
+    ${ARCH_FLAGS}
+    $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -std=c99>
+    $<$<COMPILE_LANGUAGE:CXX>:${COMMON_FLAGS} -std=gnu++14 -fno-exceptions -fno-rtti>
+    $<$<COMPILE_LANGUAGE:ASM>:-x assembler-with-cpp>)
+  target_link_options(${name} PRIVATE
+    ${ARCH_FLAGS}
+    "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/${name}.map"
+    -Wl,--gc-sections
+    -T "${EURORACK_DIR}/warps/stm32f4xx_flash_application_large.ld")
+  add_custom_command(TARGET ${name} POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O binary ${name}.elf ${name}.bin
+    COMMAND ${CMAKE_SIZE} ${name}.elf
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    BYPRODUCTS ${name}.bin)
+endfunction()
+
+add_warps_firmware(warps_bench
   warps_bench.cc
   "${LAB_DIR}/bench/m4_kernels.cc"
-  "${BENCH_DATA_DIR}/bench_data.cc"
-  "${STOCK_EURORACK_DIR}/warps/drivers/codec.cc"
-  "${STOCK_EURORACK_DIR}/warps/drivers/leds.cc"
-  "${STOCK_EURORACK_DIR}/warps/drivers/switches.cc"
-  "${STOCK_EURORACK_DIR}/warps/drivers/system.cc"
-  "${FW_CORE_DIR}/system_stm32f4xx.c"
-  "${FW_CORE_DIR}/startup/gcc/startup_stm32f4xx.s"
-  ${STDPERIPH_SOURCES})
-set_target_properties(warps_bench PROPERTIES SUFFIX ".elf")
+  "${BENCH_DATA_DIR}/bench_data.cc")
 # The fork's LPC vocoder is included as "lpc_vocoder.h", so that every
 # "warps/..." include resolves to the stock code.
 target_include_directories(warps_bench PRIVATE
-  "${STOCK_EURORACK_DIR}" "${EURORACK_DIR}/warps/dsp" "${LAB_DIR}/bench" "${BENCH_DATA_DIR}"
-  "${STM32_PATH}" "${FW_CORE_DIR}" "${FW_CORE_DIR}/startup/gcc"
-  "${FW_STDDRIVER_DIR}/inc")
-target_compile_definitions(warps_bench PRIVATE ${DEFINES})
-target_compile_options(warps_bench PRIVATE
-  ${ARCH_FLAGS}
-  $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -std=c99>
-  $<$<COMPILE_LANGUAGE:CXX>:${COMMON_FLAGS} -std=gnu++14 -fno-exceptions -fno-rtti>
-  $<$<COMPILE_LANGUAGE:ASM>:-x assembler-with-cpp>)
-target_link_options(warps_bench PRIVATE
-  ${ARCH_FLAGS}
-  "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/warps_bench.map"
-  -Wl,--gc-sections
-  # stm32f4xx_flash_application_large.ld plus a section for .ARM.exidx.
-  -T "${CMAKE_CURRENT_SOURCE_DIR}/warps_bench.ld")
+  "${EURORACK_DIR}/warps/dsp" "${LAB_DIR}/bench" "${BENCH_DATA_DIR}")
 
-add_custom_command(TARGET warps_bench POST_BUILD
-  COMMAND ${CMAKE_OBJCOPY} -O binary warps_bench.elf warps_bench.bin
-  COMMAND ${CMAKE_SIZE} warps_bench.elf
-  WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-  BYPRODUCTS warps_bench.bin)
+add_warps_firmware(warps_output_test warps_output_test.cc)

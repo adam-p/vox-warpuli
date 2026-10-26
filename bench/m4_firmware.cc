@@ -7,6 +7,7 @@
 #include <new>
 
 #include "warps/dsp/modulator.h"
+#include "warps/dsp/pitch_tracker.h"
 
 extern "C" {
 
@@ -14,6 +15,7 @@ extern "C" {
 // emulator reads these by symbol.
 extern const unsigned kSizeofModulator = sizeof(warps::Modulator);
 extern const unsigned kModulatorBlockSize = 20;
+extern const unsigned kSizeofPitchTracker = sizeof(warps::PitchTracker);
 
 // carrier_shape: 0 = external carrier (input 1), 1 to 3 = internal saw,
 // pulse, noise. Glide and formant shift are on, for their costlier paths.
@@ -40,6 +42,16 @@ int BenchModulatorAnalyze(warps::Modulator* modulator) {
   if (!modulator->analysis_pending()) return 0;
   modulator->Analyze();
   return 1;
+}
+
+// The pitch tracker, not yet part of Modulator: one hop of kHop samples.
+void BenchPitchTrackerInit(void* memory) {
+  warps::PitchTracker* tracker = new (memory) warps::PitchTracker();
+  tracker->Init(32000.0f);
+}
+
+void BenchPitchTrackerProcess(warps::PitchTracker* tracker, const float* in) {
+  tracker->Process(in);
 }
 
 }  // extern "C"

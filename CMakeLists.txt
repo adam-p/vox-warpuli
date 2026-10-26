@@ -49,6 +49,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(render PRIVATE -Wall -Wextra)
 endif()
 
+# The fork's pitch tracker on a recording, for listening.
+add_executable(pitch_track src/pitch_track.cc)
+target_include_directories(pitch_track PRIVATE "${EURORACK_DIR}")
+target_compile_definitions(pitch_track PRIVATE TEST _USE_MATH_DEFINES)
+if(WIN32)
+  target_compile_definitions(pitch_track PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(pitch_track PRIVATE -Wall -Wextra)
+endif()
+
 # Desktop copy of the Warps bootloader's receiver, to check firmware WAVs
 # before playing them into a module.
 add_executable(qpsk_decode
