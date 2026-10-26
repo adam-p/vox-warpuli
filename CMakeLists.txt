@@ -60,6 +60,21 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(pitch_track PRIVATE -Wall -Wextra)
 endif()
 
+# The fork's Modulator with the internal oscillator following the tracked
+# pitch. Built from the fork alone: its warps classes share their names with
+# the stock ones in warps_dsp.
+add_executable(render_pitch_follow
+  src/render_pitch_follow.cc
+  "${EURORACK_DIR}/warps/dsp/modulator.cc"
+  "${EURORACK_DIR}/warps/dsp/oscillator.cc"
+  "${EURORACK_DIR}/stmlib/dsp/units.cc"
+  "${EURORACK_DIR}/stmlib/utils/random.cc")
+target_include_directories(render_pitch_follow PRIVATE "${EURORACK_DIR}")
+target_compile_definitions(render_pitch_follow PRIVATE TEST _USE_MATH_DEFINES)
+if(WIN32)
+  target_compile_definitions(render_pitch_follow PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 # Desktop copy of the Warps bootloader's receiver, to check firmware WAVs
 # before playing them into a module.
 add_executable(qpsk_decode

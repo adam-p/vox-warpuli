@@ -77,8 +77,7 @@ FIRMWARE = {
                 EURORACK / 'stmlib' / 'utils' / 'random.cc'],
     'includes': [EURORACK],
     'entry_points': ['BenchModulatorInit', 'BenchModulatorProcess', 'BenchModulatorAnalyze',
-                     'kSizeofModulator', 'kModulatorBlockSize', 'BenchPitchTrackerInit',
-                     'BenchPitchTrackerProcess', 'kSizeofPitchTracker'],
+                     'kSizeofModulator', 'kModulatorBlockSize'],
 }
 
 FLASH, FLASH_SIZE = 0x08000000, 0x100000
@@ -385,23 +384,6 @@ def run_firmware(listing, inputs, carrier_shape):
     return np.array(process), np.array(analyze), rms
 
 
-def run_pitch_tracker(listing, inputs):
-    """Profiles of PitchTracker::Process() on the second half of the bench
-    modulator, hop by hop."""
-    emu = Emulator(listing, FIRMWARE['elf'])
-    tracker = emu.allocate(emu.word('kSizeofPitchTracker'))
-    emu.call('BenchPitchTrackerInit', tracker)
-    modulator = emu.array(inputs['modulator'], np.float32)
-    hops = len(inputs['modulator']) // HOP
-    profiles = []
-    for hop in range(hops):
-        profile = Profile(listing) if hop >= hops // 2 else None
-        emu.call('BenchPitchTrackerProcess', tracker, modulator + hop * HOP * 4, profile=profile)
-        if profile:
-            profiles.append(profile)
-    return profiles
-
-
 def main():
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     listing = Listing(build(KERNELS))
@@ -466,7 +448,7 @@ def main():
     firmware_listing = Listing(build(FIRMWARE))
     ratio = HARDWARE_RATIO['lpc']
     print(f'\nFirmware: the fork\'s Modulator at 32 kHz, {FIRMWARE_BLOCK}-sample blocks, '
-          f'glide and formant shift on (model cycles x {ratio})')
+          f'pitch follow and formant shift on (model cycles x {ratio})')
     for carrier_shape, name in ((0, 'external carrier'), (1, 'internal saw')):
         process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape)
         interrupt_share = process.mean() * ratio / BLOCK_BUDGET
@@ -479,9 +461,6 @@ def main():
               f'output RMS {rms:.3f}')
     print('  Not modelled: CvScaler (Read, DetectAudioNormalization), Ui::Poll, the codec '
           'driver, Ui::DoEvents.')
-    tracker_hop = np.mean([p.total() for p in run_pitch_tracker(firmware_listing, inputs)])
-    print(f'  PitchTracker (not yet in Modulator): {tracker_hop:,.0f} model cycles per hop, '
-          f'{100 * tracker_hop * ratio * HOPS_PER_SECOND / CPU_HZ:.1f}% average CPU')
 
     combined = Profile(listing)
     for p in synthesis + analysis:
