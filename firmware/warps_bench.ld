@@ -6,8 +6,9 @@ change: an .ARM.exidx output section after .text, with _etext and _sidata
 moved after it. Newer newlib builds give memcpy an unwind-table entry; the
 stock script does not place it, and the linker then puts it at _sidata, on top
 of the .data initialization image. The stock DISCARD section is dropped: it
-names an ordinary output section rather than /DISCARD/, and its libc.a
-patterns do not match archive members.
+names an ordinary output section rather than /DISCARD/, and the sections
+before it take every input section it names. Its one effect is to put libc,
+libm and libgcc on the link, which the g++ driver does here.
 */
 
 ENTRY(Reset_Handler)

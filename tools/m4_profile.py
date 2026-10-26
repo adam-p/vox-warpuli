@@ -41,7 +41,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import eval_vocoder  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EURORACK = ROOT.parent / 'eurorack'
+EURORACK = ROOT.parent / 'eurorack'              # The fork: lpc_vocoder.h.
+STOCK_EURORACK = ROOT.parent / 'eurorack-stock'  # Stock Warps and stmlib.
 OUT = ROOT / 'build' / 'm4'
 ELF = OUT / 'm4_kernels.elf'
 INPUTS = ROOT / 'renders' / 'fortuneteller' / 'inputs'
@@ -52,7 +53,8 @@ CFLAGS = ['-g', '-O2', '-std=gnu++17', '-fasm', '-finline', '-finline-functions-
           '-fno-move-loop-invariants', '-fno-unwind-tables', '-mcpu=cortex-m4', '-mthumb',
           '-mfloat-abi=hard', '-mfpu=fpv4-sp-d16', '-mthumb-interwork', '-funroll-loops',
           '-fno-exceptions', '-fno-rtti', '-DGCC_ARMCM4', '-DSTM32F40_41xxx', '-DSTM32F4XX',
-          '-DARM_MATH_CM4', '-D__FPU_PRESENT', f'-I{EURORACK}', f'-I{ROOT / "src"}']
+          '-DARM_MATH_CM4', '-D__FPU_PRESENT', f'-I{STOCK_EURORACK}',
+          f'-I{EURORACK / "warps" / "dsp"}']
 ENTRY_POINTS = ['BenchLpcInit', 'BenchLpcProcess', 'BenchLpcAnalyze', 'BenchSaturatingAmplifierInit',
                 'BenchSaturatingAmplifier', 'BenchSrcInit', 'BenchSrcDown3', 'BenchSrcUp3',
                 'kSizeofLpcVocoder', 'kSizeofSaturatingAmplifier', 'kSizeofSrcDown3',
@@ -69,7 +71,7 @@ CPU_HZ = 168e6
 WARPS_BLOCK = 60                      # Samples per audio callback at 96 kHz.
 BLOCKS_PER_SECOND = 96000 / WARPS_BLOCK
 BLOCK_BUDGET = CPU_HZ / BLOCKS_PER_SECOND
-HOP = 256                             # kHop in src/lpc_vocoder.h.
+HOP = 256                             # kHop in warps/dsp/lpc_vocoder.h.
 HOPS_PER_SECOND = 32000 / HOP
 STATED_NORMALIZATION_SHARE = 0.008    # warps/warps.cc comment.
 # Hardware cycles / model cycles per kernel, measured on a Warps with

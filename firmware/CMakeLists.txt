@@ -14,13 +14,15 @@ cmake_minimum_required(VERSION 3.20)
 project(warps_bench C CXX ASM)
 
 set(EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../eurorack" CACHE PATH
-    "Checkout of github.com/pichenettes/eurorack, with the stmlib submodule")
+    "Checkout of the Warps LPC vocoder fork (branch lpc-vocoder), for lpc_vocoder.h")
+set(STOCK_EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../eurorack-stock" CACHE PATH
+    "Checkout of github.com/pichenettes/eurorack master, with the stmlib submodule")
 set(LAB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 if(NOT BENCH_DATA_DIR)
   message(FATAL_ERROR "set BENCH_DATA_DIR (see tools/build_bench_firmware.py)")
 endif()
 
-set(STM32_PATH "${EURORACK_DIR}/stmlib/third_party/STM")
+set(STM32_PATH "${STOCK_EURORACK_DIR}/stmlib/third_party/STM")
 set(FW_CORE_DIR "${STM32_PATH}/CMSIS/CM3_f4xx")
 set(FW_STDDRIVER_DIR "${STM32_PATH}/STM32F4xx_StdPeriph_Driver")
 
@@ -40,16 +42,18 @@ add_executable(warps_bench
   warps_bench.cc
   "${LAB_DIR}/bench/m4_kernels.cc"
   "${BENCH_DATA_DIR}/bench_data.cc"
-  "${EURORACK_DIR}/warps/drivers/codec.cc"
-  "${EURORACK_DIR}/warps/drivers/leds.cc"
-  "${EURORACK_DIR}/warps/drivers/switches.cc"
-  "${EURORACK_DIR}/warps/drivers/system.cc"
+  "${STOCK_EURORACK_DIR}/warps/drivers/codec.cc"
+  "${STOCK_EURORACK_DIR}/warps/drivers/leds.cc"
+  "${STOCK_EURORACK_DIR}/warps/drivers/switches.cc"
+  "${STOCK_EURORACK_DIR}/warps/drivers/system.cc"
   "${FW_CORE_DIR}/system_stm32f4xx.c"
   "${FW_CORE_DIR}/startup/gcc/startup_stm32f4xx.s"
   ${STDPERIPH_SOURCES})
 set_target_properties(warps_bench PROPERTIES SUFFIX ".elf")
+# The fork's LPC vocoder is included as "lpc_vocoder.h", so that every
+# "warps/..." include resolves to the stock code.
 target_include_directories(warps_bench PRIVATE
-  "${EURORACK_DIR}" "${LAB_DIR}/src" "${LAB_DIR}/bench" "${BENCH_DATA_DIR}"
+  "${STOCK_EURORACK_DIR}" "${EURORACK_DIR}/warps/dsp" "${LAB_DIR}/bench" "${BENCH_DATA_DIR}"
   "${STM32_PATH}" "${FW_CORE_DIR}" "${FW_CORE_DIR}/startup/gcc"
   "${FW_STDDRIVER_DIR}/inc")
 target_compile_definitions(warps_bench PRIVATE ${DEFINES})

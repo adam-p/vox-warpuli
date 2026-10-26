@@ -133,9 +133,9 @@ std::vector<float> RenderFilterBank(const std::vector<float>& modulator,
 std::vector<float> RenderLpc(const std::vector<float>& modulator,
                              const std::vector<float>& carrier, int order,
                              int carrier_order, float lag_window_hz,
-                             const LpcVocoder::Settings& settings) {
+                             const warps::LpcVocoder::Settings& settings) {
   const size_t kBlockSize = 20;
-  LpcVocoder vocoder;
+  warps::LpcVocoder vocoder;
   vocoder.Init(kLpcSampleRate, order, carrier_order, lag_window_hz);
   size_t n = modulator.size() / kBlockSize * kBlockSize;
   std::vector<float> out(n);
@@ -168,7 +168,7 @@ int main(int argc, char** argv) {
       std::vector<float> modulator = MakeModulator(args.Require("modulator"), sample_rate);
       std::vector<float> carrier = MakeCarrier(
           carrier_name, float(modulator.size()) / sample_rate, sample_rate);
-      LpcVocoder::Settings s;
+      warps::LpcVocoder::Settings s;
       s.tone = args.GetFloat("tone", s.tone);
       s.tone_hz = args.GetFloat("tone-hz", s.tone_hz);
       s.dispersion = args.GetFloat("dispersion", s.dispersion);
@@ -176,8 +176,9 @@ int main(int argc, char** argv) {
       s.sibilance = args.GetFloat("sibilance", s.sibilance);
       int order = static_cast<int>(args.GetFloat("order", 40.0f));
       int carrier_order = static_cast<int>(args.GetFloat("carrier-order", 4.0f));
-      if (order < 1 || order > kMaxOrder || carrier_order < 1 || carrier_order > kMaxOrder) {
-        throw std::runtime_error("orders must be between 1 and " + std::to_string(kMaxOrder));
+      if (order < 1 || order > warps::kMaxOrder ||
+          carrier_order < 1 || carrier_order > warps::kMaxOrder) {
+        throw std::runtime_error("orders must be between 1 and " + std::to_string(warps::kMaxOrder));
       }
       out = RenderLpc(modulator, carrier, order, carrier_order,
                       args.GetFloat("lag-window-hz", 80.0f), s);

@@ -6,23 +6,23 @@
 
 extern "C" {
 
-const unsigned kSizeofLpcVocoder = sizeof(LpcVocoder);
+const unsigned kSizeofLpcVocoder = sizeof(warps::LpcVocoder);
 const unsigned kSizeofSaturatingAmplifier = sizeof(warps::SaturatingAmplifier);
 const unsigned kSizeofSrcDown3 = sizeof(SrcDown3);
 const unsigned kSizeofSrcUp3 = sizeof(SrcUp3);
 
 void BenchLpcInit(void* memory) {
-  LpcVocoder* vocoder = new (memory) LpcVocoder();
+  warps::LpcVocoder* vocoder = new (memory) warps::LpcVocoder();
   vocoder->Init(32000.0f, 40, 4, 80.0f);
 }
 
-void BenchLpcProcess(LpcVocoder* vocoder, const float* modulator,
+void BenchLpcProcess(warps::LpcVocoder* vocoder, const float* modulator,
                      const float* carrier, float* out) {
-  const LpcVocoder::Settings settings;
-  vocoder->Process(modulator, carrier, out, kHop, settings);
+  const warps::LpcVocoder::Settings settings;
+  vocoder->Process(modulator, carrier, out, warps::kHop, settings);
 }
 
-void BenchLpcAnalyze(LpcVocoder* vocoder) {
+void BenchLpcAnalyze(warps::LpcVocoder* vocoder) {
   vocoder->Analyze();
 }
 
