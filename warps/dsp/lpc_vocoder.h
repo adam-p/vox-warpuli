@@ -172,7 +172,7 @@ class LpcAnalyzer {
 class LpcVocoder {
  public:
   struct Settings {
-    bool freeze = false;          // Hold the modulator's frame (shape and level).
+    bool freeze = false;          // Hold the modulator's last voiced frame.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
                                   // frequency, kMinFrequencyScale to
                                   // kMaxFrequencyScale.
@@ -192,7 +192,7 @@ class LpcVocoder {
     carrier_order_ = carrier_order;
     modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz, true);
     carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz, false);
-    current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
+    current_ = previous_ = frozen_ = carrier_current_ = carrier_previous_ = LpcFrame();
     analyzed_ = carrier_analyzed_ = LpcFrame();
     std::fill(carrier_k_, carrier_k_ + kMaxOrder + 1, 0.0f);
     std::fill(modulator_k_, modulator_k_ + kMaxOrder + 1, 0.0f);
@@ -209,6 +209,7 @@ class LpcVocoder {
     collecting_ = 0;
     analysis_slot_ = 0;
     analysis_formant_shift_ = 1.0f;
+    peak_rms_ = 0.0f;
     analysis_pending_.store(false);
   }
 
@@ -296,6 +297,9 @@ class LpcVocoder {
   // eight saws) to the output level of a unit-RMS excitation. To be set on
   // hardware against a typical carrier through the Level 1 amplifier.
   static constexpr float kExcitationGain = 6.0f;
+  static constexpr float kFreezeMinRms = 0.01f;  // -40 dBFS.
+  static constexpr float kFreezeLevel = 0.5f;    // -6 dB.
+  static constexpr float kPeakDecay = 0.99f;     // -11 dB per second.
   static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
@@ -307,7 +311,17 @@ class LpcVocoder {
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     if (!analysis_pending_.load(std::memory_order_acquire)) {
-      if (!s.freeze) current_ = analyzed_;
+      // Freeze holds the last voiced frame before it that was within
+      // kFreezeLevel of the recent peak level, not the current one, which may
+      // be silence, a consonant or the fading end of a note. The peak decays
+      // by kPeakDecay per hop.
+      bool voiced = analyzed_.noise < 0.5f;
+      peak_rms_ = std::max(voiced ? analyzed_.rms : 0.0f, peak_rms_ * kPeakDecay);
+      if (!s.freeze && voiced && analyzed_.rms > kFreezeMinRms &&
+          analyzed_.rms >= kFreezeLevel * peak_rms_) {
+        frozen_ = analyzed_;
+      }
+      current_ = s.freeze ? frozen_ : analyzed_;
       carrier_current_ = carrier_analyzed_;
       // Undoes the whitening's loss of level, which depends on the carrier's
       // spectrum but not on its level. Held while the carrier is silent.
@@ -375,6 +389,8 @@ class LpcVocoder {
   std::atomic<bool> analysis_pending_;
 
   LpcFrame current_, previous_;
+  LpcFrame frozen_;  // The frame that freeze holds.
+  float peak_rms_;   // Recent peak RMS of the voiced modulator frames.
   LpcFrame carrier_current_, carrier_previous_;
   float carrier_k_[kMaxOrder + 1];
   float modulator_k_[kMaxOrder + 1];
