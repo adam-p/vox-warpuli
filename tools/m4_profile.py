@@ -348,7 +348,7 @@ def measure(emulator, name, args, calls):
     return totals
 
 
-def run_firmware(listing, inputs, carrier_shape):
+def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent):
     """Runs the bench input through the firmware's Modulator block by block,
     with the chord on input 1 (left) and the modulator on input 2 (right).
     Returns the model cycles of Process() per block and of Analyze() per
@@ -359,7 +359,7 @@ def run_firmware(listing, inputs, carrier_shape):
     frames[:, 1] = np.clip(np.round(inputs['modulator'] * 32768), -32768, 32767)
     block = emu.word('kModulatorBlockSize')
     modulator = emu.allocate(emu.word('kSizeofModulator'))
-    emu.call('BenchModulatorInit', modulator, carrier_shape)
+    emu.call('BenchModulatorInit', modulator, carrier_shape, voice_model, variation_percent)
     data = emu.array(frames, np.int16)
     out = emu.allocate(frames.nbytes)
     blocks = len(frames) // block
@@ -448,9 +448,16 @@ def main():
     firmware_listing = Listing(build(FIRMWARE))
     ratio = HARDWARE_RATIO['lpc']
     print(f'\nFirmware: the fork\'s Modulator at 32 kHz, {FIRMWARE_BLOCK}-sample blocks, '
-          f'pitch follow and formant shift on (model cycles x {ratio})')
-    for carrier_shape, name in ((0, 'external carrier'), (1, 'internal saw')):
-        process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape)
+          f'formant shift on (model cycles x {ratio})')
+    # (carrier_shape, warps::VoiceModel, variation in percent, name)
+    cases = ((0, 0, 0, 'vocoder, external carrier'),
+             (1, 1, 50, 'pitch follow, internal saw'),
+             (1, 2, 50, 'choir (major), internal saw'),
+             (1, 3, 50, 'LPC-10 (order 10), internal saw'),
+             (1, 4, 100, 'whisper (full comb)'))
+    for carrier_shape, voice_model, variation_percent, name in cases:
+        process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape, voice_model,
+                                             variation_percent)
         interrupt_share = process.mean() * ratio / BLOCK_BUDGET
         cpu = 100 * (process.mean() * BLOCKS_PER_SECOND + analyze.mean() * HOPS_PER_SECOND) * ratio / CPU_HZ
         analysis_ms = 1000 * analyze.max() * ratio / (CPU_HZ * (1 - interrupt_share))

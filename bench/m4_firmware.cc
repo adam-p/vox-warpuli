@@ -16,18 +16,19 @@ extern const unsigned kSizeofModulator = sizeof(warps::Modulator);
 extern const unsigned kModulatorBlockSize = 20;
 
 // carrier_shape: 0 = external carrier (input 1), 1 to 3 = internal saw,
-// pulse, noise. Pitch follow (with an internal carrier) and formant shift
-// are on, for their costlier paths.
-void BenchModulatorInit(void* memory, int carrier_shape) {
+// pulse, noise. voice_model: a warps::VoiceModel; variation_percent: its
+// variation, 0 to 100. Formant shift is on, for its costlier path.
+void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
+                        int variation_percent) {
   warps::Modulator* modulator = new (memory) warps::Modulator();
   modulator->Init(32000.0f);
   warps::Parameters* p = modulator->mutable_parameters();
   p->modulator_drive = 0.615f;  // Amplifier gain about 1.
-  p->voice_model = warps::VOICE_MODEL_PITCH_FOLLOW;
+  p->voice_model = static_cast<warps::VoiceModel>(voice_model);
   p->freeze = false;
   p->formant_shift = 0.75f;
   p->note = 48.0f;
-  p->variation = 0.5f;
+  p->variation = variation_percent / 100.0f;
   p->transpose = 0.0f;
   p->carrier_shape = carrier_shape;
 }
