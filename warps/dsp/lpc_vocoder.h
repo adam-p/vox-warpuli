@@ -201,6 +201,7 @@ class LpcVocoder {
     std::fill(dispersion_x_, dispersion_x_ + kDispersionStages, 0.0f);
     std::fill(dispersion_y_, dispersion_y_ + kDispersionStages, 0.0f);
     whitening_gain_ = previous_whitening_gain_ = 1.0f;
+    carrier_power_ = error_power_ = 0.0f;
     carrier_pre_emphasis_state_ = 0.0f;
     de_emphasis_state_ = 0.0f;
     tone_state_ = 0.0f;
@@ -300,6 +301,7 @@ class LpcVocoder {
   static constexpr float kFreezeMinRms = 0.01f;  // -40 dBFS.
   static constexpr float kFreezeLevel = 0.5f;    // -6 dB.
   static constexpr float kPeakDecay = 0.99f;     // -11 dB per second.
+  static constexpr float kWhiteningAverage = 0.08f;  // About 100 ms.
   static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
@@ -324,9 +326,18 @@ class LpcVocoder {
       current_ = s.freeze ? frozen_ : analyzed_;
       carrier_current_ = carrier_analyzed_;
       // Undoes the whitening's loss of level, which depends on the carrier's
-      // spectrum but not on its level. Held while the carrier is silent.
-      if (carrier_current_.gain > 1e-5f) {
-        whitening_gain_ = carrier_current_.rms / carrier_current_.gain;
+      // spectrum but not on its level: the ratio of the carrier's power to
+      // its prediction error's, each averaged over hops with
+      // kWhiteningAverage. A single hop's ratio would do for a steady
+      // carrier, but below about 33 Hz some hops hold no edge of a saw or
+      // pulse, so their error is near zero and their ratio is huge. Held
+      // while the carrier is silent.
+      carrier_power_ += kWhiteningAverage *
+          (carrier_current_.rms * carrier_current_.rms - carrier_power_);
+      error_power_ += kWhiteningAverage *
+          (carrier_current_.gain * carrier_current_.gain - error_power_);
+      if (error_power_ > 1e-10f) {
+        whitening_gain_ = sqrtf(carrier_power_ / error_power_);
       }
     }
     analysis_formant_shift_ = s.formant_shift;
@@ -399,6 +410,7 @@ class LpcVocoder {
   float dispersion_x_[kDispersionStages];
   float dispersion_y_[kDispersionStages];
   float whitening_gain_, previous_whitening_gain_;
+  float carrier_power_, error_power_;  // Averages for whitening_gain_.
   float carrier_pre_emphasis_state_;
   float de_emphasis_state_;
   float tone_state_;
