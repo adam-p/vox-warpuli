@@ -49,20 +49,13 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
 
-  // The internal oscillator's shape, 1 to 3. Settings saved before input 1's
-  // jack chose the carrier can hold 0, the external carrier.
   carrier_shape_ = settings_->state().carrier_shape;
-  if (carrier_shape_ == 0) {
-    carrier_shape_ = 1;
-  }
   UpdateCarrierShape();
 }
 
 void Ui::UpdateCarrierShape() {
-  // The external carrier when a cable is plugged into input 1, otherwise the
-  // internal oscillator.
-  modulator_->mutable_parameters()->carrier_shape =
-      cv_scaler_->audio_input_patched(0) ? 0 : carrier_shape_;
+  modulator_->mutable_parameters()->carrier_shape = carrier_shape_;
+  settings_->mutable_state()->carrier_shape = carrier_shape_;
 }
 
 void Ui::Poll() {
@@ -93,17 +86,13 @@ void Ui::Poll() {
         system_clock.milliseconds() - press_time_ + 1);
   }
   
-  UpdateCarrierShape();
-
   bool blink = (system_clock.milliseconds() & 127) > 64;
   bool slow_blink = (system_clock.milliseconds() & 255) > 128;
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
-        // Main LED: blue when frozen; green for the vocoder; for pitch
-        // follow, from yellow (no snap) to red (full snap). Oscillator LED:
-        // off for the external carrier, then green, yellow and red for the
-        // internal saw, pulse and noise.
+        // Blue when frozen; green for the vocoder; for pitch follow, from
+        // yellow (no snap) to red (full snap).
         const Parameters& p = modulator_->parameters();
         if (p.freeze) {
           leds_.set_main(0, 0, 255);
@@ -113,8 +102,8 @@ void Ui::Poll() {
           leds_.set_main(255, static_cast<uint8_t>(255.0f * (1.0f - p.snap)), 0);
         }
         leds_.set_osc(
-            p.carrier_shape >= 2 ? 255 : 0,
-            p.carrier_shape > 0 && p.carrier_shape <= 2 ? 255 : 0);
+            carrier_shape_ >= 2 ? 255 : 0,
+            carrier_shape_ > 0 && carrier_shape_ <= 2 ? 255 : 0);
       }
       break;
     
@@ -175,8 +164,8 @@ void Ui::OnSwitchPressed(const Event& e) {
           CalibrateHigh();
           break;
         default:
-          carrier_shape_ = carrier_shape_ % 3 + 1;
-          settings_->mutable_state()->carrier_shape = carrier_shape_;
+          carrier_shape_ = (carrier_shape_ + 1) & 3;
+          UpdateCarrierShape();
           settings_->Save();
           break;
       }
@@ -308,6 +297,8 @@ uint8_t Ui::HandleFactoryTestingRequest(uint8_t command) {
             
           case 5:
             CalibrateHigh();
+            carrier_shape_ = 0;
+            UpdateCarrierShape();
             break;
         }
       }

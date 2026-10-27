@@ -99,6 +99,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
 
   // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
   if (parameters_.carrier_shape) {
+    // Scale phase-modulation input.
+    for (size_t i = 0; i < size; ++i) {
+      internal_modulation_[i] = static_cast<float>(input[i].l) / 32768.0f;
+    }
     OscillatorShape shape = static_cast<OscillatorShape>(
         parameters_.carrier_shape - 1);
     float note = parameters_.note;
@@ -109,6 +113,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     float carrier_gain = kInternalCarrierGain * oscillator_.Render(
         shape,
         note,
+        internal_modulation_,
         aux_output,
         size);
     for (size_t i = 0; i < size; ++i) {

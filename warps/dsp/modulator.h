@@ -142,6 +142,7 @@ class Modulator {
   // by Process().
   std::atomic<float> tracked_note_;
 
+  float internal_modulation_[kMaxBlockSize];
   float buffer_[4][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);

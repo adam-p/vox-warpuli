@@ -70,6 +70,8 @@ void Oscillator::Init(float sample_rate) {
   phase_increment_ = 100.0f * one_hertz_;
   hp_state_ = 0.0f;
   lp_state_ = 0.0f;
+  
+  external_input_level_ = 0.0f;
 
   filter_.Init();
 }
@@ -77,14 +79,16 @@ void Oscillator::Init(float sample_rate) {
 float Oscillator::Render(
     OscillatorShape shape,
     float note,
+    float* modulation,
     float* out,
     size_t size) {
-  return (this->*fn_table_[shape])(note, out, size);
+  return (this->*fn_table_[shape])(note, modulation, out, size);
 }
 
 template<OscillatorShape shape>
 float Oscillator::RenderPolyblep(
     float note,
+    float* modulation,
     float* out,
     size_t size) {
   float phase = phase_;
@@ -101,12 +105,16 @@ float Oscillator::RenderPolyblep(
     float this_sample = next_sample;
     next_sample = 0.0f;
 
-    float increment = phase_increment.Next();
-    phase += increment;
+    float modulated_increment = phase_increment.Next() * (1.0f + *modulation++);
+    
+    if (modulated_increment <= 0.0f) {
+      modulated_increment = 1.0e-7;
+    }
+    phase += modulated_increment;
     
     if (phase >= 1.0f) {
       phase -= 1.0f;
-      float t = phase / increment;
+      float t = phase / modulated_increment;
       this_sample -= ThisBlepSample(t);
       next_sample -= NextBlepSample(t);
     }
@@ -133,18 +141,41 @@ float Oscillator::RenderPolyblep(
       : 1.0f;
 }
 
+float Oscillator::Duck(
+    const float* internal,
+    const float* external,
+    float* destination, size_t size) {
+  float level = external_input_level_;
+  for (size_t i = 0; i < size; ++i) {
+    float error = external[i] * external[i] - level;
+    level += ((error > 0.0f) ? 0.01f : 0.0001f) * error;
+    float internal_gain = 1.0f - 32.0f * level;
+    if (internal_gain <= 0.0f) {
+      internal_gain = 0.0f;
+    }
+    destination[i] = external[i] + internal_gain * (internal[i] - external[i]);
+  }
+  external_input_level_ = level;
+  return level;
+}
+
 float Oscillator::RenderNoise(
     float note,
+    float* modulation,
     float* out,
     size_t size) {
+  for (size_t i = 0; i < size; ++i) {
+    float noise = static_cast<float>(stmlib::Random::GetWord()) * kToFloat;
+    out[i] = 2.0f * noise - 1.0f;
+  }
+  Duck(out, modulation, out, size);
   float frequency = midi_to_increment(note) * 4.0f;
   if (frequency > 0.45f) {
     frequency = 0.45f;
   }
   filter_.set_f_q<FREQUENCY_ACCURATE>(frequency, kNoisePeakQ);
   for (size_t i = 0; i < size; ++i) {
-    float noise = 2.0f * static_cast<float>(stmlib::Random::GetWord()) * kToFloat - 1.0f;
-    out[i] = noise + kNoisePeakBoost * filter_.Process<FILTER_MODE_BAND_PASS_NORMALIZED>(noise);
+    out[i] += kNoisePeakBoost * filter_.Process<FILTER_MODE_BAND_PASS_NORMALIZED>(out[i]);
   }
   return kNoiseGain;
 }
