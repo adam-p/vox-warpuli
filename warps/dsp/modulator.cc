@@ -47,6 +47,11 @@ const int kCarrierOrder = 4;
 // LpcVocoder's excitation gain is set for.
 const float kInternalCarrierGain = 0.26f;
 
+// Input 1's amplifier drive for the external carrier: a gain of 0.42, which
+// brings a standard 10 Vpp saw (the input's full scale is 16 Vpp) to RMS
+// 0.15, as kInternalCarrierGain does for the internal oscillators.
+const float kExternalCarrierDrive = 0.514f;
+
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
 
@@ -86,16 +91,24 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // Convert audio inputs to float and apply gain, without saturation: the
   // vocoder soft-clips its own output.
   short* input_samples = &input->l;
-  for (int32_t i = parameters_.carrier_shape ? 1 : 0; i < 2; ++i) {
-      amplifier_[i].Process(
-          parameters_.channel_drive[i],
-          0.0f,
-          input_samples + i,
-          buffer_[i],
-          aux_output,
-          2,
-          size);
+  if (!parameters_.carrier_shape) {
+    amplifier_[0].Process(
+        kExternalCarrierDrive,
+        0.0f,
+        input_samples,
+        buffer_[0],
+        aux_output,
+        2,
+        size);
   }
+  amplifier_[1].Process(
+      parameters_.modulator_drive,
+      0.0f,
+      input_samples + 1,
+      buffer_[1],
+      aux_output,
+      2,
+      size);
 
   // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
   if (parameters_.carrier_shape) {

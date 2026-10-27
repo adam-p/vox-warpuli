@@ -64,8 +64,7 @@ void TestModulator() {
     float triangle = wav_writer.triangle();
     
     p->carrier_shape = 1;
-    p->channel_drive[0] = 0.0f;
-    p->channel_drive[1] = 0.5f;
+    p->modulator_drive = 0.5f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->snap = 0.0f;
     p->transpose = 0.0f;
@@ -104,8 +103,7 @@ void TestOscillators() {
   Parameters* p = modulator.mutable_parameters();
   
   p->carrier_shape = 2;
-  p->channel_drive[0] = 0.0f;
-  p->channel_drive[1] = 0.0f;
+  p->modulator_drive = 0.0f;
   p->voice_model = VOICE_MODEL_VOCODER;
   p->snap = 0.0f;
   p->transpose = 0.0f;
@@ -141,8 +139,7 @@ void TestGain() {
     float triangle = wav_writer.triangle();
     
     p->carrier_shape = 0;
-    p->channel_drive[0] = triangle * 1.0f;
-    p->channel_drive[1] = 0.5f;
+    p->modulator_drive = triangle * 1.0f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->snap = 0.0f;
     p->transpose = 0.0f;

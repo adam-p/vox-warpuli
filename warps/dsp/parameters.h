@@ -48,7 +48,7 @@ enum VoiceModel {
 };
 
 struct Parameters {
-  float channel_drive[2];
+  float modulator_drive;  // Input 2's amplifier drive, from Level 2.
   VoiceModel voice_model;
   bool freeze;          // Hold the modulator's envelope.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.

@@ -142,8 +142,10 @@ void CvScaler::DetectAudioNormalization(Codec::Frame* in, size_t size) {
 
 void CvScaler::Read(Parameters* p) {
   // Modulation parameters.
-  BIND(p->channel_drive[0], LEVEL_1, 1.6f, 0.08f, true);
-  BIND(p->channel_drive[1], LEVEL_2, 1.6f, 0.08f, true);
+  // The Level 1 knob and CV are the internal oscillator's pitch (below); the
+  // external carrier has a fixed gain.
+  FILTER(LEVEL_1, 0.08f);
+  BIND(p->modulator_drive, LEVEL_2, 1.6f, 0.08f, true);
   float timbre;
   BIND(timbre, PARAMETER, 2.0f, 0.08f, false);
   p->formant_shift = timbre;
@@ -180,11 +182,9 @@ void CvScaler::Read(Parameters* p) {
   
   DetectNormalization();
   
-  for (int32_t i = 0; i < 2; ++i) {
-    if (normalization_detector_[i].normalized()) {
-      float pot = lp_state_[ADC_LEVEL_1_POT + i];
-      p->channel_drive[i] = pot * pot;
-    }
+  if (normalization_detector_[1].normalized()) {
+    float pot = lp_state_[ADC_LEVEL_2_POT];
+    p->modulator_drive = pot * pot;
   }
   if (normalization_detector_[0].normalized()) {
     p->note = note_pot_ + 24.0f;
