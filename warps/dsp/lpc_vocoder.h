@@ -33,6 +33,14 @@
 // level. Analyzing the modulator resampled scales its envelope in frequency
 // (formant shift).
 //
+// LPC-10 resynthesis (Settings::lpc10_order), after the speech chips of the
+// Speak & Spell (TI TMS5100/5220): the modulator is also analyzed at 8 kHz
+// with up to kLpc10MaxOrder coefficients, quantized to the chips' bit depths
+// and held in frames of kLpc10FrameHops hops (24 ms, about the chips' 25 ms),
+// and the excitation is low-passed, decimated to 8 kHz, shaped with the first
+// lpc10_order of them, and held for each output sample (no reconstruction
+// filter, as the chips' output).
+//
 // The work is split as the firmware runs it. Process() runs in the audio
 // interrupt: it synthesizes every sample and collects the inputs in hops.
 // Analyze() runs in the main loop: when a hop is complete, it analyzes both
@@ -57,7 +65,51 @@ const int kMaxOrder = 48;
 const int kHop = 256;
 const int kWindow = 768;
 constexpr float kMinFrequencyScale = 0.5f;
+const int kLpc10Decimation = 4;  // 8 kHz at 32 kHz.
+const int kLpc10Hop = kHop / kLpc10Decimation;
+const int kLpc10Window = kWindow / kLpc10Decimation;
+const int kLpc10MaxOrder = 16;
+const int kLpc10FrameHops = 3;
 constexpr float kMaxFrequencyScale = 2.0f;
+
+// Fourth-order Butterworth low-pass (two biquads, bilinear transform), the
+// anti-aliasing filter before decimation.
+class ButterworthLowPass {
+ public:
+  void Init(float cutoff_hz, float sample_rate) {
+    const float q[2] = { 0.5412f, 1.3066f };
+    float w = tanf(float(M_PI) * cutoff_hz / sample_rate);
+    for (int i = 0; i < 2; ++i) {
+      float norm = 1.0f / (1.0f + w / q[i] + w * w);
+      Biquad& b = stage_[i];
+      b.b0 = w * w * norm;
+      b.b1 = 2.0f * b.b0;
+      b.b2 = b.b0;
+      b.a1 = 2.0f * (w * w - 1.0f) * norm;
+      b.a2 = (1.0f - w / q[i] + w * w) * norm;
+      b.z1 = b.z2 = 0.0f;
+    }
+  }
+
+  float Process(float x) {
+    for (int i = 0; i < 2; ++i) x = stage_[i].Process(x);
+    return x;
+  }
+
+ private:
+  struct Biquad {
+    float b0, b1, b2, a1, a2, z1, z2;
+    // Transposed direct form II.
+    float Process(float x) {
+      float y = b0 * x + z1;
+      z1 = b1 * x - a1 * y + z2;
+      z2 = b2 * x - a2 * y;
+      return y;
+    }
+  };
+
+  Biquad stage_[2];
+};
 
 struct LpcFrame {
   float k[kMaxOrder + 1];  // Reflection coefficients, k[1..order].
@@ -86,6 +138,9 @@ inline float Levinson(const float* r, int order, float* k) {
   return std::max(error, 0.0f);
 }
 
+// Analyzes hops of `hop` samples, each with the `window` samples ending on
+// its last one.
+template <int hop, int window>
 class LpcAnalyzer {
  public:
   // lag_window_hz: width of the Gaussian lag window, which smooths the
@@ -96,8 +151,8 @@ class LpcAnalyzer {
     estimate_voicing_ = estimate_voicing;
     std::fill(raw_, raw_ + kHistory, 0.0f);
     window_power_ = 0.0f;
-    for (int i = 0; i < kWindow; ++i) {
-      window_[i] = 0.5f - 0.5f * cosf(2.0f * float(M_PI) * (i + 0.5f) / kWindow);
+    for (int i = 0; i < window; ++i) {
+      window_[i] = 0.5f - 0.5f * cosf(2.0f * float(M_PI) * (i + 0.5f) / window);
       window_power_ += window_[i] * window_[i];
     }
     for (int i = 0; i <= kMaxOrder; ++i) {
@@ -106,27 +161,27 @@ class LpcAnalyzer {
     }
   }
 
-  // Consumes kHop new samples and analyzes kWindow samples ending on the
-  // newest one, read every frequency_scale input samples: the input played
+  // Consumes `hop` new samples and analyzes the `window` samples ending on
+  // the newest one, read every frequency_scale input samples: the input played
   // faster or slower, so the estimated envelope is scaled in frequency by
   // frequency_scale (kMinFrequencyScale..kMaxFrequencyScale).
   void Analyze(const float* in, float frequency_scale, LpcFrame* frame) {
-    std::copy(raw_ + kHop, raw_ + kHistory, raw_);
-    std::copy(in, in + kHop, raw_ + kHistory - kHop);
+    std::copy(raw_ + hop, raw_ + kHistory, raw_);
+    std::copy(in, in + hop, raw_ + kHistory - hop);
     frequency_scale = std::max(kMinFrequencyScale, std::min(kMaxFrequencyScale, frequency_scale));
 
     // Linear interpolation, one sample more than the window for the
     // pre-emphasis. At a scale of 1, the samples are read unchanged.
-    float resampled[kWindow + 1];
-    for (int i = 0; i <= kWindow; ++i) {
-      float position = (kHistory - 1) - (kWindow - i) * frequency_scale;
+    float resampled[window + 1];
+    for (int i = 0; i <= window; ++i) {
+      float position = (kHistory - 1) - (window - i) * frequency_scale;
       int integral = std::min(static_cast<int>(position), kHistory - 2);
       float fractional = position - integral;
       resampled[i] = raw_[integral] + (raw_[integral + 1] - raw_[integral]) * fractional;
     }
-    float windowed[kWindow];
+    float windowed[window];
     float power = 0.0f;
-    for (int i = 0; i < kWindow; ++i) {
+    for (int i = 0; i < window; ++i) {
       windowed[i] = (resampled[i + 1] - 0.95f * resampled[i]) * window_[i];
       float x = resampled[i + 1] * window_[i];
       power += x * x;
@@ -134,7 +189,7 @@ class LpcAnalyzer {
     float r[kMaxOrder + 1] = { 0.0f };
     for (int lag = 0; lag <= order_; ++lag) {
       float acc = 0.0f;
-      for (int i = lag; i < kWindow; ++i) acc += windowed[i] * windowed[i - lag];
+      for (int i = lag; i < window; ++i) acc += windowed[i] * windowed[i - lag];
       r[lag] = acc * lag_window_[lag];
     }
     frame->emphasized_rms = sqrtf(r[0] / window_power_);
@@ -146,27 +201,27 @@ class LpcAnalyzer {
     frame->noise = 0.0f;
     if (!estimate_voicing_) return;
 
-    // Voicing from the zero-crossing rate of the last kWindow input samples,
+    // Voicing from the zero-crossing rate of the last window input samples,
     // as recorded: vowels cross zero rarely, fricatives (s, sh, f) cross it
     // constantly.
-    const float* recent = raw_ + kHistory - kWindow;
+    const float* recent = raw_ + kHistory - window;
     int crossings = 0;
-    for (int i = 1; i < kWindow; ++i) {
+    for (int i = 1; i < window; ++i) {
       crossings += (recent[i] >= 0.0f) != (recent[i - 1] >= 0.0f);
     }
-    float zero_crossing_rate = float(crossings) / kWindow;
+    float zero_crossing_rate = float(crossings) / window;
     frame->noise = std::max(0.0f, std::min(1.0f, (zero_crossing_rate - 0.15f) / 0.15f));
   }
 
  private:
   // Input history: a window read at kMaxFrequencyScale, and the sample
   // before it.
-  static const int kHistory = static_cast<int>(kWindow * kMaxFrequencyScale) + 2;
+  static const int kHistory = static_cast<int>(window * kMaxFrequencyScale) + 2;
 
   int order_;
   bool estimate_voicing_;
   float raw_[kHistory];
-  float window_[kWindow];
+  float window_[window];
   float window_power_;
   float lag_window_[kMaxOrder + 1];
 };
@@ -189,6 +244,8 @@ class LpcVocoder {
                                   // 0 = low-pass. 0.25 matches the Warps
                                   // filter bank's spectral balance.
     float dispersion = 0.0f;      // All-pass smearing of the excitation, 0..1.
+    int lpc10_order = 0;          // 1 to kLpc10MaxOrder: LPC-10 resynthesis
+                                  // with this many coefficients; 0: off.
   };
 
   void Init(float sample_rate, int modulator_order, int carrier_order,
@@ -198,6 +255,16 @@ class LpcVocoder {
     carrier_order_ = carrier_order;
     modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz, true);
     carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz, false);
+    lpc10_analyzer_.Init(sample_rate / kLpc10Decimation, kLpc10MaxOrder, lag_window_hz, false);
+    lpc10_input_low_pass_.Init(kLpc10LowPassHz, sample_rate);
+    lpc10_excitation_low_pass_.Init(kLpc10LowPassHz, sample_rate);
+    lpc10_analyzed_ = lpc10_current_ = lpc10_previous_ = LpcFrame();
+    std::fill(lpc10_k_, lpc10_k_ + kLpc10MaxOrder + 1, 0.0f);
+    std::fill(lpc10_state_, lpc10_state_ + kLpc10MaxOrder + 1, 0.0f);
+    lpc10_gain_ = lpc10_previous_gain_ = 0.0f;
+    lpc10_de_emphasis_state_ = lpc10_held_ = 0.0f;
+    lpc10_frame_hop_ = 0;
+    lpc10_phase_ = 0;
     current_ = previous_ = frozen_ = carrier_current_ = carrier_previous_ = LpcFrame();
     analyzed_ = carrier_analyzed_ = LpcFrame();
     std::fill(carrier_k_, carrier_k_ + kMaxOrder + 1, 0.0f);
@@ -242,6 +309,11 @@ class LpcVocoder {
         for (int i = 1; i <= modulator_order_; ++i) {
           modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
         }
+        float t_lpc10 = float(lpc10_frame_hop_ * kHop + position_ + kCoefficientSubBlock) /
+            (kLpc10FrameHops * kHop);
+        for (int i = 1; i <= s.lpc10_order; ++i) {
+          lpc10_k_[i] = Lerp(lpc10_previous_.k[i], lpc10_current_.k[i], t_lpc10);
+        }
       }
       float t = (position_ + 1.0f) / kHop;
       float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
@@ -266,14 +338,31 @@ class LpcVocoder {
       e += (noise - e) * noise_amount;
       e = Disperse(e, 0.75f * s.dispersion);
 
-      // 3. Shape with the modulator's envelope, then undo pre-emphasis.
-      float y = Synthesize(e * modulator_gain, modulator_k_);
-      de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
+      // 3. Shape with the modulator's envelope, then undo pre-emphasis. For
+      // LPC-10, at 8 kHz: every kLpc10Decimation samples, the low-passed
+      // excitation with the LPC-10 frame, held until the next.
+      float voice;
+      float lpc10_excitation = lpc10_excitation_low_pass_.Process(e);
+      if (s.lpc10_order) {
+        if (lpc10_phase_ == 0) {
+          float t_lpc10 = float(lpc10_frame_hop_ * kHop + position_ + 1) / (kLpc10FrameHops * kHop);
+          float gain = Lerp(lpc10_previous_gain_, lpc10_gain_, t_lpc10);
+          float y = SynthesizeLpc10(lpc10_excitation * gain * kLpc10ExcitationGain, s.lpc10_order);
+          lpc10_de_emphasis_state_ = y + 0.95f * lpc10_de_emphasis_state_;
+          lpc10_held_ = lpc10_de_emphasis_state_ * kLpc10OutputGain;
+        }
+        voice = lpc10_held_;
+      } else {
+        float y = Synthesize(e * modulator_gain, modulator_k_);
+        de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
+        voice = de_emphasis_state_;
+      }
+      lpc10_phase_ = (lpc10_phase_ + 1) % kLpc10Decimation;
 
       // 4. Tone: first-order high shelf. Whitening removed the carrier's own
       // high-frequency roll-off; this restores as much of it as wanted.
-      tone_state_ += tone_coefficient * (de_emphasis_state_ - tone_state_);
-      float shelved = tone_state_ + s.tone * (de_emphasis_state_ - tone_state_);
+      tone_state_ += tone_coefficient * (voice - tone_state_);
+      float shelved = tone_state_ + s.tone * (voice - tone_state_);
       out[n] = stmlib::SoftClip(shelved * 1.5f) / 1.5f;
 
       if (++position_ == kHop) {
@@ -299,6 +388,13 @@ class LpcVocoder {
     const int slot = analysis_slot_;
     modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
     carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
+    float decimated[kLpc10Hop];
+    for (int i = 0; i < kHop; ++i) {
+      float x = lpc10_input_low_pass_.Process(hop_modulator_[slot][i]);
+      if (i % kLpc10Decimation == kLpc10Decimation - 1) decimated[i / kLpc10Decimation] = x;
+    }
+    lpc10_analyzer_.Analyze(decimated, analysis_formant_shift_, &lpc10_analyzed_);
+    QuantizeLpc10(&lpc10_analyzed_);
     analysis_pending_.store(false, std::memory_order_release);
   }
 
@@ -313,6 +409,12 @@ class LpcVocoder {
   static constexpr float kFreezeLevel = 0.5f;    // -6 dB.
   static constexpr float kPeakDecay = 0.99f;     // -11 dB per second.
   static constexpr float kWhiteningAverage = 0.08f;  // About 100 ms.
+  static constexpr float kLpc10LowPassHz = 3400.0f;
+  // The excitation low-passed to kLpc10LowPassHz keeps about 3.4 / 16 of its
+  // power: brought back to that of a flat excitation at 8 kHz.
+  static constexpr float kLpc10ExcitationGain = 2.17f;
+  static constexpr float kLpc10OutputGain = 0.76f;  // To the vocoder's level.
+  static constexpr float kLpc10GainStepDb = 2.0f;  // Energy quantization.
   static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
@@ -324,7 +426,19 @@ class LpcVocoder {
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     previous_emphasis_gain_ = emphasis_gain_;
-    if (!analysis_pending_.load(std::memory_order_acquire)) {
+    bool analyzed = !analysis_pending_.load(std::memory_order_acquire);
+    if (++lpc10_frame_hop_ == kLpc10FrameHops) {
+      lpc10_frame_hop_ = 0;
+      lpc10_previous_ = lpc10_current_;
+      // The frame analyzed from the hop before last, or, if the analysis is
+      // late, the current one again.
+      if (analyzed) lpc10_current_ = lpc10_analyzed_;
+    }
+    if (s.lpc10_order) {
+      lpc10_previous_gain_ = Lpc10Gain(lpc10_previous_, s.lpc10_order);
+      lpc10_gain_ = Lpc10Gain(lpc10_current_, s.lpc10_order);
+    }
+    if (analyzed) {
       // Freeze holds the last voiced frame before it that was within
       // kFreezeLevel of the recent peak level, not the current one, which may
       // be silence, a consonant or the fading end of a note. The peak decays
@@ -377,6 +491,42 @@ class LpcVocoder {
     return x;
   }
 
+  // A frame's prediction error at `order` coefficients, from its error at
+  // all of them, quantized in kLpc10GainStepDb steps.
+  static float Lpc10Gain(const LpcFrame& frame, int order) {
+    float error_ratio = 1.0f;
+    for (int i = order + 1; i <= kLpc10MaxOrder; ++i) {
+      error_ratio *= 1.0f - frame.k[i] * frame.k[i];
+    }
+    float gain = frame.gain / sqrtf(std::max(error_ratio, 1e-6f));
+    float steps = roundf(20.0f * log10f(std::max(gain, 1e-6f)) / kLpc10GainStepDb);
+    return powf(10.0f, steps * kLpc10GainStepDb / 20.0f);
+  }
+
+  // Lattice IIR at 8 kHz with the first `order` LPC-10 coefficients.
+  float SynthesizeLpc10(float e, int order) {
+    float f = e;
+    for (int i = order; i >= 1; --i) {
+      f -= lpc10_k_[i] * lpc10_state_[i - 1];
+      lpc10_state_[i] = lpc10_state_[i - 1] + lpc10_k_[i] * f;
+    }
+    lpc10_state_[0] = f;
+    return f;
+  }
+
+  // The TMS5220's bit depths for its ten reflection coefficients (5, 5, 4,
+  // 4, 4, 4, 4, 3, 3, 3), and 3 beyond, each quantized uniformly in arcsine
+  // (the chips' tables are denser near +-1), on the levels' centres so that
+  // |k| < 1.
+  static void QuantizeLpc10(LpcFrame* frame) {
+    for (int i = 1; i <= kLpc10MaxOrder; ++i) {
+      int levels = i <= 2 ? 32 : i <= 7 ? 16 : 8;
+      float position = (asinf(frame->k[i]) / float(M_PI) + 0.5f) * levels;
+      int level = std::max(0, std::min(levels - 1, static_cast<int>(position)));
+      frame->k[i] = sinf(((level + 0.5f) / levels - 0.5f) * float(M_PI));
+    }
+  }
+
   // Lattice FIR: e = A(z) x.
   float Whiten(float x, const float* k) {
     float f = x, b = x;
@@ -404,11 +554,13 @@ class LpcVocoder {
   float sample_rate_;
   int modulator_order_;
   int carrier_order_;
-  LpcAnalyzer modulator_analyzer_;
-  LpcAnalyzer carrier_analyzer_;
+  LpcAnalyzer<kHop, kWindow> modulator_analyzer_;
+  LpcAnalyzer<kHop, kWindow> carrier_analyzer_;
+  LpcAnalyzer<kLpc10Hop, kLpc10Window> lpc10_analyzer_;
+  ButterworthLowPass lpc10_input_low_pass_;  // Analyze() side.
 
   // Written by Analyze(), read by StartHop() while no analysis is pending.
-  LpcFrame analyzed_, carrier_analyzed_;
+  LpcFrame analyzed_, carrier_analyzed_, lpc10_analyzed_;
   float hop_modulator_[2][kHop];
   float hop_carrier_[2][kHop];
   int collecting_;     // Hop buffer that Process() fills.
@@ -435,6 +587,16 @@ class LpcVocoder {
   float tone_state_;
   uint32_t noise_state_;
   int position_;  // Sample within the current hop.
+
+  LpcFrame lpc10_current_, lpc10_previous_;
+  ButterworthLowPass lpc10_excitation_low_pass_;
+  float lpc10_k_[kLpc10MaxOrder + 1];
+  float lpc10_state_[kLpc10MaxOrder + 1];
+  float lpc10_gain_, lpc10_previous_gain_;
+  float lpc10_de_emphasis_state_;
+  float lpc10_held_;     // The 8 kHz output, held for kLpc10Decimation samples.
+  int lpc10_frame_hop_;  // Hop within the current LPC-10 frame.
+  int lpc10_phase_;      // Sample within the current 8 kHz period.
 };
 
 }  // namespace warps

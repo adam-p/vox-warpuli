@@ -65,6 +65,9 @@ const float kChords[][Modulator::kChoirVoices - 1] = {
 };
 const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
 
+// VOICE_MODEL_LPC10: the number of LPC coefficients at variation 0 and 1.
+const int32_t kLpc10MinOrder = 4;
+
 // VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation, and
 // the gain that brings the output to the internal saw's (noise excitations
 // come out about 11 dB lower at the same carrier level).
@@ -197,6 +200,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     settings.carrier_whitening = 0.0f;
   } else if (parameters_.voice_model == VOICE_MODEL_VOCODER) {
     settings.carrier_whitening = 1.0f - parameters_.variation;
+  }
+  if (parameters_.voice_model == VOICE_MODEL_LPC10) {
+    settings.lpc10_order = kLpc10MinOrder + static_cast<int32_t>(
+        parameters_.variation * (kLpc10MaxOrder - kLpc10MinOrder) + 0.5f);
   }
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);

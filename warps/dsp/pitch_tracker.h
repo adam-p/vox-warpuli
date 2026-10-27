@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "warps/dsp/butterworth_low_pass.h"
 #include "warps/dsp/lpc_vocoder.h"
 
 namespace warps {
