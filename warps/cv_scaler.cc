@@ -42,13 +42,19 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-// Algorithm (knob + CV): VOICE_MODEL_VOCODER below kPitchFollowStart, then
+// Algorithm knob: VOICE_MODEL_VOCODER below kPitchFollowStart, then
 // VOICE_MODEL_PITCH_FOLLOW with snap from 0 to 1 up to kFreezeRelease, and
-// freeze from kFreezeThreshold. Each boundary has kHysteresis on either side.
+// freeze from kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen
+// envelope is played at the Level 1 pitch. Each boundary has kHysteresis on
+// either side.
+// The Algorithm CV adds to the sub-variation (snap) within the zone, with
+// kSubVariationCvScale: the scale the stock firmware gives it across the
+// whole knob.
 const float kPitchFollowStart = 0.5f;
 const float kFreezeThreshold = 0.98f;
 const float kFreezeRelease = 0.97f;
 const float kHysteresis = 0.01f;
+const float kSubVariationCvScale = 2.0f;
 
 // Level 1 knob in VOICE_MODEL_PITCH_FOLLOW: transposition in whole
 // semitones, up to kMaxTranspose either side of noon.
@@ -72,10 +78,15 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   normalization_probe_enabled_ = true;
 }
 
-#define BIND(destination, NAME, scale, lp_coefficient, attenuate) \
+#define FILTER(NAME, lp_coefficient) \
   { \
     lp_state_[ADC_ ## NAME ## _POT] += 0.33f * lp_coefficient * (adc_.float_value(ADC_ ## NAME ## _POT) - lp_state_[ADC_ ## NAME ## _POT]); \
     lp_state_[ADC_ ## NAME ## _CV] += lp_coefficient * (adc_.float_value(ADC_ ## NAME ## _CV) - lp_state_[ADC_ ## NAME ## _CV]); \
+  }
+
+#define BIND(destination, NAME, scale, lp_coefficient, attenuate) \
+  { \
+    FILTER(NAME, lp_coefficient); \
     float pot = lp_state_[ADC_ ## NAME ## _POT]; \
     float cv = calibration_data_->offset[ADC_ ## NAME ## _CV] - lp_state_[ADC_ ## NAME ## _CV]; \
     float value = attenuate ? (pot * pot * cv * scale) : (pot + cv * scale); \
@@ -133,19 +144,24 @@ void CvScaler::Read(Parameters* p) {
   // Modulation parameters.
   BIND(p->channel_drive[0], LEVEL_1, 1.6f, 0.08f, true);
   BIND(p->channel_drive[1], LEVEL_2, 1.6f, 0.08f, true);
-  float algorithm, timbre;
-  BIND(algorithm, ALGORITHM, 2.0f, 0.08f, false);
+  float timbre;
   BIND(timbre, PARAMETER, 2.0f, 0.08f, false);
+  p->formant_shift = timbre;
 
+  // Algorithm: the knob alone chooses the voice model (or freeze); the CV
+  // moves the model's sub-variation within its zone.
+  FILTER(ALGORITHM, 0.08f);
+  float algorithm = lp_state_[ADC_ALGORITHM_POT];
+  float algorithm_cv = calibration_data_->offset[ADC_ALGORITHM_CV] - lp_state_[ADC_ALGORITHM_CV];
   freeze_ = algorithm >= (freeze_ ? kFreezeRelease : kFreezeThreshold);
   p->freeze = freeze_;
   bool pitch_follow = algorithm >= kPitchFollowStart +
       (voice_model_ == VOICE_MODEL_PITCH_FOLLOW ? -kHysteresis : kHysteresis);
   voice_model_ = pitch_follow ? VOICE_MODEL_PITCH_FOLLOW : VOICE_MODEL_VOCODER;
-  p->voice_model = voice_model_;
-  p->snap = (algorithm - kPitchFollowStart) / (kFreezeRelease - kPitchFollowStart);
+  p->voice_model = freeze_ ? VOICE_MODEL_VOCODER : voice_model_;
+  p->snap = (algorithm - kPitchFollowStart) / (kFreezeRelease - kPitchFollowStart) +
+      kSubVariationCvScale * algorithm_cv;
   CONSTRAIN(p->snap, 0.0f, 1.0f);
-  p->formant_shift = timbre;
 
   // Internal oscillator parameters.
   float note;
