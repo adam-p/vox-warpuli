@@ -47,7 +47,11 @@ enum VoiceModel {
   VOICE_MODEL_VOCODER,
   // The same, with the internal oscillator at the modulator's own pitch.
   // Variation: how far that pitch is rounded to the nearest semitone.
-  VOICE_MODEL_PITCH_FOLLOW
+  VOICE_MODEL_PITCH_FOLLOW,
+  // The internal oscillator as a chord of Modulator::kChoirVoices voices on
+  // the modulator's own pitch. Variation: the chord (see kChords in
+  // modulator.cc).
+  VOICE_MODEL_CHOIR
 };
 
 struct Parameters {
@@ -58,7 +62,8 @@ struct Parameters {
   float note;           // Internal oscillator, VOICE_MODEL_VOCODER.
   // The voice model's own control, 0..1 (see VoiceModel).
   float variation;
-  // VOICE_MODEL_PITCH_FOLLOW: the semitones added to the tracked pitch.
+  // VOICE_MODEL_PITCH_FOLLOW and VOICE_MODEL_CHOIR: the semitones added to
+  // the tracked pitch.
   float transpose;
 
   int32_t carrier_shape;  // 0 = external

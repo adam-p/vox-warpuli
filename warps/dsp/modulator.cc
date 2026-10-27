@@ -52,6 +52,19 @@ const float kInternalCarrierGain = 0.26f;
 // 0.15, as kInternalCarrierGain does for the internal oscillators.
 const float kExternalCarrierDrive = 0.514f;
 
+// VOICE_MODEL_CHOIR: the semitones from the tracked pitch of the voices after
+// the first (which plays the pitch itself), one chord for each equal step of
+// the variation.
+const float kChords[][Modulator::kChoirVoices - 1] = {
+  { 0.1f, -0.1f, 0.05f },   // Unison, detuned by up to 10 cents.
+  { 12.0f, -12.0f, 0.07f },  // Octaves.
+  { 7.0f, 12.0f, -12.0f },   // Fifth.
+  { 4.0f, 7.0f, 12.0f },     // Major.
+  { 3.0f, 7.0f, 12.0f },     // Minor.
+  { 5.0f, 7.0f, 12.0f },     // Suspended fourth.
+};
+const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
+
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
 
@@ -59,6 +72,9 @@ void Modulator::Init(float sample_rate) {
     amplifier_[i].Init();
   }
   oscillator_.Init(sample_rate);
+  for (int32_t i = 0; i < kChoirVoices - 1; ++i) {
+    choir_oscillators_[i].Init(sample_rate);
+  }
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
   pitch_tracker_.Init(sample_rate);
   tracked_note_.store(48.0f, memory_order_relaxed);
@@ -118,10 +134,12 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
     OscillatorShape shape = static_cast<OscillatorShape>(
         parameters_.carrier_shape - 1);
+    VoiceModel model = parameters_.voice_model;
     float note = parameters_.note;
-    if (parameters_.voice_model == VOICE_MODEL_PITCH_FOLLOW) {
+    if (model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR) {
       float tracked = tracked_note_.load(memory_order_relaxed);
-      note = tracked + parameters_.variation * (roundf(tracked) - tracked) + parameters_.transpose;
+      float snap = model == VOICE_MODEL_PITCH_FOLLOW ? parameters_.variation : 0.0f;
+      note = tracked + snap * (roundf(tracked) - tracked) + parameters_.transpose;
     }
     float carrier_gain = kInternalCarrierGain * oscillator_.Render(
         shape,
@@ -131,6 +149,28 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         size);
     for (size_t i = 0; i < size; ++i) {
       carrier[i] = aux_output[i] * carrier_gain;
+    }
+    if (model == VOICE_MODEL_CHOIR) {
+      int32_t chord = static_cast<int32_t>(parameters_.variation * kNumChords);
+      CONSTRAIN(chord, 0, kNumChords - 1);
+      for (int32_t v = 0; v < kChoirVoices - 1; ++v) {
+        float gain = kInternalCarrierGain * choir_oscillators_[v].Render(
+            shape,
+            note + kChords[chord][v],
+            internal_modulation_,
+            voice_,
+            size);
+        for (size_t i = 0; i < size; ++i) {
+          carrier[i] += voice_[i] * gain;
+          aux_output[i] += voice_[i];
+        }
+      }
+      // The voices are mostly uncorrelated: the sum at one voice's level.
+      const float scale = 1.0f / sqrtf(static_cast<float>(kChoirVoices));
+      for (size_t i = 0; i < size; ++i) {
+        carrier[i] *= scale;
+        aux_output[i] *= scale;
+      }
     }
   }
   

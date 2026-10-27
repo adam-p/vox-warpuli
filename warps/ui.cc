@@ -91,15 +91,26 @@ void Ui::Poll() {
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
-        // Blue when frozen; green for the vocoder; for pitch follow, from
-        // yellow (no snap) to red (full snap).
+        // Main LED: blue when frozen, otherwise the voice model's colour,
+        // most with the variation: the vocoder green, dimming towards the
+        // talk box; pitch follow from yellow (no snap) to red (full snap);
+        // the choir magenta.
         const Parameters& p = modulator_->parameters();
+        uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
         if (p.freeze) {
           leds_.set_main(0, 0, 255);
-        } else if (p.voice_model == VOICE_MODEL_VOCODER) {
-          leds_.set_main(0, 255, 0);
         } else {
-          leds_.set_main(255, static_cast<uint8_t>(255.0f * (1.0f - p.variation)), 0);
+          switch (p.voice_model) {
+            case VOICE_MODEL_VOCODER:
+              leds_.set_main(0, 255 - variation * 3 / 4, 0);
+              break;
+            case VOICE_MODEL_PITCH_FOLLOW:
+              leds_.set_main(255, 255 - variation, 0);
+              break;
+            case VOICE_MODEL_CHOIR:
+              leds_.set_main(255, 0, 255);
+              break;
+          }
         }
         leds_.set_osc(
             carrier_shape_ >= 2 ? 255 : 0,

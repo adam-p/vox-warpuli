@@ -53,6 +53,7 @@ using namespace stmlib;
 const VoiceModel kVoiceModelZones[] = {
   VOICE_MODEL_VOCODER,
   VOICE_MODEL_PITCH_FOLLOW,
+  VOICE_MODEL_CHOIR,
 };
 const int32_t kNumVoiceModelZones = sizeof(kVoiceModelZones) / sizeof(kVoiceModelZones[0]);
 const float kFreezeThreshold = 0.98f;

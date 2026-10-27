@@ -126,6 +126,9 @@ class Modulator {
   inline Parameters* mutable_parameters() { return &parameters_; }
   inline const Parameters& parameters() { return parameters_; }
   
+  // VOICE_MODEL_CHOIR's voices, with oscillator_ playing the first.
+  static const int kChoirVoices = 4;
+
   inline bool bypass() const { return bypass_; }
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
@@ -136,6 +139,7 @@ class Modulator {
   
   SaturatingAmplifier amplifier_[2];
   Oscillator oscillator_;
+  Oscillator choir_oscillators_[kChoirVoices - 1];
   LpcVocoder vocoder_;
   PitchTracker pitch_tracker_;
   // The modulator's tracked pitch as a MIDI note: written by Analyze(), read
@@ -143,6 +147,7 @@ class Modulator {
   std::atomic<float> tracked_note_;
 
   float internal_modulation_[kMaxBlockSize];
+  float voice_[kMaxBlockSize];  // One choir voice, before it is summed.
   float buffer_[4][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);
