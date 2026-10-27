@@ -55,8 +55,7 @@ int main(int argc, char** argv) {
     modulator.Init(kSampleRate);
     warps::Parameters* p = modulator.mutable_parameters();
     p->carrier_shape = carrier_shape;
-    p->channel_drive[0] = 0.0f;
-    p->channel_drive[1] = 0.615f;  // Modulator amplifier gain about 1.
+    p->modulator_drive = 0.615f;  // Modulator amplifier gain about 1.
     p->voice_model = warps::VOICE_MODEL_PITCH_FOLLOW;
     p->freeze = false;
     p->formant_shift = 0.5f;
