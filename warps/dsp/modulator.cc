@@ -65,6 +65,12 @@ const float kChords[][Modulator::kChoirVoices - 1] = {
 };
 const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
 
+// VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation, and
+// the gain that brings the output to the internal saw's (noise excitations
+// come out about 11 dB lower at the same carrier level).
+const float kMaxCombFeedback = 0.98f;
+const float kWhisperGain = 3.5f;
+
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
 
@@ -75,6 +81,9 @@ void Modulator::Init(float sample_rate) {
   for (int32_t i = 0; i < kChoirVoices - 1; ++i) {
     choir_oscillators_[i].Init(sample_rate);
   }
+  fill(&comb_[0], &comb_[kCombSize], 0.0f);
+  comb_write_ = 0;
+  noise_state_ = 1;
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
   pitch_tracker_.Init(sample_rate);
   tracked_note_.store(48.0f, memory_order_relaxed);
@@ -174,11 +183,17 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
   }
   
+  if (parameters_.voice_model == VOICE_MODEL_WHISPER) {
+    RenderWhisper(carrier, aux_output, size);
+  }
+
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
   // The internal noise is white but for its resonance, which whitening would
   // flatten. The vocoder's variation takes whitening from full to none.
-  if (parameters_.carrier_shape == 1 + OSCILLATOR_SHAPE_NOISE) {
+  if (parameters_.voice_model == VOICE_MODEL_WHISPER) {
+    settings.carrier_whitening = 1.0f;
+  } else if (parameters_.carrier_shape == 1 + OSCILLATOR_SHAPE_NOISE) {
     settings.carrier_whitening = 0.0f;
   } else if (parameters_.voice_model == VOICE_MODEL_VOCODER) {
     settings.carrier_whitening = 1.0f - parameters_.variation;
@@ -193,6 +208,33 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     ++main_output;
     ++aux_output;
     ++output;
+  }
+}
+
+void Modulator::RenderWhisper(float* carrier, float* aux_output, size_t size) {
+  // Uniform noise through a feedback comb filter at the note's period, with
+  // linear interpolation, at the internal oscillators' level: the comb's
+  // power gain for white noise is 1 / (1 - feedback^2).
+  float feedback = kMaxCombFeedback * parameters_.variation;
+  float period = 1.0f / oscillator_.midi_to_increment(parameters_.note);
+  while (period > kCombSize - 2) {
+    period *= 0.5f;
+  }
+  period = max(period, 2.0f);
+  int32_t delay = static_cast<int32_t>(period);
+  float fractional = period - delay;
+  float normalization = sqrtf(1.0f - feedback * feedback);
+  for (size_t i = 0; i < size; ++i) {
+    noise_state_ = noise_state_ * 1664525u + 1013904223u;
+    float noise = (static_cast<float>(noise_state_ >> 8) / 16777216.0f - 0.5f) * 2.0f;
+    int32_t read = comb_write_ - delay;
+    float a = comb_[read & (kCombSize - 1)];
+    float b = comb_[(read - 1) & (kCombSize - 1)];
+    float y = noise + feedback * (a + (b - a) * fractional);
+    comb_[comb_write_] = y;
+    comb_write_ = (comb_write_ + 1) & (kCombSize - 1);
+    aux_output[i] = y * normalization;
+    carrier[i] = aux_output[i] * kInternalCarrierGain * kWhisperGain;
   }
 }
 

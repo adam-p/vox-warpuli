@@ -94,7 +94,8 @@ void Ui::Poll() {
         // Main LED: blue when frozen, otherwise the voice model's colour,
         // most with the variation: the vocoder green, dimming towards the
         // talk box; pitch follow from yellow (no snap) to red (full snap);
-        // the choir magenta.
+        // the choir magenta; the whisper cyan, brightening as it becomes
+        // pitched.
         const Parameters& p = modulator_->parameters();
         uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
         if (p.freeze) {
@@ -109,6 +110,9 @@ void Ui::Poll() {
               break;
             case VOICE_MODEL_CHOIR:
               leds_.set_main(255, 0, 255);
+              break;
+            case VOICE_MODEL_WHISPER:
+              leds_.set_main(0, 64 + variation * 3 / 4, 64 + variation * 3 / 4);
               break;
           }
         }

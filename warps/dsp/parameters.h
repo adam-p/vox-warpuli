@@ -51,7 +51,10 @@ enum VoiceModel {
   // The internal oscillator as a chord of Modulator::kChoirVoices voices on
   // the modulator's own pitch. Variation: the chord (see kChords in
   // modulator.cc).
-  VOICE_MODEL_CHOIR
+  VOICE_MODEL_CHOIR,
+  // Whispered: noise in place of the carrier (internal or input 1).
+  // Variation: from white noise to noise comb-filtered at note, pitched.
+  VOICE_MODEL_WHISPER
 };
 
 struct Parameters {

@@ -128,11 +128,16 @@ class Modulator {
   
   // VOICE_MODEL_CHOIR's voices, with oscillator_ playing the first.
   static const int kChoirVoices = 4;
+  // VOICE_MODEL_WHISPER's comb filter delay line: periods up to this many
+  // samples (31 Hz); longer ones are taken an octave up.
+  static const int kCombSize = 1024;
 
   inline bool bypass() const { return bypass_; }
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
  private:
+  void RenderWhisper(float* carrier, float* aux_output, size_t size);
+
   bool bypass_;
   
   Parameters parameters_;
@@ -148,6 +153,9 @@ class Modulator {
 
   float internal_modulation_[kMaxBlockSize];
   float voice_[kMaxBlockSize];  // One choir voice, before it is summed.
+  float comb_[kCombSize];
+  int32_t comb_write_;
+  uint32_t noise_state_;
   float buffer_[4][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);

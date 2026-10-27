@@ -54,6 +54,7 @@ const VoiceModel kVoiceModelZones[] = {
   VOICE_MODEL_VOCODER,
   VOICE_MODEL_PITCH_FOLLOW,
   VOICE_MODEL_CHOIR,
+  VOICE_MODEL_WHISPER,
 };
 const int32_t kNumVoiceModelZones = sizeof(kVoiceModelZones) / sizeof(kVoiceModelZones[0]);
 const float kFreezeThreshold = 0.98f;
