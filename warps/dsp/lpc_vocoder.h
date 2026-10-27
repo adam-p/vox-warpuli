@@ -230,10 +230,8 @@ class LpcVocoder {
  public:
   struct Settings {
     bool freeze = false;          // Hold the modulator's last voiced frame.
-    float carrier_whitening = 1.0f;  // 1: the carrier whitened into a flat
-                                     // excitation; 0: not whitened, keeping
-                                     // its own spectral shape (as a talk box
-                                     // does); between, a blend.
+    bool whiten_carrier = true;   // False for a carrier made white, whose
+                                  // own spectral shape is to be kept.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
                                   // frequency, kMinFrequencyScale to
                                   // kMaxFrequencyScale.
@@ -274,8 +272,7 @@ class LpcVocoder {
     std::fill(dispersion_x_, dispersion_x_ + kDispersionStages, 0.0f);
     std::fill(dispersion_y_, dispersion_y_ + kDispersionStages, 0.0f);
     whitening_gain_ = previous_whitening_gain_ = 1.0f;
-    emphasis_gain_ = previous_emphasis_gain_ = 1.0f;
-    carrier_power_ = error_power_ = emphasized_power_ = 0.0f;
+    carrier_power_ = error_power_ = 0.0f;
     carrier_pre_emphasis_state_ = 0.0f;
     de_emphasis_state_ = 0.0f;
     tone_state_ = 0.0f;
@@ -317,7 +314,6 @@ class LpcVocoder {
       }
       float t = (position_ + 1.0f) / kHop;
       float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
-      float emphasis_gain = Lerp(previous_emphasis_gain_, emphasis_gain_, t);
       float carrier_rms = Lerp(carrier_previous_.rms, carrier_current_.rms, t);
       float modulator_gain = Lerp(previous_.gain, current_.gain, t);
       float noise_amount = std::max(
@@ -326,16 +322,16 @@ class LpcVocoder {
       // 1. Whiten the carrier into a flat excitation at the carrier's own
       // level, which follows the carrier sample by sample. Without
       // whitening, the pre-emphasized carrier at its own level.
-      float whitened = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain;
-      float unwhitened = carrier_pre_emphasized * emphasis_gain;
-      float e = (unwhitened + (whitened - unwhitened) * s.carrier_whitening) * kExcitationGain;
+      float e = (s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
+                                  : carrier_pre_emphasized) *
+          whitening_gain * kExcitationGain;
 
       // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
-      // frames and breath.
+      // frames and breath, at constant power: the two are uncorrelated.
       noise_state_ = noise_state_ * 1664525u + 1013904223u;
       float noise = (float(noise_state_ >> 8) / 16777216.0f - 0.5f) * 3.4641f;
       noise *= carrier_rms * kExcitationGain;
-      e += (noise - e) * noise_amount;
+      e = e * sqrtf(1.0f - noise_amount) + noise * sqrtf(noise_amount);
       e = Disperse(e, 0.75f * s.dispersion);
 
       // 3. Shape with the modulator's envelope, then undo pre-emphasis. For
@@ -425,7 +421,6 @@ class LpcVocoder {
     previous_ = current_;
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
-    previous_emphasis_gain_ = emphasis_gain_;
     bool analyzed = !analysis_pending_.load(std::memory_order_acquire);
     if (++lpc10_frame_hop_ == kLpc10FrameHops) {
       lpc10_frame_hop_ = 0;
@@ -457,18 +452,14 @@ class LpcVocoder {
       // kWhiteningAverage. A single hop's ratio would do for a steady
       // carrier, but below about 33 Hz some hops hold no edge of a saw or
       // pulse, so their error is near zero and their ratio is huge. Without
-      // whitening, emphasis_gain_ does the same for the pre-emphasized
-      // carrier. Held while the carrier is silent.
+      // whitening, the pre-emphasized carrier stands for the error. Held
+      // while the carrier is silent.
       const LpcFrame& c = carrier_current_;
+      float error = s.whiten_carrier ? c.gain : c.emphasized_rms;
       carrier_power_ += kWhiteningAverage * (c.rms * c.rms - carrier_power_);
-      error_power_ += kWhiteningAverage * (c.gain * c.gain - error_power_);
-      emphasized_power_ += kWhiteningAverage *
-          (c.emphasized_rms * c.emphasized_rms - emphasized_power_);
+      error_power_ += kWhiteningAverage * (error * error - error_power_);
       if (error_power_ > 1e-10f) {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
-      }
-      if (emphasized_power_ > 1e-10f) {
-        emphasis_gain_ = sqrtf(carrier_power_ / emphasized_power_);
       }
     }
     analysis_formant_shift_ = s.formant_shift;
@@ -579,9 +570,7 @@ class LpcVocoder {
   float dispersion_x_[kDispersionStages];
   float dispersion_y_[kDispersionStages];
   float whitening_gain_, previous_whitening_gain_;
-  float emphasis_gain_, previous_emphasis_gain_;
-  // Averages for whitening_gain_ and emphasis_gain_.
-  float carrier_power_, error_power_, emphasized_power_;
+  float carrier_power_, error_power_;  // Averages for whitening_gain_.
   float carrier_pre_emphasis_state_;
   float de_emphasis_state_;
   float tone_state_;

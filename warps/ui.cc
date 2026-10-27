@@ -92,8 +92,8 @@ void Ui::Poll() {
     case UI_MODE_NORMAL:
       {
         // Main LED: blue when frozen, otherwise the voice model's colour,
-        // most with the variation: the vocoder green, dimming towards the
-        // talk box; pitch follow from yellow (no snap) to red (full snap);
+        // most with the variation: the vocoder green, dimming with the
+        // breath; pitch follow from yellow (no snap) to red (full snap);
         // the choir magenta; LPC-10 white; the whisper cyan, brightening as
         // it becomes pitched.
         const Parameters& p = modulator_->parameters();

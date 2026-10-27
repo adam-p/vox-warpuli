@@ -54,16 +54,28 @@ const float kExternalCarrierDrive = 0.514f;
 
 // VOICE_MODEL_CHOIR: the semitones from the tracked pitch of the voices after
 // the first (which plays the pitch itself), one chord for each equal step of
-// the variation.
+// the variation. Intervals are just (3/2, 5/4, 6/5, 4/3): the voices'
+// coinciding harmonics then match exactly instead of beating, as equal
+// temperament's do. No key is needed, since every voice is a ratio of the
+// tracked pitch.
+const float kJustFifth = 7.01955f;
+const float kJustMajorThird = 3.86314f;
+const float kJustMinorThird = 3.15641f;
+const float kJustFourth = 4.98045f;
 const float kChords[][Modulator::kChoirVoices - 1] = {
-  { 0.1f, -0.1f, 0.05f },   // Unison, detuned by up to 10 cents.
-  { 12.0f, -12.0f, 0.07f },  // Octaves.
-  { 7.0f, 12.0f, -12.0f },   // Fifth.
-  { 4.0f, 7.0f, 12.0f },     // Major.
-  { 3.0f, 7.0f, 12.0f },     // Minor.
-  { 5.0f, 7.0f, 12.0f },     // Suspended fourth.
+  { 0.1f, -0.1f, 0.05f },  // Unison, detuned by up to 10 cents.
+  { 12.0f, -12.0f, 24.0f },  // Octaves.
+  { kJustFifth, 12.0f, -12.0f },  // Fifth.
+  { kJustMajorThird, kJustFifth, 12.0f },  // Major.
+  { kJustMinorThird, kJustFifth, 12.0f },  // Minor.
+  { kJustFourth, kJustFifth, 12.0f },  // Suspended fourth.
 };
 const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
+
+// VOICE_MODEL_VOCODER: the breath at variation 1, the noise's share of the
+// excitation's power. The noise is then 7.5 dB above the carrier, whose pitch
+// is still heard.
+const float kMaxBreath = 0.85f;
 
 // VOICE_MODEL_LPC10: the number of LPC coefficients at variation 0 and 1.
 const int32_t kLpc10MinOrder = 4;
@@ -193,13 +205,12 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
   // The internal noise is white but for its resonance, which whitening would
-  // flatten. The vocoder's variation takes whitening from full to none.
-  if (parameters_.voice_model == VOICE_MODEL_WHISPER) {
-    settings.carrier_whitening = 1.0f;
-  } else if (parameters_.carrier_shape == 1 + OSCILLATOR_SHAPE_NOISE) {
-    settings.carrier_whitening = 0.0f;
-  } else if (parameters_.voice_model == VOICE_MODEL_VOCODER) {
-    settings.carrier_whitening = 1.0f - parameters_.variation;
+  // flatten. The whisper's noise replaces the carrier and is whitened.
+  settings.whiten_carrier =
+      parameters_.carrier_shape != 1 + OSCILLATOR_SHAPE_NOISE ||
+      parameters_.voice_model == VOICE_MODEL_WHISPER;
+  if (parameters_.voice_model == VOICE_MODEL_VOCODER) {
+    settings.breath = parameters_.variation * kMaxBreath;
   }
   if (parameters_.voice_model == VOICE_MODEL_LPC10) {
     settings.lpc10_order = kLpc10MinOrder + static_cast<int32_t>(

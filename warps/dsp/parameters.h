@@ -41,9 +41,8 @@ enum OscillatorShape {
 
 enum VoiceModel {
   // The carrier (internal oscillator at note, or input 1) shaped by the
-  // modulator's envelope. Variation: from the carrier whitened into a flat
-  // excitation (the classic vocoder) to not whitened, keeping the carrier's
-  // own timbre, as a talk box does.
+  // modulator's envelope. Variation: breath, noise blended into the carrier,
+  // from none (the classic vocoder).
   VOICE_MODEL_VOCODER,
   // The same, with the internal oscillator at the modulator's own pitch.
   // Variation: how far that pitch is rounded to the nearest semitone.
