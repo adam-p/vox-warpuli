@@ -63,6 +63,7 @@ struct LpcFrame {
   float k[kMaxOrder + 1];  // Reflection coefficients, k[1..order].
   float gain;              // RMS of the prediction error.
   float rms;               // RMS of the input.
+  float emphasized_rms;    // RMS of the pre-emphasized input.
   float noise;             // 0 = voiced, 1 = unvoiced.
 };
 
@@ -136,6 +137,7 @@ class LpcAnalyzer {
       for (int i = lag; i < kWindow; ++i) acc += windowed[i] * windowed[i - lag];
       r[lag] = acc * lag_window_[lag];
     }
+    frame->emphasized_rms = sqrtf(r[0] / window_power_);
     r[0] *= 1.0001f;  // White noise correction.
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
     float error = Levinson(r, order_, frame->k);
@@ -173,6 +175,8 @@ class LpcVocoder {
  public:
   struct Settings {
     bool freeze = false;          // Hold the modulator's last voiced frame.
+    bool whiten_carrier = true;   // False for a carrier made white, whose
+                                  // own spectral shape is to be kept.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
                                   // frequency, kMinFrequencyScale to
                                   // kMaxFrequencyScale.
@@ -244,8 +248,11 @@ class LpcVocoder {
           s.breath, s.sibilance * Lerp(previous_.noise, current_.noise, t));
 
       // 1. Whiten the carrier into a flat excitation at the carrier's own
-      // level, which follows the carrier sample by sample.
-      float e = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain * kExcitationGain;
+      // level, which follows the carrier sample by sample. Without
+      // whitening, the pre-emphasized carrier at its own level.
+      float e = (s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
+                                  : carrier_pre_emphasized) *
+          whitening_gain * kExcitationGain;
 
       // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
       // frames and breath.
@@ -330,12 +337,13 @@ class LpcVocoder {
       // its prediction error's, each averaged over hops with
       // kWhiteningAverage. A single hop's ratio would do for a steady
       // carrier, but below about 33 Hz some hops hold no edge of a saw or
-      // pulse, so their error is near zero and their ratio is huge. Held
+      // pulse, so their error is near zero and their ratio is huge. Without
+      // whitening, the pre-emphasized carrier stands for the error. Held
       // while the carrier is silent.
+      float error = s.whiten_carrier ? carrier_current_.gain : carrier_current_.emphasized_rms;
       carrier_power_ += kWhiteningAverage *
           (carrier_current_.rms * carrier_current_.rms - carrier_power_);
-      error_power_ += kWhiteningAverage *
-          (carrier_current_.gain * carrier_current_.gain - error_power_);
+      error_power_ += kWhiteningAverage * (error * error - error_power_);
       if (error_power_ > 1e-10f) {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
       }

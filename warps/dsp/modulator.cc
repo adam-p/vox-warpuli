@@ -118,6 +118,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
+  // The internal noise is white but for its resonance, which whitening would
+  // flatten.
+  settings.whiten_carrier =
+      parameters_.carrier_shape != 1 + OSCILLATOR_SHAPE_NOISE;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
 

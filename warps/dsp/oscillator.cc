@@ -45,12 +45,19 @@ const float kSawCornerHz = 5450.0f;
 const float kPulseCornerHz = 4400.0f;
 const float kMaxFrequencyHz = 12000.0f;
 
-// The pulse is an impulse train and the noise is low-pass filtered, so their
-// power is proportional to the frequency; these gains, divided by the square
-// root of the normalized frequency, bring both to the saw's RMS level
-// (0.57), measured at 32 kHz from MIDI note 24 to 84.
+// The pulse is an impulse train, so its power is proportional to the
+// frequency; this gain, divided by the square root of the normalized
+// frequency, brings it to the saw's RMS level (0.57), measured at 32 kHz
+// from MIDI note 24 to 84.
 const float kPulseGain = 0.265f;
-const float kNoiseGain = 0.56f;
+
+// The noise is white plus a resonant peak, kNoisePeakBoost above it (+12 dB)
+// with a Q of kNoisePeakQ, two octaves above the note. The vocoder does not
+// whiten it, so that the peak gives it a pitch; kNoiseGain brings its output
+// to the saw's.
+const float kNoisePeakBoost = 2.98f;
+const float kNoisePeakQ = 8.0f;
+const float kNoiseGain = 6.7f;
 
 void Oscillator::Init(float sample_rate) {
   one_hertz_ = 1.0f / sample_rate;
@@ -130,17 +137,16 @@ float Oscillator::RenderNoise(
     float note,
     float* out,
     size_t size) {
+  float frequency = midi_to_increment(note) * 4.0f;
+  if (frequency > 0.45f) {
+    frequency = 0.45f;
+  }
+  filter_.set_f_q<FREQUENCY_ACCURATE>(frequency, kNoisePeakQ);
   for (size_t i = 0; i < size; ++i) {
-    float noise = static_cast<float>(stmlib::Random::GetWord()) * kToFloat;
-    out[i] = 2.0f * noise - 1.0f;
+    float noise = 2.0f * static_cast<float>(stmlib::Random::GetWord()) * kToFloat - 1.0f;
+    out[i] = noise + kNoisePeakBoost * filter_.Process<FILTER_MODE_BAND_PASS_NORMALIZED>(noise);
   }
-  float cutoff = midi_to_increment(note) * 4.0f;
-  if (cutoff > 0.45f) {
-    cutoff = 0.45f;
-  }
-  filter_.set_f_q<FREQUENCY_ACCURATE>(cutoff, 1.0f);
-  filter_.Process<FILTER_MODE_LOW_PASS>(out, out, size);
-  return kNoiseGain / sqrtf(cutoff);
+  return kNoiseGain;
 }
 
 /* static */

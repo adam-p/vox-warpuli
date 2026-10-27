@@ -36,7 +36,7 @@ namespace warps {
 enum OscillatorShape {
   OSCILLATOR_SHAPE_SAW,
   OSCILLATOR_SHAPE_PULSE,
-  OSCILLATOR_SHAPE_NOISE_LP
+  OSCILLATOR_SHAPE_NOISE
 };
 
 enum VoiceModel {
