@@ -27,7 +27,7 @@ void BenchModulatorInit(void* memory, int carrier_shape) {
   p->freeze = false;
   p->formant_shift = 0.75f;
   p->note = 48.0f;
-  p->snap = 0.5f;
+  p->variation = 0.5f;
   p->transpose = 0.0f;
   p->carrier_shape = carrier_shape;
 }

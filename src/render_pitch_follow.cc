@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
     p->freeze = false;
     p->formant_shift = 0.5f;
     p->note = 48.0f;
-    p->snap = snap;
+    p->variation = snap;
     p->transpose = transpose;
 
     const size_t blocks = in.size() / kBlockSize;
