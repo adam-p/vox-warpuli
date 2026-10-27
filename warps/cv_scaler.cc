@@ -173,6 +173,9 @@ void CvScaler::Read(Parameters* p) {
   p->variation = (algorithm - zone_start) / zone_width +
       kSubVariationCvScale * algorithm_cv;
   CONSTRAIN(p->variation, 0.0f, 1.0f);
+  if (freeze_) {
+    p->variation = 0.0f;  // The vocoder's classic sound.
+  }
 
   // Internal oscillator parameters.
   float note;
