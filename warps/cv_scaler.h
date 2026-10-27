@@ -166,7 +166,7 @@ class CvScaler {
   
   float lp_state_[ADC_LAST];
   bool freeze_;
-  VoiceModel voice_model_;
+  int32_t zone_;  // Index in the Algorithm knob's voice model zones.
   float transpose_pot_;
   float note_cv_;
   float note_pot_;

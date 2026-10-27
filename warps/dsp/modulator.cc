@@ -121,7 +121,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     float note = parameters_.note;
     if (parameters_.voice_model == VOICE_MODEL_PITCH_FOLLOW) {
       float tracked = tracked_note_.load(memory_order_relaxed);
-      note = tracked + parameters_.snap * (roundf(tracked) - tracked) + parameters_.transpose;
+      note = tracked + parameters_.variation * (roundf(tracked) - tracked) + parameters_.transpose;
     }
     float carrier_gain = kInternalCarrierGain * oscillator_.Render(
         shape,

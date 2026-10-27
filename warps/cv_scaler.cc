@@ -42,15 +42,19 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-// Algorithm knob: VOICE_MODEL_VOCODER below kPitchFollowStart, then
-// VOICE_MODEL_PITCH_FOLLOW with snap from 0 to 1 up to kFreezeRelease, and
-// freeze from kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen
-// envelope is played at the Level 1 pitch. Each boundary has kHysteresis on
-// either side.
-// The Algorithm CV adds to the sub-variation (snap) within the zone, with
+// Algorithm knob: equal zones up to kFreezeRelease, one for each voice model
+// in kVoiceModelZones from fully counterclockwise, then freeze from
+// kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen envelope is
+// played at the Level 1 pitch. The position within a zone is the model's
+// variation, from 0 to 1. Each zone boundary has kHysteresis on either side.
+// The Algorithm CV adds to the variation within the zone, with
 // kSubVariationCvScale: the scale the stock firmware gives it across the
 // whole knob.
-const float kPitchFollowStart = 0.5f;
+const VoiceModel kVoiceModelZones[] = {
+  VOICE_MODEL_VOCODER,
+  VOICE_MODEL_PITCH_FOLLOW,
+};
+const int32_t kNumVoiceModelZones = sizeof(kVoiceModelZones) / sizeof(kVoiceModelZones[0]);
 const float kFreezeThreshold = 0.98f;
 const float kFreezeRelease = 0.97f;
 const float kHysteresis = 0.01f;
@@ -66,7 +70,7 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   adc_.Init();
   normalization_probe_.Init();
   freeze_ = false;
-  voice_model_ = VOICE_MODEL_VOCODER;
+  zone_ = 0;
   transpose_pot_ = 0.0f;
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
@@ -157,13 +161,18 @@ void CvScaler::Read(Parameters* p) {
   float algorithm_cv = calibration_data_->offset[ADC_ALGORITHM_CV] - lp_state_[ADC_ALGORITHM_CV];
   freeze_ = algorithm >= (freeze_ ? kFreezeRelease : kFreezeThreshold);
   p->freeze = freeze_;
-  bool pitch_follow = algorithm >= kPitchFollowStart +
-      (voice_model_ == VOICE_MODEL_PITCH_FOLLOW ? -kHysteresis : kHysteresis);
-  voice_model_ = pitch_follow ? VOICE_MODEL_PITCH_FOLLOW : VOICE_MODEL_VOCODER;
-  p->voice_model = freeze_ ? VOICE_MODEL_VOCODER : voice_model_;
-  p->snap = (algorithm - kPitchFollowStart) / (kFreezeRelease - kPitchFollowStart) +
+  const float zone_width = kFreezeRelease / kNumVoiceModelZones;
+  float zone_start = zone_ * zone_width;
+  if (algorithm < zone_start - kHysteresis ||
+      algorithm > zone_start + zone_width + kHysteresis) {
+    zone_ = static_cast<int32_t>(algorithm / zone_width);
+    CONSTRAIN(zone_, 0, kNumVoiceModelZones - 1);
+    zone_start = zone_ * zone_width;
+  }
+  p->voice_model = freeze_ ? VOICE_MODEL_VOCODER : kVoiceModelZones[zone_];
+  p->variation = (algorithm - zone_start) / zone_width +
       kSubVariationCvScale * algorithm_cv;
-  CONSTRAIN(p->snap, 0.0f, 1.0f);
+  CONSTRAIN(p->variation, 0.0f, 1.0f);
 
   // Internal oscillator parameters.
   float note;

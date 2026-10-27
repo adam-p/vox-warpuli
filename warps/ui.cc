@@ -99,7 +99,7 @@ void Ui::Poll() {
         } else if (p.voice_model == VOICE_MODEL_VOCODER) {
           leds_.set_main(0, 255, 0);
         } else {
-          leds_.set_main(255, static_cast<uint8_t>(255.0f * (1.0f - p.snap)), 0);
+          leds_.set_main(255, static_cast<uint8_t>(255.0f * (1.0f - p.variation)), 0);
         }
         leds_.set_osc(
             carrier_shape_ >= 2 ? 255 : 0,

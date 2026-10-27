@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "warps/dsp/butterworth_low_pass.h"
 #include "warps/dsp/lpc_vocoder.h"
 
 namespace warps {
@@ -43,19 +44,7 @@ class PitchTracker {
     rate_ = sample_rate / kDecimation;
     min_lag_ = std::max(2, static_cast<int>(rate_ / kMaxFrequency));
     max_lag_ = std::min(kMaxLag, static_cast<int>(rate_ / kMinFrequency) + 1);
-    // Fourth-order Butterworth low-pass at kLowPassHz: two biquads.
-    const float q[2] = { 0.5412f, 1.3066f };
-    float w = tanf(float(M_PI) * kLowPassHz / sample_rate);
-    for (int i = 0; i < 2; ++i) {
-      float norm = 1.0f / (1.0f + w / q[i] + w * w);
-      Biquad& b = low_pass_[i];
-      b.b0 = w * w * norm;
-      b.b1 = 2.0f * b.b0;
-      b.b2 = b.b0;
-      b.a1 = 2.0f * (w * w - 1.0f) * norm;
-      b.a2 = (1.0f - w / q[i] + w * w) * norm;
-      b.z1 = b.z2 = 0.0f;
-    }
+    low_pass_.Init(kLowPassHz, sample_rate);
     std::fill(history_, history_ + kHistory, 0.0f);
     std::fill(&block_correlation_[0][0], &block_correlation_[0][0] + kHopsPerWindow * (kMaxLag + 1), 0.0f);
     newest_block_ = 0;
@@ -71,8 +60,7 @@ class PitchTracker {
     std::copy(history_ + kDecimatedHop, history_ + kHistory, history_);
     float* out = history_ + kHistory - kDecimatedHop;
     for (int i = 0; i < kHop; ++i) {
-      float x = in[i];
-      for (int j = 0; j < 2; ++j) x = low_pass_[j].Process(x);
+      float x = low_pass_.Process(in[i]);
       if (phase_ == 0) *out++ = x;
       phase_ = (phase_ + 1) % kDecimation;
     }
@@ -202,21 +190,10 @@ class PitchTracker {
   static constexpr float kPeriodCheckFloor = 0.05f;
   static constexpr float kMinPower = 1e-5f;  // -50 dBFS.
 
-  struct Biquad {
-    float b0, b1, b2, a1, a2, z1, z2;
-    // Transposed direct form II.
-    float Process(float x) {
-      float y = b0 * x + z1;
-      z1 = b1 * x - a1 * y + z2;
-      z2 = b2 * x - a2 * y;
-      return y;
-    }
-  };
-
   float rate_;
   int min_lag_;
   int max_lag_;
-  Biquad low_pass_[2];
+  ButterworthLowPass low_pass_;
   float history_[kHistory];
   float block_correlation_[kHopsPerWindow][kMaxLag + 1];  // Lags 1 to max_lag_.
   int newest_block_;  // Next to overwrite: the oldest.

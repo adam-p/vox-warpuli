@@ -44,6 +44,7 @@ enum VoiceModel {
   // modulator's envelope.
   VOICE_MODEL_VOCODER,
   // The same, with the internal oscillator at the modulator's own pitch.
+  // Variation: how far that pitch is rounded to the nearest semitone.
   VOICE_MODEL_PITCH_FOLLOW
 };
 
@@ -53,9 +54,9 @@ struct Parameters {
   bool freeze;          // Hold the modulator's envelope.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
   float note;           // Internal oscillator, VOICE_MODEL_VOCODER.
-  // VOICE_MODEL_PITCH_FOLLOW: how far the tracked pitch is rounded to the
-  // nearest semitone, 0..1, and the semitones added to it.
-  float snap;
+  // The voice model's own control, 0..1 (see VoiceModel).
+  float variation;
+  // VOICE_MODEL_PITCH_FOLLOW: the semitones added to the tracked pitch.
   float transpose;
 
   int32_t carrier_shape;  // 0 = external
