@@ -152,6 +152,11 @@ class CvScaler {
     return normalization_detector_[index].normalized() ? 255 : 0;
   }
 
+  // Whether a cable is plugged into audio input 1 or 2 (channel 0 or 1).
+  inline bool audio_input_patched(size_t channel) const {
+    return !normalization_detector_[channel + 2].normalized();
+  }
+
  private:
   void DetectNormalization();
   
