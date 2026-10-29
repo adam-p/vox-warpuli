@@ -45,11 +45,12 @@ using namespace stmlib;
 // Algorithm knob: equal zones up to kFreezeRelease, one for each voice model
 // in kVoiceModelZones from fully counterclockwise, then freeze from
 // kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen envelope is
-// played at the Level 1 pitch. The position within a zone is the model's
-// variation, from 0 to 1. Each zone boundary has kHysteresis on either side.
-// The Algorithm CV adds to the variation within the zone, with
-// kSubVariationCvScale: the scale the stock firmware gives it across the
-// whole knob.
+// played at the Level 1 pitch. The position within a zone is the formant
+// shift, an octave down at the zone's start to an octave up at its end. Each
+// zone boundary has kHysteresis on either side. The Algorithm CV adds to the
+// formant shift within the zone, with kFormantShiftCvScale: the scale the
+// stock firmware gives it across the whole knob. The Timbre knob and CV are
+// the model's variation, frozen or not.
 const VoiceModel kVoiceModelZones[] = {
   VOICE_MODEL_VOCODER,
   VOICE_MODEL_PITCH_FOLLOW,
@@ -61,7 +62,7 @@ const int32_t kNumVoiceModelZones = sizeof(kVoiceModelZones) / sizeof(kVoiceMode
 const float kFreezeThreshold = 0.98f;
 const float kFreezeRelease = 0.97f;
 const float kHysteresis = 0.01f;
-const float kSubVariationCvScale = 2.0f;
+const float kFormantShiftCvScale = 2.0f;
 
 // Level 1 knob in VOICE_MODEL_PITCH_FOLLOW: transposition in whole
 // semitones, up to kMaxTranspose either side of noon.
@@ -153,12 +154,10 @@ void CvScaler::Read(Parameters* p) {
   // external carrier has a fixed gain.
   FILTER(LEVEL_1, 0.08f);
   BIND(p->modulator_drive, LEVEL_2, 1.6f, 0.08f, true);
-  float timbre;
-  BIND(timbre, PARAMETER, 2.0f, 0.08f, false);
-  p->formant_shift = timbre;
+  BIND(p->variation, PARAMETER, 2.0f, 0.08f, false);
 
   // Algorithm: the knob alone chooses the voice model (or freeze); the CV
-  // moves the model's sub-variation within its zone.
+  // moves the formant shift within its zone.
   FILTER(ALGORITHM, 0.08f);
   float algorithm = lp_state_[ADC_ALGORITHM_POT];
   float algorithm_cv = calibration_data_->offset[ADC_ALGORITHM_CV] - lp_state_[ADC_ALGORITHM_CV];
@@ -173,12 +172,9 @@ void CvScaler::Read(Parameters* p) {
     zone_start = zone_ * zone_width;
   }
   p->voice_model = freeze_ ? VOICE_MODEL_VOCODER : kVoiceModelZones[zone_];
-  p->variation = (algorithm - zone_start) / zone_width +
-      kSubVariationCvScale * algorithm_cv;
-  CONSTRAIN(p->variation, 0.0f, 1.0f);
-  if (freeze_) {
-    p->variation = 0.0f;  // The vocoder's classic sound.
-  }
+  p->formant_shift = (algorithm - zone_start) / zone_width +
+      kFormantShiftCvScale * algorithm_cv;
+  CONSTRAIN(p->formant_shift, 0.0f, 1.0f);
 
   // Internal oscillator parameters.
   float note;

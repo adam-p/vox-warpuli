@@ -72,11 +72,14 @@ const float kChords[][Modulator::kChoirVoices - 1] = {
 };
 const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
 
-// VOICE_MODEL_VOCODER: ring modulation of the output by a sine, from
-// kMinRingHz to kMaxRingHz (exponentially) over the variation, faded in over
-// its first kRingFade.
-const float kMinRingHz = 20.0f;
-const float kMaxRingHz = 1000.0f;
+// VOICE_MODEL_VOCODER: ring modulation of the output by a sine at a ratio of
+// the note's frequency, from kMinRingRatio to kMaxRingRatio (exponentially)
+// over the variation, faded in over its first kRingFade. Tied to the note,
+// the ring modulation sounds the same on every note, and plays it in tune at
+// whole ratios (an octave down at half ratios); at a fixed frequency, the
+// output's pitch would be about twice that frequency whatever the note.
+const float kMinRingRatio = 0.125f;
+const float kMaxRingRatio = 4.0f;
 const float kRingFade = 0.1f;
 
 // VOICE_MODEL_LPC10: the number of LPC coefficients at variation 0 and 1.
@@ -90,7 +93,6 @@ const float kWhisperGain = 3.5f;
 
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
-  sample_rate_ = sample_rate;
 
   for (int32_t i = 0; i < 2; ++i) {
     amplifier_[i].Init();
@@ -270,8 +272,9 @@ void Modulator::RingModulate(float* out, size_t size) {
   float normalization = 1.0f / sqrtf(dry * dry + depth * depth);
   dry *= normalization;
   wet *= normalization;
-  float frequency = kMinRingHz * powf(kMaxRingHz / kMinRingHz, parameters_.variation);
-  float angle = 2.0f * M_PI_F * frequency / sample_rate_;
+  float ratio = kMinRingRatio * powf(kMaxRingRatio / kMinRingRatio, parameters_.variation);
+  float increment = min(ratio * oscillator_.midi_to_increment(parameters_.note), 0.45f);
+  float angle = 2.0f * M_PI_F * increment;
   float c = cosf(angle);
   float s = sinf(angle);
   float x = ring_cos_;

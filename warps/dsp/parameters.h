@@ -42,7 +42,8 @@ enum OscillatorShape {
 enum VoiceModel {
   // The carrier (internal oscillator at note, or input 1) shaped by the
   // modulator's envelope. Variation: ring modulation of the output by a sine,
-  // from none (the classic vocoder) through 20 Hz to 1 kHz.
+  // from none (the classic vocoder) through 1/8 to 4 times the note's
+  // frequency.
   VOICE_MODEL_VOCODER,
   // The same, with the internal oscillator at the modulator's own pitch.
   // Variation: how far that pitch is rounded to the nearest semitone.
@@ -65,7 +66,8 @@ struct Parameters {
   VoiceModel voice_model;
   bool freeze;          // Hold the modulator's envelope.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
-  float note;           // Internal oscillator, VOICE_MODEL_VOCODER.
+  float note;           // Internal oscillator, VOICE_MODEL_VOCODER, and the
+                        // ring modulation's reference.
   // The voice model's own control, 0..1 (see VoiceModel).
   float variation;
   // VOICE_MODEL_PITCH_FOLLOW and VOICE_MODEL_CHOIR: the semitones added to

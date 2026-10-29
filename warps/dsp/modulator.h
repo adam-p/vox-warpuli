@@ -140,7 +140,6 @@ class Modulator {
   void RingModulate(float* out, size_t size);
 
   bool bypass_;
-  float sample_rate_;
   
   Parameters parameters_;
   
