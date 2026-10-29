@@ -72,11 +72,6 @@ const float kChords[][Modulator::kChoirVoices - 1] = {
 };
 const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
 
-// VOICE_MODEL_VOCODER: the breath at variation 1, the noise's share of the
-// excitation's power. The noise is then 7.5 dB above the carrier, whose pitch
-// is still heard.
-const float kMaxBreath = 0.85f;
-
 // VOICE_MODEL_LPC10: the number of LPC coefficients at variation 0 and 1.
 const int32_t kLpc10MinOrder = 4;
 
@@ -209,9 +204,6 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.whiten_carrier =
       parameters_.carrier_shape != 1 + OSCILLATOR_SHAPE_NOISE ||
       parameters_.voice_model == VOICE_MODEL_WHISPER;
-  if (parameters_.voice_model == VOICE_MODEL_VOCODER) {
-    settings.breath = parameters_.variation * kMaxBreath;
-  }
   if (parameters_.voice_model == VOICE_MODEL_LPC10) {
     settings.lpc10_order = kLpc10MinOrder + static_cast<int32_t>(
         parameters_.variation * (kLpc10MaxOrder - kLpc10MinOrder) + 0.5f);

@@ -236,7 +236,6 @@ class LpcVocoder {
                                   // frequency, kMinFrequencyScale to
                                   // kMaxFrequencyScale.
     float sibilance = 1.0f;       // Noise blended in unvoiced frames.
-    float breath = 0.0f;          // Noise always blended in.
     float tone_hz = 1000.0f;      // Corner of the output first-order shelf.
     float tone = 0.25f;           // Shelf gain above tone_hz: 1 = flat,
                                   // 0 = low-pass. 0.25 matches the Warps
@@ -316,8 +315,7 @@ class LpcVocoder {
       float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
       float carrier_rms = Lerp(carrier_previous_.rms, carrier_current_.rms, t);
       float modulator_gain = Lerp(previous_.gain, current_.gain, t);
-      float noise_amount = std::max(
-          s.breath, s.sibilance * Lerp(previous_.noise, current_.noise, t));
+      float noise_amount = s.sibilance * Lerp(previous_.noise, current_.noise, t);
 
       // 1. Whiten the carrier into a flat excitation at the carrier's own
       // level, which follows the carrier sample by sample. Without
@@ -327,7 +325,7 @@ class LpcVocoder {
           whitening_gain * kExcitationGain;
 
       // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
-      // frames and breath, at constant power: the two are uncorrelated.
+      // frames, at constant power: the two are uncorrelated.
       noise_state_ = noise_state_ * 1664525u + 1013904223u;
       float noise = (float(noise_state_ >> 8) / 16777216.0f - 0.5f) * 3.4641f;
       noise *= carrier_rms * kExcitationGain;
