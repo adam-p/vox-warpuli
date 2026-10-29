@@ -41,7 +41,8 @@ enum OscillatorShape {
 
 enum VoiceModel {
   // The carrier (internal oscillator at note, or input 1) shaped by the
-  // modulator's envelope. Variation: none.
+  // modulator's envelope. Variation: ring modulation of the output by a sine,
+  // from none (the classic vocoder) through 20 Hz to 1 kHz.
   VOICE_MODEL_VOCODER,
   // The same, with the internal oscillator at the modulator's own pitch.
   // Variation: how far that pitch is rounded to the nearest semitone.

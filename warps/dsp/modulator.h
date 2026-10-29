@@ -137,8 +137,10 @@ class Modulator {
 
  private:
   void RenderWhisper(float* carrier, float* aux_output, size_t size);
+  void RingModulate(float* out, size_t size);
 
   bool bypass_;
+  float sample_rate_;
   
   Parameters parameters_;
   
@@ -156,6 +158,9 @@ class Modulator {
   float comb_[kCombSize];
   int32_t comb_write_;
   uint32_t noise_state_;
+  // VOICE_MODEL_VOCODER's ring modulator: a sine as a rotating phasor.
+  float ring_cos_;
+  float ring_sin_;
   float buffer_[4][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);

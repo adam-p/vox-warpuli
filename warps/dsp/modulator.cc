@@ -72,6 +72,13 @@ const float kChords[][Modulator::kChoirVoices - 1] = {
 };
 const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
 
+// VOICE_MODEL_VOCODER: ring modulation of the output by a sine, from
+// kMinRingHz to kMaxRingHz (exponentially) over the variation, faded in over
+// its first kRingFade.
+const float kMinRingHz = 20.0f;
+const float kMaxRingHz = 1000.0f;
+const float kRingFade = 0.1f;
+
 // VOICE_MODEL_LPC10: the number of LPC coefficients at variation 0 and 1.
 const int32_t kLpc10MinOrder = 4;
 
@@ -83,6 +90,7 @@ const float kWhisperGain = 3.5f;
 
 void Modulator::Init(float sample_rate) {
   bypass_ = false;
+  sample_rate_ = sample_rate;
 
   for (int32_t i = 0; i < 2; ++i) {
     amplifier_[i].Init();
@@ -94,6 +102,8 @@ void Modulator::Init(float sample_rate) {
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
   noise_state_ = 1;
+  ring_cos_ = 1.0f;
+  ring_sin_ = 0.0f;
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
   pitch_tracker_.Init(sample_rate);
   tracked_note_.store(48.0f, memory_order_relaxed);
@@ -210,6 +220,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
+  if (parameters_.voice_model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
+    RingModulate(main_output, size);
+  }
 
   // Convert back to integer and clip.
   while (size--) {
@@ -246,6 +259,33 @@ void Modulator::RenderWhisper(float* carrier, float* aux_output, size_t size) {
     aux_output[i] = y * normalization;
     carrier[i] = aux_output[i] * kInternalCarrierGain * kWhisperGain;
   }
+}
+
+void Modulator::RingModulate(float* out, size_t size) {
+  // out * (dry + wet * cos), at the input's power: the cosine's mean square
+  // is 1/2.
+  float depth = min(parameters_.variation / kRingFade, 1.0f);
+  float dry = 1.0f - depth;
+  float wet = depth * sqrtf(2.0f);
+  float normalization = 1.0f / sqrtf(dry * dry + depth * depth);
+  dry *= normalization;
+  wet *= normalization;
+  float frequency = kMinRingHz * powf(kMaxRingHz / kMinRingHz, parameters_.variation);
+  float angle = 2.0f * M_PI_F * frequency / sample_rate_;
+  float c = cosf(angle);
+  float s = sinf(angle);
+  float x = ring_cos_;
+  float y = ring_sin_;
+  for (size_t i = 0; i < size; ++i) {
+    out[i] *= dry + wet * x;
+    float rotated = x * c - y * s;
+    y = x * s + y * c;
+    x = rotated;
+  }
+  // Keeps the phasor on the unit circle, against rounding.
+  float radius = 1.0f / sqrtf(x * x + y * y);
+  ring_cos_ = x * radius;
+  ring_sin_ = y * radius;
 }
 
 }  // namespace warps
