@@ -505,14 +505,17 @@ class LpcVocoder {
 
   // The TMS5220's bit depths for its ten reflection coefficients (5, 5, 4,
   // 4, 4, 4, 4, 3, 3, 3), and 3 beyond, each quantized uniformly in arcsine
-  // (the chips' tables are denser near +-1), on the levels' centres so that
-  // |k| < 1.
+  // (the chips' tables are denser near +-1), with a level at zero, so that a
+  // coefficient the voice does not need adds nothing, and as many either side
+  // as the bits allow short of |k| = 1 (one code is unused).
   static void QuantizeLpc10(LpcFrame* frame) {
     for (int i = 1; i <= kLpc10MaxOrder; ++i) {
       int levels = i <= 2 ? 32 : i <= 7 ? 16 : 8;
-      float position = (asinf(frame->k[i]) / float(M_PI) + 0.5f) * levels;
-      int level = std::max(0, std::min(levels - 1, static_cast<int>(position)));
-      frame->k[i] = sinf(((level + 0.5f) / levels - 0.5f) * float(M_PI));
+      float step = float(M_PI) / levels;
+      int largest = levels / 2 - 1;
+      int level = static_cast<int>(roundf(asinf(frame->k[i]) / step));
+      level = std::max(-largest, std::min(largest, level));
+      frame->k[i] = sinf(level * step);
     }
   }
 
