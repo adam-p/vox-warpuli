@@ -52,9 +52,11 @@ enum VoiceModel {
   // the modulator's own pitch. Variation: the chord (see kChords in
   // modulator.cc).
   VOICE_MODEL_CHOIR,
-  // The vocoder resynthesized as the Speak & Spell's speech chip did: 8 kHz,
-  // quantized coefficients, 24 ms frames (see LpcVocoder). Variation: the
-  // number of LPC coefficients, 4 to 16, 10 (the chip's) at noon.
+  // The vocoder resynthesized at 8 kHz, after the Speak & Spell's speech chip
+  // (see LpcVocoder). Variation: from the chip's sound at 3 LPC coefficients
+  // to unquantized at 64, then a crossfade to the natural voice (the
+  // modulator's own voice re-pitched to note); see kLpc10FidelityEnd in
+  // modulator.cc.
   VOICE_MODEL_LPC10,
   // Whispered: noise in place of the carrier (internal or input 1).
   // Variation: from white noise to noise comb-filtered at note, pitched.

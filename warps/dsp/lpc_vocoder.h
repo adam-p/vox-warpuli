@@ -37,11 +37,22 @@
 //
 // LPC-10 resynthesis (Settings::lpc10_order), after the speech chips of the
 // Speak & Spell (TI TMS5100/5220): the modulator is also analyzed at 8 kHz
-// with up to kLpc10MaxOrder coefficients, quantized to the chips' bit depths
-// and held in frames of kLpc10FrameHops hops (24 ms, about the chips' 25 ms),
-// and the excitation is low-passed, decimated to 8 kHz, shaped with the first
-// lpc10_order of them, and held for each output sample (no reconstruction
-// filter, as the chips' output).
+// with up to kLpc10MaxOrder coefficients and no lag window, so that high
+// orders follow the voice's harmonics as well as its formants. The excitation
+// is low-passed, decimated to 8 kHz and shaped with the first lpc10_order
+// coefficients. Settings::lpc10_fidelity runs from the chips' sound
+// (coefficients quantized to their bit depths, frames of kLpc10FrameHops hops,
+// 24 ms, and each output sample held, with no reconstruction filter) to
+// unquantized coefficients, frames of one hop and a reconstructed output. A
+// leveler holds the output at the power that the frames predict: with sharp
+// harmonic peaks, the level otherwise depends on whether the carrier's
+// harmonics land on the voice's.
+//
+// The natural voice (Settings::natural_voice, with LPC-10): the modulator's
+// own residual (the modulator whitened by its frames), re-pitched to
+// natural_voice_period by PitchShifter and shaped again by the same frames,
+// is crossfaded in: the voice itself at the Level 1 pitch, kNaturalLatency
+// after the frames' usual delay. The LPC-10 voice is delayed to match.
 //
 // The work is split as the firmware runs it. Process() runs in the audio
 // interrupt: it synthesizes every sample and collects the inputs in hops.
@@ -63,14 +74,14 @@
 
 namespace warps {
 
-const int kMaxOrder = 48;
+const int kMaxOrder = 64;
 const int kHop = 256;
 const int kWindow = 768;
 constexpr float kMinFrequencyScale = 0.5f;
 const int kLpc10Decimation = 4;  // 8 kHz at 32 kHz.
 const int kLpc10Hop = kHop / kLpc10Decimation;
 const int kLpc10Window = kWindow / kLpc10Decimation;
-const int kLpc10MaxOrder = 16;
+const int kLpc10MaxOrder = 64;
 const int kLpc10FrameHops = 3;
 constexpr float kMaxFrequencyScale = 2.0f;
 
@@ -251,6 +262,144 @@ class LpcAnalyzer {
   float lag_window_[kMaxOrder + 1];
 };
 
+// Pitch-synchronous overlap-add (PSOLA) pitch shifter, for a voice's LPC
+// residual: a pulse train at the voice's pitch period.
+//
+// Analysis marks are one input period apart: each new one goes where the
+// guide signal's last period best matches the period before the previous
+// mark, within a quarter of the input period. The guide is the voice
+// low-passed, whose waveform repeats once a period more reliably than the
+// residual's peaks. Output marks are one output period apart, and each takes
+// a two-period Hann grain of the residual centred on the latest analysis mark
+// at or before it. Unvoiced, both periods are kUnvoicedPeriod, and the grains
+// add back up to the input.
+class PitchShifter {
+ public:
+  // The longest period, 59 Hz at 32 kHz (the pitch tracker stops at 60 Hz).
+  static const int kMaxPeriod = 544;
+  // An output sample is complete once every grain that covers it is placed,
+  // and a grain is placed once the input up to its end has arrived.
+  static const int kLatency = 2 * kMaxPeriod + 32;
+
+  void Init() {
+    std::fill(residual_, residual_ + kRing, 0.0f);
+    std::fill(guide_, guide_ + kRing, 0.0f);
+    std::fill(out_, out_ + kRing, 0.0f);
+    for (int i = 0; i <= kHannSize; ++i) {
+      hann_[i] = 0.5f - 0.5f * cosf(2.0f * float(M_PI) * i / kHannSize);
+    }
+    position_ = 0;
+    last_mark_ = 0;
+    mark_count_ = 0;
+    next_output_mark_ = 0.0f;
+  }
+
+  // Consumes a residual sample and a guide sample, and returns the output
+  // kLatency samples late. input_period: the voice's pitch period in samples
+  // (0: unvoiced). output_period: the wanted one.
+  float Process(float residual, float guide, float input_period, float output_period) {
+    int n = position_;
+    residual_[n & kMask] = residual;
+    guide_[n & kMask] = guide;
+    position_ = ++n;
+    const bool voiced = input_period > 0.0f;
+    float t0 = voiced ? std::min(input_period, float(kMaxPeriod)) : kUnvoicedPeriod;
+    float t1 = voiced ? std::max(kMinPeriod, std::min(output_period, float(kMaxPeriod))) : t0;
+    int input_samples = static_cast<int>(t0 + 0.5f);
+    int search = voiced ? input_samples / 4 : 0;
+
+    while (last_mark_ + input_samples + search < n) {
+      int period = voiced ? MatchPeriod(input_samples, search) : input_samples;
+      last_mark_ += period;
+      marks_[mark_count_ % kMarks] = last_mark_;
+      mark_periods_[mark_count_ % kMarks] = period;
+      ++mark_count_;
+    }
+
+    while (mark_count_ > 0 && next_output_mark_ + kMaxPeriod <= n) {
+      int t = static_cast<int>(next_output_mark_);
+      int k = mark_count_ - 1;
+      while (k > 0 && k > mark_count_ - kMarks && marks_[k % kMarks] > t) --k;
+      int mark = marks_[k % kMarks];
+      int period = mark_periods_[k % kMarks];
+      float step = float(kHannSize) / (2 * period);
+      for (int i = -period; i < period; ++i) {
+        float phase = (i + period + 0.5f) * step;
+        int integral = static_cast<int>(phase);
+        float w = hann_[integral] + (hann_[integral + 1] - hann_[integral]) * (phase - integral);
+        out_[(t + i) & kMask] += residual_[(mark + i) & kMask] * w;
+      }
+      next_output_mark_ += voiced ? t1 : float(period);
+    }
+
+    int o = (n - kLatency) & kMask;
+    float y = out_[o];
+    out_[o] = 0.0f;
+    return y;
+  }
+
+ private:
+  static const int kRing = 2048;
+  static const int kMask = kRing - 1;
+  static const int kMarks = 64;
+  static const int kHannSize = 256;
+  static constexpr float kUnvoicedPeriod = 160.0f;  // 5 ms.
+  static constexpr float kMinPeriod = 20.0f;        // 1.6 kHz.
+  // A grain's input reaches back from the newest sample by up to a period
+  // (placement waits for it), the spacing of analysis marks (a period and a
+  // quarter) and half a grain.
+  static_assert(kMaxPeriod + kMaxPeriod * 5 / 4 + kMaxPeriod < kRing,
+                "a grain's input must still be in the ring");
+  static_assert(kLatency < kRing, "the output must still be in the ring");
+
+  // The period after the last mark, from expected - search to
+  // expected + search, at which the guide's last `expected` samples best
+  // match (normalized correlation) the `expected` samples before the last
+  // mark: in steps of 2, then refined by 1, on every 8th sample (the guide
+  // is low-passed at about 1 kHz).
+  int MatchPeriod(int expected, int search) const {
+    int best = expected;
+    float best_score = -1e30f;
+    for (int period = expected - search; period <= expected + search; period += 2) {
+      float score = Match(period, expected);
+      if (score > best_score) {
+        best_score = score;
+        best = period;
+      }
+    }
+    for (int period = best - 1; period <= best + 1; period += 2) {
+      float score = Match(period, expected);
+      if (score > best_score) {
+        best_score = score;
+        best = period;
+      }
+    }
+    return best;
+  }
+
+  float Match(int period, int length) const {
+    float correlation = 0.0f, energy = 1e-12f;
+    for (int i = 0; i < length; i += 8) {
+      float a = guide_[(last_mark_ - length + i) & kMask];
+      float b = guide_[(last_mark_ + period - length + i) & kMask];
+      correlation += a * b;
+      energy += b * b;
+    }
+    return correlation / sqrtf(energy);
+  }
+
+  float residual_[kRing];
+  float guide_[kRing];
+  float out_[kRing];  // Grains, overlap-added.
+  float hann_[kHannSize + 1];
+  int position_;      // Samples consumed.
+  int last_mark_;
+  int marks_[kMarks];
+  int mark_periods_[kMarks];
+  int mark_count_;
+  float next_output_mark_;
+};
+
 class LpcVocoder {
  public:
   struct Settings {
@@ -268,6 +417,12 @@ class LpcVocoder {
     float dispersion = 0.0f;      // All-pass smearing of the excitation, 0..1.
     int lpc10_order = 0;          // 1 to kLpc10MaxOrder: LPC-10 resynthesis
                                   // with this many coefficients; 0: off.
+    float lpc10_fidelity = 0.0f;  // LPC-10, 0: the chips' coefficients,
+                                  // frames and held output; 1: unquantized,
+                                  // 8 ms frames, reconstructed.
+    float natural_voice = 0.0f;   // LPC-10 crossfaded (constant power) to the
+                                  // natural voice, 0..1.
+    float natural_voice_period = 160.0f;  // In samples.
   };
 
   void Init(float sample_rate, int modulator_order, int carrier_order,
@@ -277,9 +432,27 @@ class LpcVocoder {
     carrier_order_ = carrier_order;
     modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz, true);
     carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz, false);
-    lpc10_analyzer_.Init(sample_rate / kLpc10Decimation, kLpc10MaxOrder, lag_window_hz, false);
+    lpc10_analyzer_.Init(sample_rate / kLpc10Decimation, kLpc10MaxOrder, 0.0f, false);
     lpc10_input_low_pass_.Init(kLpc10LowPassHz, sample_rate);
     lpc10_excitation_low_pass_.Init(kLpc10LowPassHz, sample_rate);
+    lpc10_reconstruction_.Init(kLpc10ReconstructionHz, sample_rate);
+    lpc10_expected_power_ = lpc10_output_power_ = 0.0f;
+    lpc10_power_gain_ = 1.0f;
+    lpc10_level_ = lpc10_previous_level_ = 1.0f;
+    lpc10_output_gain_ = kLpc10OutputGain;
+    std::fill(lpc10_delay_, lpc10_delay_ + kNaturalLatency, 0.0f);
+    lpc10_delay_index_ = 0;
+    pitch_shifter_.Init();
+    std::fill(natural_alignment_, natural_alignment_ + kNaturalAlignment, 0.0f);
+    natural_alignment_index_ = 0;
+    std::fill(natural_k_, natural_k_ + kMaxOrder + 1, 0.0f);
+    std::fill(natural_whiten_state_, natural_whiten_state_ + kMaxOrder + 1, 0.0f);
+    std::fill(natural_synth_state_, natural_synth_state_ + kMaxOrder + 1, 0.0f);
+    natural_pre_emphasis_state_ = natural_de_emphasis_state_ = 0.0f;
+    natural_guide_[0] = natural_guide_[1] = 0.0f;
+    natural_input_period_ = analysis_period_ = 0.0f;
+    for (int i = 0; i < kFrameHistory; ++i) frame_history_[i] = LpcFrame();
+    hop_count_ = 0;
     lpc10_analyzed_ = lpc10_current_ = lpc10_previous_ = LpcFrame();
     std::fill(lpc10_k_, lpc10_k_ + kLpc10MaxOrder + 1, 0.0f);
     std::fill(lpc10_state_, lpc10_state_ + kLpc10MaxOrder + 1, 0.0f);
@@ -307,6 +480,8 @@ class LpcVocoder {
     analysis_slot_ = 0;
     analysis_formant_shift_ = 1.0f;
     analysis_freeze_ = false;
+    analysis_lpc10_ = false;
+    analysis_lpc10_fidelity_ = 0.0f;
     peak_rms_ = 0.0f;
     analysis_pending_.store(false);
   }
@@ -316,6 +491,9 @@ class LpcVocoder {
   void Process(const float* modulator, const float* carrier, float* out, size_t size,
                const Settings& s) {
     const float tone_coefficient = 1.0f - expf(-2.0f * float(M_PI) * s.tone_hz / sample_rate_);
+    const float crossfade = 0.5f * float(M_PI) * s.natural_voice;
+    const float lpc10_mix = cosf(crossfade);
+    const float natural_mix = sinf(crossfade);
     for (size_t n = 0; n < size; ++n) {
       hop_modulator_[collecting_][position_] = modulator[n];
       hop_carrier_[collecting_][position_] = carrier[n];
@@ -332,10 +510,25 @@ class LpcVocoder {
         for (int i = 1; i <= modulator_order_; ++i) {
           modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
         }
-        float t_lpc10 = float(lpc10_frame_hop_ * kHop + position_ + kCoefficientSubBlock) /
-            (kLpc10FrameHops * kHop);
+        float t_lpc10 = std::min(1.0f,
+            float(lpc10_frame_hop_ * kHop + position_ + kCoefficientSubBlock) /
+            (Lpc10FrameHops(s.lpc10_fidelity) * kHop));
+        float error_ratio = 1.0f;
         for (int i = 1; i <= s.lpc10_order; ++i) {
           lpc10_k_[i] = Lerp(lpc10_previous_.k[i], lpc10_current_.k[i], t_lpc10);
+          error_ratio *= 1.0f - lpc10_k_[i] * lpc10_k_[i];
+        }
+        lpc10_power_gain_ = 1.0f / std::max(error_ratio, 1e-6f);
+        if (s.lpc10_order && s.natural_voice > 0.0f) {
+          // The frames kNaturalLatency samples ago, as modulator_k_ was then.
+          int delayed = (hop_count_ % kFrameHistory + kFrameHistory) * kHop + position_ +
+              kCoefficientSubBlock - kNaturalLatency;
+          const LpcFrame& to = frame_history_[(delayed / kHop) % kFrameHistory];
+          const LpcFrame& from = frame_history_[(delayed / kHop + kFrameHistory - 1) % kFrameHistory];
+          float t_natural = float(delayed % kHop) / kHop;
+          for (int i = 1; i <= kNaturalOrder; ++i) {
+            natural_k_[i] = Lerp(from.k[i], to.k[i], t_natural);
+          }
         }
       }
       float t = (position_ + 1.0f) / kHop;
@@ -361,18 +554,20 @@ class LpcVocoder {
 
       // 3. Shape with the modulator's envelope, then undo pre-emphasis. For
       // LPC-10, at 8 kHz: every kLpc10Decimation samples, the low-passed
-      // excitation with the LPC-10 frame, held until the next.
+      // excitation with the LPC-10 frame, held until the next (and
+      // low-passed, with fidelity), delayed to meet the natural voice and
+      // crossfaded to it.
       float voice;
       float lpc10_excitation = lpc10_excitation_low_pass_.Process(e);
       if (s.lpc10_order) {
-        if (lpc10_phase_ == 0) {
-          float t_lpc10 = float(lpc10_frame_hop_ * kHop + position_ + 1) / (kLpc10FrameHops * kHop);
-          float gain = Lerp(lpc10_previous_gain_, lpc10_gain_, t_lpc10);
-          float y = SynthesizeLpc10(lpc10_excitation * gain * kLpc10ExcitationGain, s.lpc10_order);
-          lpc10_de_emphasis_state_ = y + 0.95f * lpc10_de_emphasis_state_;
-          lpc10_held_ = lpc10_de_emphasis_state_ * kLpc10OutputGain;
+        float lpc10_voice = 0.0f, natural_voice = 0.0f;
+        if (s.natural_voice < 1.0f) {
+          lpc10_voice = Lpc10Voice(lpc10_excitation, t, s);
         }
-        voice = lpc10_held_;
+        if (s.natural_voice > 0.0f) {
+          natural_voice = NaturalVoice(modulator[n], s.natural_voice_period);
+        }
+        voice = lpc10_mix * lpc10_voice + natural_mix * natural_voice;
       } else {
         float y = Synthesize(e * modulator_gain, modulator_k_);
         de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
@@ -405,8 +600,11 @@ class LpcVocoder {
   // Process() completes the next hop; if it is late, the frames in use are
   // held for a hop, and an analysis still running when a second hop completes
   // reads a hop buffer that is being overwritten.
-  void Analyze() {
+  // modulator_pitch_hz: the pitch of the same hop (0: unvoiced), for the
+  // natural voice.
+  void Analyze(float modulator_pitch_hz) {
     const int slot = analysis_slot_;
+    analysis_period_ = modulator_pitch_hz > 0.0f ? sample_rate_ / modulator_pitch_hz : 0.0f;
     if (analysis_freeze_) {
       modulator_analyzer_.Push(hop_modulator_[slot]);
       modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
@@ -429,8 +627,12 @@ class LpcVocoder {
       float x = lpc10_input_low_pass_.Process(hop_modulator_[slot][i]);
       if (i % kLpc10Decimation == kLpc10Decimation - 1) decimated[i / kLpc10Decimation] = x;
     }
-    lpc10_analyzer_.Analyze(decimated, analysis_formant_shift_, &lpc10_analyzed_);
-    QuantizeLpc10(&lpc10_analyzed_);
+    if (analysis_lpc10_) {
+      lpc10_analyzer_.Analyze(decimated, analysis_formant_shift_, &lpc10_analyzed_);
+      QuantizeLpc10(&lpc10_analyzed_, analysis_lpc10_fidelity_);
+    } else {
+      lpc10_analyzer_.Push(decimated);
+    }
     analysis_pending_.store(false, std::memory_order_release);
   }
 
@@ -449,8 +651,31 @@ class LpcVocoder {
   // The excitation low-passed to kLpc10LowPassHz keeps about 3.4 / 16 of its
   // power: brought back to that of a flat excitation at 8 kHz.
   static constexpr float kLpc10ExcitationGain = 2.17f;
-  static constexpr float kLpc10OutputGain = 0.76f;  // To the vocoder's level.
+  // To the vocoder's level, as measured on a voice at high orders; low
+  // orders come out louder, by up to kLpc10LowOrderDb at a fidelity of 0
+  // (order 3 in VOICE_MODEL_LPC10), which is taken off up to a fidelity of
+  // kLpc10LowOrderFidelity.
+  static constexpr float kLpc10OutputGain = 1.03f;
+  static constexpr float kLpc10LowOrderDb = 3.7f;
+  static constexpr float kLpc10LowOrderFidelity = 0.45f;
   static constexpr float kLpc10GainStepDb = 2.0f;  // Energy quantization.
+  static constexpr float kLpc10ReconstructionHz = 3800.0f;
+  // The leveler's correction, at most this either way.
+  static constexpr float kLpc10MaxLevel = 4.0f;
+  static constexpr float kNaturalGain = 1.03f;  // To the LPC-10 voice's level.
+  // The natural voice's whitening and synthesis: the first kNaturalOrder of
+  // the modulator's coefficients, as many as keep its CPU affordable. A lower
+  // order leaves more of the formants in the residual, to be re-pitched.
+  static const int kNaturalOrder = 24;
+  // The natural voice's delay after the frames' usual one.
+  static const int kNaturalLatency = PitchShifter::kLatency;
+  // The modulator's delay to meet its frame: from an analysis window's centre
+  // to where Process() is halfway between that frame and the next.
+  static const int kNaturalAlignment = kWindow / 2 + 2 * kHop;
+  // Frames back to kNaturalLatency before the oldest sub-block of a hop.
+  static const int kFrameHistory = 8;
+  static_assert(kNaturalLatency + kHop < (kFrameHistory - 1) * kHop,
+                "the natural voice's frames must still be in the history");
   static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
@@ -462,7 +687,7 @@ class LpcVocoder {
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     bool analyzed = !analysis_pending_.load(std::memory_order_acquire);
-    if (++lpc10_frame_hop_ == kLpc10FrameHops) {
+    if (++lpc10_frame_hop_ >= Lpc10FrameHops(s.lpc10_fidelity)) {
       lpc10_frame_hop_ = 0;
       lpc10_previous_ = lpc10_current_;
       // The frame analyzed from the hop before last, or, if the analysis is
@@ -472,10 +697,22 @@ class LpcVocoder {
     if (s.lpc10_order) {
       lpc10_previous_gain_ = Lpc10Gain(lpc10_previous_, s.lpc10_order);
       lpc10_gain_ = Lpc10Gain(lpc10_current_, s.lpc10_order);
+      float trim = std::max(0.0f, 1.0f - s.lpc10_fidelity / kLpc10LowOrderFidelity);
+      lpc10_output_gain_ = kLpc10OutputGain * powf(10.0f, -kLpc10LowOrderDb * trim / 20.0f);
     }
+    // The leveler: the hop's output power against the frames' prediction
+    // (the excitation's power times the filter's power gain for white
+    // excitation) sets the next hop's correction.
+    lpc10_previous_level_ = lpc10_level_;
+    if (lpc10_expected_power_ > 1e-10f && lpc10_output_power_ > 1e-10f) {
+      lpc10_level_ = std::max(1.0f / kLpc10MaxLevel, std::min(kLpc10MaxLevel,
+          sqrtf(lpc10_expected_power_ / lpc10_output_power_)));
+    }
+    lpc10_expected_power_ = lpc10_output_power_ = 0.0f;
     if (analyzed) {
       current_ = analyzed_;
       carrier_current_ = carrier_analyzed_;
+      natural_input_period_ = analysis_period_;
       // Undoes the whitening's loss of level, which depends on the carrier's
       // spectrum but not on its level: the ratio of the carrier's power to
       // its prediction error's, each averaged over hops with
@@ -492,8 +729,12 @@ class LpcVocoder {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
       }
     }
+    ++hop_count_;
+    frame_history_[hop_count_ % kFrameHistory] = current_;
     analysis_formant_shift_ = s.formant_shift;
     analysis_freeze_ = s.freeze;
+    analysis_lpc10_ = s.lpc10_order && s.natural_voice < 1.0f;
+    analysis_lpc10_fidelity_ = s.lpc10_fidelity;
     analysis_slot_ = collecting_;
     collecting_ ^= 1;
     analysis_pending_.store(true, std::memory_order_release);
@@ -525,27 +766,69 @@ class LpcVocoder {
     return powf(10.0f, steps * kLpc10GainStepDb / 20.0f);
   }
 
-  // Lattice IIR at 8 kHz with the first `order` LPC-10 coefficients.
-  float SynthesizeLpc10(float e, int order) {
-    float f = e;
-    for (int i = order; i >= 1; --i) {
-      f -= lpc10_k_[i] * lpc10_state_[i - 1];
-      lpc10_state_[i] = lpc10_state_[i - 1] + lpc10_k_[i] * f;
+  // LPC-10 frames of kLpc10FrameHops hops below a fidelity of 0.5, then 2,
+  // then 1 from 0.8.
+  static int Lpc10FrameHops(float fidelity) {
+    return fidelity < 0.5f ? kLpc10FrameHops : fidelity < 0.8f ? 2 : 1;
+  }
+
+  // The LPC-10 voice, kNaturalLatency late. t: the position in the hop.
+  float Lpc10Voice(float excitation, float t, const Settings& s) {
+    if (lpc10_phase_ == 0) {
+      float t_lpc10 = std::min(1.0f, float(lpc10_frame_hop_ * kHop + position_ + 1) /
+          (Lpc10FrameHops(s.lpc10_fidelity) * kHop));
+      float gain = Lerp(lpc10_previous_gain_, lpc10_gain_, t_lpc10);
+      float x = excitation * gain * kLpc10ExcitationGain;
+      float y = SynthesisLattice(x, lpc10_k_, s.lpc10_order, lpc10_state_);
+      lpc10_expected_power_ += x * x * lpc10_power_gain_;
+      lpc10_output_power_ += y * y;
+      lpc10_de_emphasis_state_ = y + 0.95f * lpc10_de_emphasis_state_;
+      lpc10_held_ = lpc10_de_emphasis_state_ * lpc10_output_gain_ *
+          Lerp(lpc10_previous_level_, lpc10_level_, t);
     }
-    lpc10_state_[0] = f;
-    return f;
+    // Held, crossfading to reconstructed from a fidelity of 0.4 to 0.9.
+    float reconstructed = lpc10_reconstruction_.Process(lpc10_held_);
+    float smooth = std::max(0.0f, std::min(1.0f, (s.lpc10_fidelity - 0.4f) / 0.5f));
+    float voice = lpc10_held_ + smooth * (reconstructed - lpc10_held_);
+    float delayed = lpc10_delay_[lpc10_delay_index_];
+    lpc10_delay_[lpc10_delay_index_] = voice;
+    lpc10_delay_index_ = (lpc10_delay_index_ + 1) % kNaturalLatency;
+    return delayed;
+  }
+
+  // The natural voice: the modulator, pre-emphasized and delayed to meet its
+  // frame, whitened by it, re-pitched, shaped by the frame of kNaturalLatency
+  // ago, and de-emphasized.
+  float NaturalVoice(float modulator, float period) {
+    float pre_emphasized = modulator - 0.95f * natural_pre_emphasis_state_;
+    natural_pre_emphasis_state_ = modulator;
+    float aligned = natural_alignment_[natural_alignment_index_];
+    natural_alignment_[natural_alignment_index_] = pre_emphasized;
+    natural_alignment_index_ = (natural_alignment_index_ + 1) % kNaturalAlignment;
+    float residual = AnalysisLattice(aligned, modulator_k_, kNaturalOrder, natural_whiten_state_);
+    // The guide: two one-pole low-passes at about 1 kHz.
+    natural_guide_[0] += kNaturalGuide * (aligned - natural_guide_[0]);
+    natural_guide_[1] += kNaturalGuide * (natural_guide_[0] - natural_guide_[1]);
+    float x = pitch_shifter_.Process(residual, natural_guide_[1], natural_input_period_, period);
+    float y = SynthesisLattice(x, natural_k_, kNaturalOrder, natural_synth_state_);
+    natural_de_emphasis_state_ = y + 0.95f * natural_de_emphasis_state_;
+    return natural_de_emphasis_state_ * kNaturalGain;
   }
 
   // The TMS5220's bit depths for its ten reflection coefficients (5, 5, 4,
   // 4, 4, 4, 4, 3, 3, 3), and 3 beyond, each quantized uniformly in arcsine
   // (the chips' tables are denser near +-1), with a level at zero, so that a
   // coefficient the voice does not need adds nothing, and as many either side
-  // as the bits allow short of |k| = 1 (one code is unused).
-  static void QuantizeLpc10(LpcFrame* frame) {
+  // as the bits allow short of |k| = 1 (one code is unused). Above a fidelity
+  // of 0.3, up to 8 bits more; unquantized at 1.
+  static void QuantizeLpc10(LpcFrame* frame, float fidelity) {
+    float extra_bits = 8.0f * std::max(0.0f, (fidelity - 0.3f) / 0.7f);
+    if (extra_bits >= 8.0f) return;
+    float scale = exp2f(extra_bits);
     for (int i = 1; i <= kLpc10MaxOrder; ++i) {
-      int levels = i <= 2 ? 32 : i <= 7 ? 16 : 8;
+      float levels = (i <= 2 ? 32 : i <= 7 ? 16 : 8) * scale;
       float step = float(M_PI) / levels;
-      int largest = levels / 2 - 1;
+      int largest = static_cast<int>(levels / 2 - 0.5f);
       int level = static_cast<int>(roundf(asinf(frame->k[i]) / step));
       level = std::max(-largest, std::min(largest, level));
       frame->k[i] = sinf(level * step);
@@ -553,11 +836,11 @@ class LpcVocoder {
   }
 
   // Lattice FIR: e = A(z) x.
-  float Whiten(float x, const float* k) {
+  static float AnalysisLattice(float x, const float* k, int order, float* state) {
     float f = x, b = x;
-    for (int i = 1; i <= carrier_order_; ++i) {
-      float delayed = whiten_state_[i - 1];
-      whiten_state_[i - 1] = b;
+    for (int i = 1; i <= order; ++i) {
+      float delayed = state[i - 1];
+      state[i - 1] = b;
       float f_next = f + k[i] * delayed;
       b = delayed + k[i] * f;
       f = f_next;
@@ -566,14 +849,22 @@ class LpcVocoder {
   }
 
   // Lattice IIR: y = e / A(z). Stable as long as |k| < 1.
-  float Synthesize(float e, const float* k) {
+  static float SynthesisLattice(float e, const float* k, int order, float* state) {
     float f = e;
-    for (int i = modulator_order_; i >= 1; --i) {
-      f -= k[i] * synth_state_[i - 1];
-      synth_state_[i] = synth_state_[i - 1] + k[i] * f;
+    for (int i = order; i >= 1; --i) {
+      f -= k[i] * state[i - 1];
+      state[i] = state[i - 1] + k[i] * f;
     }
-    synth_state_[0] = f;
+    state[0] = f;
     return f;
+  }
+
+  float Whiten(float x, const float* k) {
+    return AnalysisLattice(x, k, carrier_order_, whiten_state_);
+  }
+
+  float Synthesize(float e, const float* k) {
+    return SynthesisLattice(e, k, modulator_order_, synth_state_);
   }
 
   float sample_rate_;
@@ -592,6 +883,9 @@ class LpcVocoder {
   int analysis_slot_;  // Hop buffer that Analyze() reads.
   float analysis_formant_shift_;  // Settings::formant_shift for Analyze().
   bool analysis_freeze_;          // Settings::freeze for Analyze().
+  bool analysis_lpc10_;           // Whether the LPC-10 voice plays.
+  float analysis_lpc10_fidelity_;  // Settings::lpc10_fidelity for Analyze().
+  float analysis_period_;          // Of the hop Analyze() last analyzed.
   std::atomic<bool> analysis_pending_;
 
   // Analyze() side: the window that freeze holds, and the recent peak RMS of
@@ -601,6 +895,8 @@ class LpcVocoder {
   float peak_rms_;
 
   LpcFrame current_, previous_;
+  LpcFrame frame_history_[kFrameHistory];  // current_ at each hop.
+  int hop_count_;
   LpcFrame carrier_current_, carrier_previous_;
   float carrier_k_[kMaxOrder + 1];
   float modulator_k_[kMaxOrder + 1];
@@ -625,6 +921,25 @@ class LpcVocoder {
   float lpc10_held_;     // The 8 kHz output, held for kLpc10Decimation samples.
   int lpc10_frame_hop_;  // Hop within the current LPC-10 frame.
   int lpc10_phase_;      // Sample within the current 8 kHz period.
+  ButterworthLowPass lpc10_reconstruction_;
+  float lpc10_expected_power_, lpc10_output_power_;  // The leveler's, this hop.
+  float lpc10_power_gain_;  // Of the current LPC-10 coefficients.
+  float lpc10_level_, lpc10_previous_level_;
+  float lpc10_output_gain_;
+  float lpc10_delay_[kNaturalLatency];
+  int lpc10_delay_index_;
+
+  static constexpr float kNaturalGuide = 0.18f;  // About 1 kHz at 32 kHz.
+  PitchShifter pitch_shifter_;
+  float natural_alignment_[kNaturalAlignment];
+  int natural_alignment_index_;
+  float natural_k_[kMaxOrder + 1];
+  float natural_whiten_state_[kMaxOrder + 1];
+  float natural_synth_state_[kMaxOrder + 1];
+  float natural_pre_emphasis_state_;
+  float natural_de_emphasis_state_;
+  float natural_guide_[2];
+  float natural_input_period_;  // The modulator's pitch period (0: unvoiced).
 };
 
 }  // namespace warps
