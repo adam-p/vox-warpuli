@@ -451,6 +451,7 @@ def main():
           f'formant shift on (model cycles x {ratio})')
     # (carrier_shape, warps::VoiceModel, variation in percent, name)
     cases = ((0, 0, 0, 'vocoder, external carrier'),
+             (1, 0, 50, 'vocoder (ring modulation), internal saw'),
              (1, 1, 50, 'pitch follow, internal saw'),
              (1, 2, 50, 'choir (major), internal saw'),
              (1, 3, 50, 'LPC-10 (order 10), internal saw'),
