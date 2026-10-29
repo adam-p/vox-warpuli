@@ -31,7 +31,9 @@
 // carrier's own level, then shaped by the modulator's all-pole filter.
 // Unvoiced modulator frames (s, t, sh...) blend in noise at the carrier's
 // level. Analyzing the modulator resampled scales its envelope in frequency
-// (formant shift).
+// (formant shift). Freeze keeps the samples of a recent voiced analysis window
+// and analyzes them again every hop, without formant shift, in place of the
+// modulator.
 //
 // LPC-10 resynthesis (Settings::lpc10_order), after the speech chips of the
 // Speak & Spell (TI TMS5100/5220): the modulator is also analyzed at 8 kHz
@@ -161,23 +163,51 @@ class LpcAnalyzer {
     }
   }
 
+  // The samples that an analysis without formant shift reads: the window and
+  // the sample before it.
+  static const int kUnscaledLength = window + 1;
+
+  // Consumes `hop` new samples without analyzing them.
+  void Push(const float* in) {
+    std::copy(raw_ + hop, raw_ + kHistory, raw_);
+    std::copy(in, in + hop, raw_ + kHistory - hop);
+  }
+
   // Consumes `hop` new samples and analyzes the `window` samples ending on
   // the newest one, read every frequency_scale input samples: the input played
   // faster or slower, so the estimated envelope is scaled in frequency by
   // frequency_scale (kMinFrequencyScale..kMaxFrequencyScale).
   void Analyze(const float* in, float frequency_scale, LpcFrame* frame) {
-    std::copy(raw_ + hop, raw_ + kHistory, raw_);
-    std::copy(in, in + hop, raw_ + kHistory - hop);
+    Push(in);
     frequency_scale = std::max(kMinFrequencyScale, std::min(kMaxFrequencyScale, frequency_scale));
+    Analyze(raw_, kHistory, frequency_scale, frame);
+  }
 
+  // Analyzes kUnscaledLength samples, kept from unscaled(), without formant
+  // shift.
+  void AnalyzeUnscaled(const float* samples, LpcFrame* frame) {
+    Analyze(samples, kUnscaledLength, 1.0f, frame);
+  }
+
+  // The kUnscaledLength samples ending on the newest one.
+  const float* unscaled() const { return raw_ + kHistory - kUnscaledLength; }
+
+ private:
+  // Input history: a window read at kMaxFrequencyScale, and the sample
+  // before it.
+  static const int kHistory = static_cast<int>(window * kMaxFrequencyScale) + 2;
+
+  // Analyzes the window ending on the last of `length` samples of `history`,
+  // read every frequency_scale samples.
+  void Analyze(const float* history, int length, float frequency_scale, LpcFrame* frame) {
     // Linear interpolation, one sample more than the window for the
     // pre-emphasis. At a scale of 1, the samples are read unchanged.
     float resampled[window + 1];
     for (int i = 0; i <= window; ++i) {
-      float position = (kHistory - 1) - (window - i) * frequency_scale;
-      int integral = std::min(static_cast<int>(position), kHistory - 2);
+      float position = (length - 1) - (window - i) * frequency_scale;
+      int integral = std::min(static_cast<int>(position), length - 2);
       float fractional = position - integral;
-      resampled[i] = raw_[integral] + (raw_[integral + 1] - raw_[integral]) * fractional;
+      resampled[i] = history[integral] + (history[integral + 1] - history[integral]) * fractional;
     }
     float windowed[window];
     float power = 0.0f;
@@ -204,7 +234,7 @@ class LpcAnalyzer {
     // Voicing from the zero-crossing rate of the last window input samples,
     // as recorded: vowels cross zero rarely, fricatives (s, sh, f) cross it
     // constantly.
-    const float* recent = raw_ + kHistory - window;
+    const float* recent = history + length - window;
     int crossings = 0;
     for (int i = 1; i < window; ++i) {
       crossings += (recent[i] >= 0.0f) != (recent[i - 1] >= 0.0f);
@@ -212,11 +242,6 @@ class LpcAnalyzer {
     float zero_crossing_rate = float(crossings) / window;
     frame->noise = std::max(0.0f, std::min(1.0f, (zero_crossing_rate - 0.15f) / 0.15f));
   }
-
- private:
-  // Input history: a window read at kMaxFrequencyScale, and the sample
-  // before it.
-  static const int kHistory = static_cast<int>(window * kMaxFrequencyScale) + 2;
 
   int order_;
   bool estimate_voicing_;
@@ -229,7 +254,7 @@ class LpcAnalyzer {
 class LpcVocoder {
  public:
   struct Settings {
-    bool freeze = false;          // Hold the modulator's last voiced frame.
+    bool freeze = false;          // Hold the modulator's last voiced window.
     bool whiten_carrier = true;   // False for a carrier made white, whose
                                   // own spectral shape is to be kept.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
@@ -262,7 +287,8 @@ class LpcVocoder {
     lpc10_de_emphasis_state_ = lpc10_held_ = 0.0f;
     lpc10_frame_hop_ = 0;
     lpc10_phase_ = 0;
-    current_ = previous_ = frozen_ = carrier_current_ = carrier_previous_ = LpcFrame();
+    current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
+    std::fill(frozen_window_, frozen_window_ + kFrozenLength, 0.0f);
     analyzed_ = carrier_analyzed_ = LpcFrame();
     std::fill(carrier_k_, carrier_k_ + kMaxOrder + 1, 0.0f);
     std::fill(modulator_k_, modulator_k_ + kMaxOrder + 1, 0.0f);
@@ -280,6 +306,7 @@ class LpcVocoder {
     collecting_ = 0;
     analysis_slot_ = 0;
     analysis_formant_shift_ = 1.0f;
+    analysis_freeze_ = false;
     peak_rms_ = 0.0f;
     analysis_pending_.store(false);
   }
@@ -380,7 +407,22 @@ class LpcVocoder {
   // reads a hop buffer that is being overwritten.
   void Analyze() {
     const int slot = analysis_slot_;
-    modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
+    if (analysis_freeze_) {
+      modulator_analyzer_.Push(hop_modulator_[slot]);
+      modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
+    } else {
+      modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
+      // Freeze holds the last voiced window that was within kFreezeLevel of
+      // the recent peak level, not the current one, which may be silence, a
+      // consonant or the fading end of a note. The peak decays by kPeakDecay
+      // per hop.
+      bool voiced = analyzed_.noise < 0.5f;
+      peak_rms_ = std::max(voiced ? analyzed_.rms : 0.0f, peak_rms_ * kPeakDecay);
+      if (voiced && analyzed_.rms > kFreezeMinRms && analyzed_.rms >= kFreezeLevel * peak_rms_) {
+        const float* unscaled = modulator_analyzer_.unscaled();
+        std::copy(unscaled, unscaled + kFrozenLength, frozen_window_);
+      }
+    }
     carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
     float decimated[kLpc10Hop];
     for (int i = 0; i < kHop; ++i) {
@@ -432,17 +474,7 @@ class LpcVocoder {
       lpc10_gain_ = Lpc10Gain(lpc10_current_, s.lpc10_order);
     }
     if (analyzed) {
-      // Freeze holds the last voiced frame before it that was within
-      // kFreezeLevel of the recent peak level, not the current one, which may
-      // be silence, a consonant or the fading end of a note. The peak decays
-      // by kPeakDecay per hop.
-      bool voiced = analyzed_.noise < 0.5f;
-      peak_rms_ = std::max(voiced ? analyzed_.rms : 0.0f, peak_rms_ * kPeakDecay);
-      if (!s.freeze && voiced && analyzed_.rms > kFreezeMinRms &&
-          analyzed_.rms >= kFreezeLevel * peak_rms_) {
-        frozen_ = analyzed_;
-      }
-      current_ = s.freeze ? frozen_ : analyzed_;
+      current_ = analyzed_;
       carrier_current_ = carrier_analyzed_;
       // Undoes the whitening's loss of level, which depends on the carrier's
       // spectrum but not on its level: the ratio of the carrier's power to
@@ -461,6 +493,7 @@ class LpcVocoder {
       }
     }
     analysis_formant_shift_ = s.formant_shift;
+    analysis_freeze_ = s.freeze;
     analysis_slot_ = collecting_;
     collecting_ ^= 1;
     analysis_pending_.store(true, std::memory_order_release);
@@ -558,11 +591,16 @@ class LpcVocoder {
   int collecting_;     // Hop buffer that Process() fills.
   int analysis_slot_;  // Hop buffer that Analyze() reads.
   float analysis_formant_shift_;  // Settings::formant_shift for Analyze().
+  bool analysis_freeze_;          // Settings::freeze for Analyze().
   std::atomic<bool> analysis_pending_;
 
+  // Analyze() side: the window that freeze holds, and the recent peak RMS of
+  // the voiced modulator frames.
+  static const int kFrozenLength = LpcAnalyzer<kHop, kWindow>::kUnscaledLength;
+  float frozen_window_[kFrozenLength];
+  float peak_rms_;
+
   LpcFrame current_, previous_;
-  LpcFrame frozen_;  // The frame that freeze holds.
-  float peak_rms_;   // Recent peak RMS of the voiced modulator frames.
   LpcFrame carrier_current_, carrier_previous_;
   float carrier_k_[kMaxOrder + 1];
   float modulator_k_[kMaxOrder + 1];
