@@ -82,13 +82,10 @@ const float kMinRingRatio = 0.125f;
 const float kMaxRingRatio = 4.0f;
 const float kRingFade = 0.1f;
 
-// VOICE_MODEL_LPC10: up to kLpc10FidelityEnd of the variation, the LPC-10
-// voice from kLpc10MinOrder coefficients and the chips' fidelity to
-// kLpc10MaxOrder (exponentially) and full fidelity; then, up to
-// kNaturalVoiceEnd, a crossfade to the natural voice.
+// VOICE_MODEL_LPC10: over the variation, from kLpc10MinOrder coefficients
+// and the chips' fidelity to kLpc10MaxOrder (exponentially) and full
+// fidelity.
 const int32_t kLpc10MinOrder = 3;
-const float kLpc10FidelityEnd = 0.55f;
-const float kNaturalVoiceEnd = 0.9f;
 
 // VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation, and
 // the gain that brings the output to the internal saw's (noise excitations
@@ -123,7 +120,7 @@ void Modulator::Analyze() {
     float note = 69.0f + 12.0f * log2f(pitch_tracker_.frequency() / 440.0f);
     tracked_note_.store(note, memory_order_relaxed);
   }
-  vocoder_.Analyze(pitch_tracker_.voiced() ? pitch_tracker_.frequency() : 0.0f);
+  vocoder_.Analyze();
 }
 
 void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
@@ -222,14 +219,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       parameters_.carrier_shape != 1 + OSCILLATOR_SHAPE_NOISE ||
       parameters_.voice_model == VOICE_MODEL_WHISPER;
   if (parameters_.voice_model == VOICE_MODEL_LPC10) {
-    float variation = parameters_.variation;
-    float fidelity = min(variation / kLpc10FidelityEnd, 1.0f);
+    float fidelity = parameters_.variation;
     settings.lpc10_order = static_cast<int32_t>(kLpc10MinOrder * powf(
         static_cast<float>(kLpc10MaxOrder) / kLpc10MinOrder, fidelity) + 0.5f);
     settings.lpc10_fidelity = fidelity;
-    settings.natural_voice = (variation - kLpc10FidelityEnd) / (kNaturalVoiceEnd - kLpc10FidelityEnd);
-    CONSTRAIN(settings.natural_voice, 0.0f, 1.0f);
-    settings.natural_voice_period = 1.0f / oscillator_.midi_to_increment(parameters_.note);
   }
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
