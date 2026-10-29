@@ -454,10 +454,8 @@ def main():
              (1, 0, 50, 'vocoder (ring modulation), internal saw'),
              (1, 1, 50, 'pitch follow, internal saw'),
              (1, 2, 50, 'choir (major), internal saw'),
-             (1, 3, 0, 'LPC-10 chip voice (order 3), internal saw'),
-             (1, 3, 55, 'LPC-10 full fidelity (order 64), internal saw'),
-             (1, 3, 75, 'LPC-10 crossfading to the natural voice, internal saw'),
-             (1, 3, 100, 'LPC-10 natural voice'),
+             (1, 3, 0, 'LPC-10 chip (order 3), internal saw'),
+             (1, 3, 100, 'LPC-10 full fidelity (order 64), internal saw'),
              (1, 4, 100, 'whisper (full comb)'))
     for carrier_shape, voice_model, variation_percent, name in cases:
         process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape, voice_model,

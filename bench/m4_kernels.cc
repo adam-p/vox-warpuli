@@ -23,7 +23,7 @@ void BenchLpcProcess(warps::LpcVocoder* vocoder, const float* modulator,
 }
 
 void BenchLpcAnalyze(warps::LpcVocoder* vocoder) {
-  vocoder->Analyze(0.0f);
+  vocoder->Analyze();
 }
 
 void BenchSaturatingAmplifierInit(void* memory) {
