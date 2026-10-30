@@ -3,7 +3,7 @@
 // in web/shim. The page's AudioWorklet calls the exports below.
 //
 // modulator.cc is compiled here rather than on its own, so that the
-// diagnostics can use its constants (kChords, kMinRingRatio, ...), and the
+// diagnostics can use its constants (kMinRingRatio, ...), and the
 // fork's headers are read with private members public, so that they can read
 // the DSP's state. The standard headers come first, unaffected.
 //
@@ -75,13 +75,6 @@ Ui ui;
 ShortFrame input[kBlockSize];
 ShortFrame output[kBlockSize];
 
-// Names for kChords' rows, in order.
-const char* const kChordNames[] = {
-  "unison", "octaves", "fifth", "major", "minor", "sus4",
-};
-static_assert(sizeof(kChordNames) / sizeof(kChordNames[0]) == kNumChords,
-              "a name for each of kChords");
-
 // Diagnostics: name and value, the values worked out in warps_diagnostics()
 // as Modulator::Process() and LpcVocoder work them out.
 #define DIAGNOSTICS(X) \
@@ -103,10 +96,20 @@ static_assert(sizeof(kChordNames) / sizeof(kChordNames[0]) == kNumChords,
   X(snap, snap) \
   X(carrier_note, carrier_note) \
   X(carrier_hz, NoteHz(carrier_note)) \
-  X(chord, chord) \
-  X(chord_interval_1, kChords[chord][0]) \
-  X(chord_interval_2, kChords[chord][1]) \
-  X(chord_interval_3, kChords[chord][2]) \
+  X(swarm_count, swarm.count) \
+  X(swarm_spread_cents, swarm.spread) \
+  X(swarm_drift_cents, swarm.drift) \
+  X(swarm_octave_up, swarm.up) \
+  X(swarm_octave_down, swarm.down) \
+  X(swarm_phaser, swarm.phaser) \
+  X(swarm_phaser_feedback, swarm.phaser_feedback) \
+  X(swarm_carrier_amount, swarm.carrier_amount) \
+  X(swarm_carrier_rate_held_hz, modulator.swarm_.carrier_rate()) \
+  X(swarm_output_amount, swarm.output_amount) \
+  X(swarm_output_rate_held_hz, modulator.swarm_.output_rate()) \
+  X(swarm_stutter, swarm.stutter) \
+  X(swarm_stutter_ms, 1000.0f * modulator.swarm_.stutter_length() / kSampleRate) \
+  X(swarm_stutter_repeating, modulator.swarm_.stutter_repeating()) \
   X(ring_depth, ring_depth) \
   X(ring_ratio, ring_ratio) \
   X(ring_hz, ring_increment * kSampleRate) \
@@ -201,8 +204,7 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
   float carrier_note = model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR
       ? tracked + snap * (roundf(tracked) - tracked) + p.transpose
       : p.note;
-  int32_t chord = static_cast<int32_t>(p.variation * kNumChords);
-  CONSTRAIN(chord, 0, kNumChords - 1);
+  const Swarm::Shape swarm = Swarm::GetShape(p.variation);
 
   bool ring = model == VOICE_MODEL_VOCODER && p.variation > 0.0f;
   float ring_depth = ring ? std::min(p.variation / kRingFade, 1.0f) : 0.0f;
@@ -232,8 +234,6 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
   return diagnostics;
 }
 
-EMSCRIPTEN_KEEPALIVE const char* warps_chord_name(int chord) { return kChordNames[chord]; }
-EMSCRIPTEN_KEEPALIVE int warps_chord_count() { return kNumChords; }
 
 // The current frames' reflection coefficients, k[1..order]: the vocoder's
 // (Diagnostics modulator_order) and LPC-10's (lpc10_order).

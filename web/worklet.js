@@ -6,8 +6,8 @@
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
 // modulator input), {type: 'play', playing}, {type: 'test', index, value} (a
-// variant's test control). To the page: {type: 'ready', chords, tests}
-// (kChords' names; the variant's VARIANT_TESTS), then about 30 times a second
+// variant's test control). To the page: {type: 'ready', tests} (the
+// variant's VARIANT_TESTS), then about 30 times a second
 // {type: 'state', diagnostics, modulatorK, lpc10K, levels, position}:
 // diagnostics by name (see DIAGNOSTICS in warps_web.cc), the current frames'
 // reflection coefficients k[1..order], and the input and output levels since
@@ -51,12 +51,10 @@ class WarpsProcessor extends AudioWorkletProcessor {
       this.blockIndex = this.blockSize;
       this.names = cString(x.memory, x.warps_diagnostic_names()).split(',').filter((n) => n);
       this.diagnostics = new Float32Array(x.memory.buffer, x.warps_diagnostics(), x.warps_diagnostic_count());
-      const chords = [];
-      for (let i = 0; i < x.warps_chord_count(); ++i) chords.push(cString(x.memory, x.warps_chord_name(i)));
       this.exports = x;
       for (const message of this.pending) this.handle(message);
       this.pending = [];
-      this.port.postMessage({type: 'ready', chords, tests: cString(x.memory, x.warps_test_names())});
+      this.port.postMessage({type: 'ready', tests: cString(x.memory, x.warps_test_names())});
     }, (error) => {
       this.port.postMessage({type: 'error', message: String(error)});
     });
