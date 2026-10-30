@@ -1,0 +1,477 @@
+<title>Warps LPC Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+    --ground: #0d0e10;
+    --panel: #1b1c1f;
+    --panel-edge: #2c2d31;
+    --ink: #ece6d6;
+    --muted: #9a958a;
+    --knob: #2a2b2f;
+    --knob-top: #3a3b40;
+    --pointer: #ece6d6;
+    --arc: #4a4a50;
+    --key-white: #e8e3d6;
+    --key-white-ink: #2a2a2e;
+    --key-black: #232428;
+    --key-lit: #f2b541;
+    --button: #33343a;
+    --error: #ff8a7a;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --label: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+  }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--mono);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 16px 32px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  h1 { font-family: var(--label); font-weight: 600; font-size: 1.5rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
+  #status { font-size: 0.72rem; color: var(--muted); text-align: right; }
+  #status.error { color: var(--error); }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 10px;
+    padding: 16px 14px 18px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+    justify-items: center;
+  }
+  .control { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+  .label { font-family: var(--label); font-weight: 600; font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink); }
+  .value { font-size: 0.7rem; color: var(--muted); min-height: 1em; }
+  .knob { touch-action: none; cursor: ns-resize; display: block; max-width: 100%; }
+  .knob .body { fill: var(--knob); stroke: var(--knob-top); stroke-width: 2; }
+  .knob .track { fill: none; stroke: var(--arc); stroke-width: 3; stroke-linecap: round; }
+  .knob .pointer { stroke: var(--pointer); stroke-width: 3.5; stroke-linecap: round; }
+  .algorithm { grid-column: 1 / -1; position: relative; }
+  .algorithm .led { transition: fill 60ms linear; }
+  .zones { position: relative; width: 290px; max-width: 100%; aspect-ratio: 1; }
+  .zones svg { position: absolute; left: 18%; top: 18%; width: 64%; height: 64%; }
+  .zone {
+    position: absolute; transform: translate(-50%, -50%);
+    font-family: var(--label); font-weight: 500; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--muted); background: none; border: 0; padding: 6px 4px; cursor: pointer; white-space: nowrap;
+  }
+  .zone.current { color: var(--ink); }
+  .bottom { grid-column: 1 / -1; display: flex; justify-content: space-around; align-items: center; width: 100%; gap: 12px; flex-wrap: wrap; }
+  .button-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #button {
+    width: 54px; height: 54px; border-radius: 50%; border: 2px solid var(--panel-edge);
+    background: var(--button); touch-action: none; cursor: pointer; display: grid; place-items: center; padding: 0;
+  }
+  #button.down { transform: scale(0.94); }
+  .panel, #button, #keyboard { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #osc-led { width: 14px; height: 14px; border-radius: 50%; background: #000; box-shadow: 0 0 0 1px var(--panel-edge); }
+
+  .readout {
+    font-size: 0.78rem; line-height: 1.55; display: grid; grid-template-columns: auto 1fr; gap: 0 12px;
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 10px; padding: 10px 14px;
+  }
+  .readout dt { color: var(--muted); }
+  .readout dd { margin: 0; }
+
+  .keyboard-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--muted); }
+  .keyboard-head button, .transport button, .transport label.file {
+    font-family: var(--label); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--ink); background: var(--button); border: 1px solid var(--panel-edge); border-radius: 6px;
+    padding: 8px 12px; cursor: pointer;
+  }
+  #keyboard { position: relative; height: 128px; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .key { position: absolute; top: 0; box-sizing: border-box; border-radius: 0 0 5px 5px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 0.6rem; }
+  .key.white { height: 100%; background: var(--key-white); color: var(--key-white-ink); border: 1px solid var(--ground); }
+  .key.black { height: 60%; background: var(--key-black); border: 1px solid var(--ground); z-index: 1; }
+  .key.lit { background: var(--key-lit); color: var(--key-white-ink); }
+
+  .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .transport input[type=file] { display: none; }
+  #clip-name { font-size: 0.72rem; color: var(--muted); flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  #position { width: 100%; height: 4px; background: var(--panel-edge); border-radius: 2px; overflow: hidden; }
+  #position div { height: 100%; width: 0; background: var(--key-lit); }
+  .volume { display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: var(--muted); }
+  .volume input { flex: 1; min-width: 0; accent-color: var(--key-lit); }
+
+  #start {
+    position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: color-mix(in srgb, var(--ground) 88%, transparent);
+    border: 0; color: var(--ink); font-family: var(--label); font-size: 1.4rem; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;
+    padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px));
+  }
+  #start span { border: 1px solid var(--ink); border-radius: 8px; padding: 14px 22px; }
+  .notes { font-size: 0.72rem; line-height: 1.6; color: var(--muted); }
+  .notes p { margin: 0 0 6px; max-width: 65ch; }
+</style>
+
+<button id="start"><span>Tap to start audio</span></button>
+<main>
+  <header>
+    <h1>Warps LPC</h1>
+    <div id="status">fork {{FORK_COMMIT}}</div>
+  </header>
+
+  <section class="panel" aria-label="Module">
+    <div class="control" data-pot="0">
+      <div class="label">Level 1</div>
+      <svg class="knob" width="92" height="92" viewBox="0 0 100 100"></svg>
+      <div class="value"></div>
+    </div>
+    <div class="control" data-pot="1">
+      <div class="label">Level 2</div>
+      <svg class="knob" width="92" height="92" viewBox="0 0 100 100"></svg>
+      <div class="value"></div>
+    </div>
+    <div class="control algorithm" data-pot="2">
+      <div class="label">Algorithm</div>
+      <div class="zones">
+        <svg class="knob" viewBox="0 0 100 100"></svg>
+      </div>
+      <div class="value"></div>
+    </div>
+    <div class="bottom">
+      <div class="control" data-pot="3">
+        <div class="label">Timbre</div>
+        <svg class="knob" width="100" height="100" viewBox="0 0 100 100"></svg>
+        <div class="value"></div>
+      </div>
+      <div class="button-wrap">
+        <div class="label">Carrier</div>
+        <button id="button" aria-label="Button: next carrier shape"><div id="osc-led"></div></button>
+        <div class="value" id="carrier"></div>
+      </div>
+    </div>
+  </section>
+
+  <dl class="readout" aria-label="Firmware parameters">
+    <dt>model</dt><dd id="r-model">–</dd>
+    <dt>formant</dt><dd id="r-formant">–</dd>
+    <dt>timbre</dt><dd id="r-timbre">–</dd>
+    <dt>pitch</dt><dd id="r-pitch">–</dd>
+    <dt>level 2</dt><dd id="r-drive">–</dd>
+  </dl>
+
+  <section aria-label="Keyboard">
+    <div class="keyboard-head">
+      <button id="octave-down" aria-label="Octave down">−</button>
+      <span id="keyboard-mode">keys set Level 1</span>
+      <button id="octave-up" aria-label="Octave up">+</button>
+    </div>
+    <div id="keyboard"></div>
+  </section>
+
+  <section class="transport" aria-label="Voice">
+    <button id="play">Play</button>
+    <button id="builtin">Built-in voice</button>
+    <label class="file">Upload<input id="upload" type="file" accept="audio/*"></label>
+    <div id="clip-name">built-in voice</div>
+    <div id="position"><div></div></div>
+  </section>
+
+  <div class="volume"><span>volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></div>
+
+  <section class="notes">
+    <p>The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2. All CV inputs and input 1 are unpatched. The carrier button cycles saw, pulse, noise, and external, which is silent here because input 1 is unpatched. Holding the button for 3 s starts calibration, as it does on the module.</p>
+    <p>Output is mono, in both ears.</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  const kModels = ['vocoder', 'pitch follow', 'choir', 'LPC-10', 'whisper'];
+  const kCarriers = ['external', 'saw', 'pulse', 'noise'];
+  const kNoteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  // Display only: cv_scaler.cc's Algorithm zones (kFreezeRelease 0.97,
+  // five zones, freeze from kFreezeThreshold 0.98).
+  const kZoneWidth = 0.97 / 5;
+  const kZones = kModels.map((name, i) => ({name, value: (i + 0.5) * kZoneWidth}))
+      .concat([{name: 'freeze', value: 0.99}]);
+  const kSweep = 270;  // Knob travel in degrees.
+
+  const $ = (id) => document.getElementById(id);
+  const status = $('status');
+  const forkLabel = status.textContent;
+  const setStatus = (text, error) => {
+    status.textContent = text ? `${forkLabel} · ${text}` : forkLabel;
+    status.classList.toggle('error', !!error);
+  };
+
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
+    },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} },
+  };
+
+  let node = null;
+  const send = (message) => { if (node) node.port.postMessage(message); };
+
+  // Knobs.
+  const pots = store.get('pots', [0.5, 0.6, kZones[0].value, 0]);
+  const knobs = [];
+  const noteName = (n) => kNoteNames[((Math.round(n) % 12) + 12) % 12] + (Math.floor(Math.round(n) / 12) - 1);
+  const angle = (v) => (-kSweep / 2 + v * kSweep) * Math.PI / 180;
+  const polar = (r, a) => [50 + r * Math.sin(a), 50 - r * Math.cos(a)];
+
+  function drawKnob(svg, big) {
+    const r = big ? 30 : 34;
+    const [x0, y0] = polar(r + 9, angle(0));
+    const [x1, y1] = polar(r + 9, angle(1));
+    svg.innerHTML =
+      `<path class="track" d="M${x0} ${y0} A${r + 9} ${r + 9} 0 1 1 ${x1} ${y1}"/>` +
+      (big ? `<circle class="led" cx="50" cy="50" r="${r + 4}" fill="#000"/>` : '') +
+      `<circle class="body" cx="50" cy="50" r="${r}"/>` +
+      `<line class="pointer" x1="50" y1="50" x2="50" y2="${50 - r + 5}"/>`;
+    return {pointer: svg.querySelector('.pointer'), led: svg.querySelector('.led')};
+  }
+
+  function setPot(index, value) {
+    value = Math.min(1, Math.max(0, value));
+    pots[index] = value;
+    const k = knobs[index];
+    k.parts.pointer.setAttribute('transform', `rotate(${-kSweep / 2 + value * kSweep} 50 50)`);
+    send({type: 'pot', index, value});
+    store.set('pots', pots);
+  }
+
+  document.querySelectorAll('[data-pot]').forEach((control) => {
+    const index = Number(control.dataset.pot);
+    const svg = control.querySelector('.knob');
+    const parts = drawKnob(svg, index === 2);
+    knobs[index] = {parts, value: control.querySelector('.value')};
+    let drag = null;
+    svg.addEventListener('pointerdown', (e) => {
+      svg.setPointerCapture(e.pointerId);
+      drag = {y: e.clientY, x: e.clientX, value: pots[index]};
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      // 220 px of travel for the whole knob; up and right turn it clockwise.
+      const delta = ((drag.y - e.clientY) + (e.clientX - drag.x)) / 220;
+      setPot(index, drag.value + delta);
+    });
+    const end = () => { drag = null; };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+  });
+
+  // Algorithm zone labels around the big knob: tap for the zone's centre
+  // (no formant shift).
+  const zonesBox = document.querySelector('.zones');
+  const zoneButtons = kZones.map((zone) => {
+    const b = document.createElement('button');
+    b.className = 'zone';
+    b.textContent = zone.name;
+    const [x, y] = polar(43, angle(zone.value));
+    b.style.left = `${x}%`;
+    b.style.top = `${y}%`;
+    b.addEventListener('click', () => setPot(2, zone.value));
+    zonesBox.appendChild(b);
+    return b;
+  });
+
+  // Button.
+  const button = $('button');
+  const press = (down) => { button.classList.toggle('down', down); send({type: 'button', pressed: down}); };
+  button.addEventListener('pointerdown', (e) => { button.setPointerCapture(e.pointerId); press(true); });
+  button.addEventListener('pointerup', () => press(false));
+  button.addEventListener('pointercancel', () => press(false));
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Keyboard: two octaves from `base`. In pitch follow and choir, Level 1
+  // transposes the tracked pitch (whole semitones, ±24 around noon), and a
+  // key sets the transposition from C4; elsewhere a key sets Level 1 to that
+  // note (cv_scaler.cc, unpatched: note = 60 × Level 1 + 36).
+  let base = store.get('base', 48);
+  let model = 0;
+  const keyboard = $('keyboard');
+  const keys = [];
+  function buildKeyboard() {
+    keyboard.innerHTML = '';
+    keys.length = 0;
+    const whites = [];
+    for (let n = base; n <= base + 24; ++n) if (![1, 3, 6, 8, 10].includes(n % 12)) whites.push(n);
+    const w = 100 / whites.length;
+    for (let n = base; n <= base + 24; ++n) {
+      const black = [1, 3, 6, 8, 10].includes(n % 12);
+      const el = document.createElement('div');
+      el.className = `key ${black ? 'black' : 'white'}`;
+      const left = black ? (whites.indexOf(n - 1) + 1) * w - w * 0.32 : whites.indexOf(n) * w;
+      el.style.left = `${left}%`;
+      el.style.width = `${black ? w * 0.64 : w}%`;
+      if (!black && n % 12 === 0) el.textContent = noteName(n);
+      el.dataset.note = n;
+      keyboard.appendChild(el);
+      keys.push(el);
+    }
+  }
+  const transposing = () => model === 1 || model === 2;
+  function playKey(n) {
+    if (transposing()) setPot(0, 0.5 + (n - 60) / 48);
+    else setPot(0, (n - 36) / 60);
+  }
+  let keyPointer = null;
+  const keyAt = (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    return el && el.dataset && el.dataset.note ? Number(el.dataset.note) : null;
+  };
+  keyboard.addEventListener('pointerdown', (e) => {
+    keyboard.setPointerCapture(e.pointerId);
+    keyPointer = e.pointerId;
+    const n = keyAt(e);
+    if (n !== null) playKey(n);
+  });
+  keyboard.addEventListener('pointermove', (e) => {
+    if (keyPointer !== e.pointerId) return;
+    const n = keyAt(e);
+    if (n !== null) playKey(n);
+  });
+  keyboard.addEventListener('pointerup', () => { keyPointer = null; });
+  keyboard.addEventListener('pointercancel', () => { keyPointer = null; });
+  $('octave-down').addEventListener('click', () => { base = Math.max(36, base - 12); store.set('base', base); buildKeyboard(); });
+  $('octave-up').addEventListener('click', () => { base = Math.min(72, base + 12); store.set('base', base); buildKeyboard(); });
+  buildKeyboard();
+
+  // Firmware state.
+  const hex = (v) => '#' + v.toString(16).padStart(6, '0');
+  function showState(m) {
+    const [voiceModel, freeze, formant, note, variation, transpose, carrier, drive] = m.parameters;
+    model = voiceModel;
+    knobs[2].parts.led.setAttribute('fill', hex(m.mainLed));
+    $('osc-led').style.background = hex(m.oscLed);
+    $('osc-led').style.boxShadow = m.oscLed ? `0 0 10px 2px ${hex(m.oscLed)}` : '';
+    const name = freeze ? 'freeze' : kModels[voiceModel];
+    zoneButtons.forEach((b, i) => b.classList.toggle('current', kZones[i].name === name));
+    $('r-model').textContent = name;
+    const octaves = 2 * (formant - 0.5);
+    $('r-formant').textContent = `${octaves >= 0 ? '+' : '−'}${Math.abs(octaves).toFixed(2)} oct`;
+    $('r-timbre').textContent = variation.toFixed(3);
+    $('r-pitch').textContent = transposing()
+      ? `voice ${transpose >= 0 ? '+' : '−'}${Math.abs(transpose)} st`
+      : `${noteName(note)} (${note.toFixed(1)})`;
+    $('r-drive').textContent = `drive ${drive.toFixed(3)}`;
+    $('carrier').textContent = kCarriers[carrier];
+    $('keyboard-mode').textContent = transposing() ? 'keys transpose from C4' : 'keys set Level 1';
+    const lit = transposing() ? 60 + transpose : Math.round(note);
+    keys.forEach((k) => k.classList.toggle('lit', Number(k.dataset.note) === lit));
+    knobs[0].value.textContent = transposing() ? `${transpose >= 0 ? '+' : '−'}${Math.abs(transpose)} st` : noteName(note);
+    knobs[1].value.textContent = drive.toFixed(2);
+    knobs[2].value.textContent = `${name} ${octaves >= 0 ? '+' : '−'}${Math.abs(octaves).toFixed(2)} oct`;
+    knobs[3].value.textContent = variation.toFixed(2);
+    if (voice) $('position').firstElementChild.style.width = `${100 * m.position / (voice.length / 32000)}%`;
+  }
+
+  // Voice.
+  let voice = null;
+  let playing = false;
+  async function to32k(buffer) {
+    let samples;
+    if (buffer.sampleRate === 32000) {
+      samples = new Float32Array(buffer.length);
+      for (let c = 0; c < buffer.numberOfChannels; ++c) {
+        const d = buffer.getChannelData(c);
+        for (let i = 0; i < d.length; ++i) samples[i] += d[i] / buffer.numberOfChannels;
+      }
+    } else {
+      const length = Math.ceil(buffer.duration * 32000);
+      const offline = new OfflineAudioContext(1, length, 32000);
+      const source = offline.createBufferSource();
+      source.buffer = buffer;
+      source.connect(offline.destination);
+      source.start();
+      samples = (await offline.startRendering()).getChannelData(0);
+    }
+    let peak = 0;
+    for (const s of samples) peak = Math.max(peak, Math.abs(s));
+    if (peak > 0) for (let i = 0; i < samples.length; ++i) samples[i] *= 0.9 / peak;
+    return samples;
+  }
+  async function loadVoice(bytes, name) {
+    const buffer = await context.decodeAudioData(bytes);
+    voice = await to32k(buffer);
+    send({type: 'voice', samples: voice});
+    $('clip-name').textContent = `${name} · ${(voice.length / 32000).toFixed(1)} s`;
+  }
+  async function loadBuiltin() {
+    const response = await fetch('voice.wav');
+    await loadVoice(await response.arrayBuffer(), 'built-in voice');
+  }
+  function setPlaying(p) {
+    playing = p;
+    $('play').textContent = p ? 'Pause' : 'Play';
+    send({type: 'play', playing: p});
+  }
+  $('play').addEventListener('click', () => setPlaying(!playing));
+  $('builtin').addEventListener('click', () => loadBuiltin().catch((e) => setStatus(`voice: ${e.message}`, true)));
+  $('upload').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    file.arrayBuffer().then((b) => loadVoice(b, file.name)).catch((err) => setStatus(`could not decode ${file.name}: ${err.message}`, true));
+  });
+
+  // Audio.
+  let context = null;
+  let gain = null;
+  $('volume').value = store.get('volume', 0.7);
+  $('volume').addEventListener('input', (e) => {
+    store.set('volume', Number(e.target.value));
+    if (gain) gain.gain.value = Number(e.target.value) ** 2 * 6;
+  });
+
+  async function addWorklet() {
+    try {
+      await context.audioWorklet.addModule('worklet.js');
+    } catch (e) {
+      const text = await (await fetch('worklet.js')).text();
+      const url = URL.createObjectURL(new Blob([text], {type: 'text/javascript'}));
+      await context.audioWorklet.addModule(url);
+    }
+  }
+
+  async function start() {
+    $('start').hidden = true;
+    setStatus('starting…');
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    try {
+      context = new AudioContext({sampleRate: 32000, latencyHint: 'interactive'});
+    } catch (e) {
+      context = new AudioContext({latencyHint: 'interactive'});
+    }
+    context.resume();
+    try {
+      const wasm = await (await fetch('warps.wasm')).arrayBuffer();
+      await addWorklet();
+      node = new AudioWorkletNode(context, 'warps', {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {wasm},
+      });
+      gain = context.createGain();
+      gain.gain.value = Number($('volume').value) ** 2 * 6;
+      node.connect(gain).connect(context.destination);
+      node.port.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'state') showState(m);
+        else if (m.type === 'ready') setStatus(`${context.sampleRate / 1000} kHz`);
+        else if (m.type === 'error') setStatus(`firmware: ${m.message}`, true);
+      };
+      pots.forEach((v, i) => setPot(i, v));
+      await loadBuiltin();
+      setPlaying(true);
+    } catch (e) {
+      setStatus(e.message || String(e), true);
+    }
+  }
+  $('start').addEventListener('click', start);
+  pots.forEach((v, i) => setPot(i, v));
+  document.addEventListener('visibilitychange', () => {
+    if (context && document.visibilityState === 'visible') context.resume();
+  });
+})();
+</script>
