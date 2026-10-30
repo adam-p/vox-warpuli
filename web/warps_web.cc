@@ -1,6 +1,20 @@
 // Browser build of the Warps LPC fork: the firmware's Modulator, CvScaler, Ui
 // and Settings, wired as warps/warps.cc wires them, against the fake drivers
 // in web/shim. The page's AudioWorklet calls the exports below.
+//
+// modulator.cc is compiled here rather than on its own, so that the
+// diagnostics can use its constants (kChords, kMinRingRatio, ...), and the
+// fork's headers are read with private members public, so that they can read
+// the DSP's state. The standard headers come first, unaffected.
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <inttypes.h>
+#include <math.h>
+#include <stddef.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -8,10 +22,12 @@
 #define EMSCRIPTEN_KEEPALIVE  // Native builds, to compare with the browser's.
 #endif
 
+#define private public
 #include "warps/cv_scaler.h"
-#include "warps/dsp/modulator.h"
+#include "warps/dsp/modulator.cc"
 #include "warps/settings.h"
 #include "warps/ui.h"
+#undef private
 
 using namespace warps;
 
@@ -37,6 +53,70 @@ Ui ui;
 // input and the aux output.
 ShortFrame input[kBlockSize];
 ShortFrame output[kBlockSize];
+
+// Names for kChords' rows, in order.
+const char* const kChordNames[] = {
+  "unison", "octaves", "fifth", "major", "minor", "sus4",
+};
+static_assert(sizeof(kChordNames) / sizeof(kChordNames[0]) == kNumChords,
+              "a name for each of kChords");
+
+// Diagnostics: name and value, the values worked out in warps_diagnostics()
+// as Modulator::Process() and LpcVocoder work them out.
+#define DIAGNOSTICS(X) \
+  X(zone, cv_scaler.zone_) \
+  X(voice_model, p.voice_model) \
+  X(freeze, p.freeze) \
+  X(formant_shift, p.formant_shift) \
+  X(formant_octaves, 2.0f * (p.formant_shift - 0.5f)) \
+  X(note, p.note) \
+  X(note_hz, NoteHz(p.note)) \
+  X(variation, p.variation) \
+  X(transpose, p.transpose) \
+  X(carrier_shape, p.carrier_shape) \
+  X(modulator_drive, p.modulator_drive) \
+  X(tracker_frequency, modulator.pitch_tracker_.frequency()) \
+  X(tracker_voiced, modulator.pitch_tracker_.voiced()) \
+  X(tracker_aperiodicity, modulator.pitch_tracker_.aperiodicity()) \
+  X(tracked_note, tracked) \
+  X(snap, snap) \
+  X(carrier_note, carrier_note) \
+  X(carrier_hz, NoteHz(carrier_note)) \
+  X(chord, chord) \
+  X(chord_interval_1, kChords[chord][0]) \
+  X(chord_interval_2, kChords[chord][1]) \
+  X(chord_interval_3, kChords[chord][2]) \
+  X(ring_depth, ring_depth) \
+  X(ring_ratio, ring_ratio) \
+  X(ring_hz, ring_increment * kSampleRate) \
+  X(lpc10_order, lpc10_order) \
+  X(lpc10_frame_ms, 1000.0f * LpcVocoder::Lpc10FrameHops(p.variation) * kHop / kSampleRate) \
+  X(lpc10_extra_bits, lpc10_extra_bits) \
+  X(lpc10_reconstructed, lpc10_reconstructed) \
+  X(lpc10_output_gain_db, 20.0f * log10f(v.lpc10_output_gain_)) \
+  X(lpc10_level_db, 20.0f * log10f(v.lpc10_level_)) \
+  X(lpc10_gain, v.lpc10_current_.gain) \
+  X(comb_feedback, kMaxCombFeedback * p.variation) \
+  X(comb_hz, kSampleRate / comb_period) \
+  X(modulator_order, v.modulator_order_) \
+  X(modulator_gain, v.current_.gain) \
+  X(modulator_rms, v.current_.rms) \
+  X(modulator_noise, v.current_.noise) \
+  X(whitening_gain, v.whitening_gain_) \
+  X(freeze_peak_rms, v.peak_rms_) \
+  X(main_led, Leds::main()) \
+  X(osc_led, Leds::osc())
+
+#define DIAGNOSTIC_NAME(name, value) #name ","
+#define DIAGNOSTIC_COUNT(name, value) + 1
+#define DIAGNOSTIC_VALUE(name, value) diagnostics[i++] = static_cast<float>(value);
+
+const char kDiagnosticNames[] = DIAGNOSTICS(DIAGNOSTIC_NAME);
+float diagnostics[0 DIAGNOSTICS(DIAGNOSTIC_COUNT)];
+
+float NoteHz(float note) {
+  return modulator.oscillator_.midi_to_increment(note) * kSampleRate;
+}
 
 extern "C" {
 
@@ -73,25 +153,59 @@ EMSCRIPTEN_KEEPALIVE void warps_set_button(int pressed) {
   Switches::set_pressed(pressed != 0);
 }
 
-EMSCRIPTEN_KEEPALIVE uint32_t warps_main_led() { return Leds::main(); }
-EMSCRIPTEN_KEEPALIVE uint32_t warps_osc_led() { return Leds::osc(); }
-
-// The Parameters that CvScaler and Ui last set, for the page to show:
-// voice_model, freeze, formant_shift, note, variation, transpose,
-// carrier_shape, modulator_drive.
-float parameters[8];
-
-EMSCRIPTEN_KEEPALIVE float* warps_parameters() {
-  const Parameters& p = modulator.parameters();
-  parameters[0] = p.voice_model;
-  parameters[1] = p.freeze;
-  parameters[2] = p.formant_shift;
-  parameters[3] = p.note;
-  parameters[4] = p.variation;
-  parameters[5] = p.transpose;
-  parameters[6] = p.carrier_shape;
-  parameters[7] = p.modulator_drive;
-  return parameters;
+// Comma-separated, one for each value of warps_diagnostics().
+EMSCRIPTEN_KEEPALIVE const char* warps_diagnostic_names() { return kDiagnosticNames; }
+EMSCRIPTEN_KEEPALIVE int warps_diagnostic_count() {
+  return sizeof(diagnostics) / sizeof(diagnostics[0]);
 }
+
+EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
+  const Parameters& p = modulator.parameters_;
+  const LpcVocoder& v = modulator.vocoder_;
+  const VoiceModel model = p.voice_model;
+
+  float tracked = modulator.tracked_note_.load(std::memory_order_relaxed);
+  float snap = model == VOICE_MODEL_PITCH_FOLLOW ? p.variation : 0.0f;
+  float carrier_note = model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR
+      ? tracked + snap * (roundf(tracked) - tracked) + p.transpose
+      : p.note;
+  int32_t chord = static_cast<int32_t>(p.variation * kNumChords);
+  CONSTRAIN(chord, 0, kNumChords - 1);
+
+  bool ring = model == VOICE_MODEL_VOCODER && p.variation > 0.0f;
+  float ring_depth = ring ? std::min(p.variation / kRingFade, 1.0f) : 0.0f;
+  float ring_ratio = kMinRingRatio * powf(kMaxRingRatio / kMinRingRatio, p.variation);
+  float ring_increment = ring
+      ? std::min(ring_ratio * modulator.oscillator_.midi_to_increment(p.note), 0.45f)
+      : 0.0f;
+
+  int32_t lpc10_order = model == VOICE_MODEL_LPC10
+      ? static_cast<int32_t>(kLpc10MinOrder * powf(
+            static_cast<float>(kLpc10MaxOrder) / kLpc10MinOrder, p.variation) + 0.5f)
+      : 0;
+  // LpcVocoder::QuantizeLpc10(): 8 means unquantized.
+  float lpc10_extra_bits = 8.0f * std::max(0.0f, (p.variation - 0.3f) / 0.7f);
+  // LpcVocoder::Lpc10Voice(): held to reconstructed.
+  float lpc10_reconstructed = std::max(0.0f, std::min(1.0f, (p.variation - 0.4f) / 0.5f));
+
+  // Modulator::RenderWhisper().
+  float comb_period = 1.0f / modulator.oscillator_.midi_to_increment(p.note);
+  while (comb_period > Modulator::kCombSize - 2) {
+    comb_period *= 0.5f;
+  }
+  comb_period = std::max(comb_period, 2.0f);
+
+  int i = 0;
+  DIAGNOSTICS(DIAGNOSTIC_VALUE)
+  return diagnostics;
+}
+
+EMSCRIPTEN_KEEPALIVE const char* warps_chord_name(int chord) { return kChordNames[chord]; }
+EMSCRIPTEN_KEEPALIVE int warps_chord_count() { return kNumChords; }
+
+// The current frames' reflection coefficients, k[1..order]: the vocoder's
+// (Diagnostics modulator_order) and LPC-10's (lpc10_order).
+EMSCRIPTEN_KEEPALIVE const float* warps_modulator_k() { return modulator.vocoder_.current_.k; }
+EMSCRIPTEN_KEEPALIVE const float* warps_lpc10_k() { return modulator.vocoder_.lpc10_current_.k; }
 
 }  // extern "C"

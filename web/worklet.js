@@ -5,11 +5,23 @@
 // Messages from the page: {type: 'pot', index, value} (0 Level 1, 1 Level 2,
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
-// modulator input), {type: 'play', playing}. To the page: {type: 'ready'},
-// then {type: 'state', mainLed, oscLed, parameters, position} about 30
-// times a second (parameters: see warps_parameters() in warps_web.cc).
+// modulator input), {type: 'play', playing}. To the page:
+// {type: 'ready', chords} (kChords' names), then about 30 times a second
+// {type: 'state', diagnostics, modulatorK, lpc10K, levels, position}:
+// diagnostics by name (see DIAGNOSTICS in warps_web.cc), the current frames'
+// reflection coefficients k[1..order], and the input and output levels since
+// the last state.
 
 const kSampleRate = 32000;
+
+// An ASCII C string from the module's memory. (AudioWorkletGlobalScope has
+// no TextDecoder.)
+function cString(memory, pointer) {
+  const bytes = new Uint8Array(memory.buffer, pointer);
+  let s = '';
+  for (let i = 0; bytes[i]; ++i) s += String.fromCharCode(bytes[i]);
+  return s;
+}
 
 class WarpsProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -22,9 +34,9 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.step = kSampleRate / sampleRate;
     this.phase = 0;
     this.history = new Float32Array(4);  // Last four 32 kHz output samples.
-    this.block = null;
     this.blockIndex = 0;
     this.stateCountdown = 0;
+    this.resetLevels();
     this.port.onmessage = (e) => {
       if (this.exports) this.handle(e.data); else this.pending.push(e.data);
     };
@@ -36,10 +48,14 @@ class WarpsProcessor extends AudioWorkletProcessor {
       this.input = new Int16Array(x.memory.buffer, x.warps_input(), 2 * this.blockSize);
       this.output = new Int16Array(x.memory.buffer, x.warps_output(), 2 * this.blockSize);
       this.blockIndex = this.blockSize;
+      this.names = cString(x.memory, x.warps_diagnostic_names()).split(',').filter((n) => n);
+      this.diagnostics = new Float32Array(x.memory.buffer, x.warps_diagnostics(), x.warps_diagnostic_count());
+      const chords = [];
+      for (let i = 0; i < x.warps_chord_count(); ++i) chords.push(cString(x.memory, x.warps_chord_name(i)));
       this.exports = x;
       for (const message of this.pending) this.handle(message);
       this.pending = [];
-      this.port.postMessage({type: 'ready'});
+      this.port.postMessage({type: 'ready', chords});
     }, (error) => {
       this.port.postMessage({type: 'error', message: String(error)});
     });
@@ -55,8 +71,18 @@ class WarpsProcessor extends AudioWorkletProcessor {
     }
   }
 
+  // k[1..order] of the frame whose k[] is at `pointer`.
+  coefficients(pointer, order) {
+    return Array.from(new Float32Array(this.exports.memory.buffer, pointer + 4, order));
+  }
+
+  resetLevels() {
+    this.levels = {count: 0, inputPower: 0, inputPeak: 0, outputPower: 0, outputPeak: 0, clipped: 0};
+  }
+
   // The next 32 kHz sample of the main output.
   next() {
+    const levels = this.levels;
     if (this.blockIndex === this.blockSize) {
       const voice = this.voice;
       for (let i = 0; i < this.blockSize; ++i) {
@@ -66,13 +92,21 @@ class WarpsProcessor extends AudioWorkletProcessor {
           this.position = (this.position + 1) % voice.length;
         }
         s = Math.max(-1, Math.min(1, s));
+        levels.inputPower += s * s;
+        levels.inputPeak = Math.max(levels.inputPeak, Math.abs(s));
         this.input[2 * i] = 0;
         this.input[2 * i + 1] = Math.round(s * 32767);
       }
       this.exports.warps_process();
       this.blockIndex = 0;
     }
-    return this.output[2 * this.blockIndex++] / 32768;
+    const sample = this.output[2 * this.blockIndex++];
+    const y = sample / 32768;
+    levels.count += 1;
+    levels.outputPower += y * y;
+    levels.outputPeak = Math.max(levels.outputPeak, Math.abs(y));
+    if (sample >= 32767 || sample <= -32768) levels.clipped += 1;
+    return y;
   }
 
   process(inputs, outputs) {
@@ -97,14 +131,23 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.stateCountdown -= left.length;
     if (this.stateCountdown <= 0) {
       this.stateCountdown += sampleRate / 30;
-      const x = this.exports;
+      this.exports.warps_diagnostics();
+      const diagnostics = {};
+      this.names.forEach((name, i) => { diagnostics[name] = this.diagnostics[i]; });
+      const l = this.levels;
+      const n = Math.max(1, l.count);
       this.port.postMessage({
         type: 'state',
-        mainLed: x.warps_main_led(),
-        oscLed: x.warps_osc_led(),
-        parameters: Array.from(new Float32Array(x.memory.buffer, x.warps_parameters(), 8)),
+        diagnostics,
+        modulatorK: this.coefficients(this.exports.warps_modulator_k(), diagnostics.modulator_order),
+        lpc10K: this.coefficients(this.exports.warps_lpc10_k(), diagnostics.lpc10_order),
+        levels: {
+          inputRms: Math.sqrt(l.inputPower / n), inputPeak: l.inputPeak,
+          outputRms: Math.sqrt(l.outputPower / n), outputPeak: l.outputPeak, clipped: l.clipped,
+        },
         position: this.voice ? this.position / kSampleRate : 0,
       });
+      this.resetLevels();
     }
     return true;
   }

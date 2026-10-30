@@ -2,9 +2,10 @@
 
   uv run tools/build_web.py
 
-1. Compiles web/warps_web.cc with the fork's Modulator, CvScaler, Ui and
-   Settings (and stmlib) to build/web/warps.wasm with Emscripten (emcc on
-   PATH, or the scoop install), against the fake drivers in web/shim.
+1. Compiles web/warps_web.cc (which includes the fork's modulator.cc) with
+   the fork's CvScaler, Ui and Settings (and stmlib) to build/web/warps.wasm
+   with Emscripten (emcc on PATH, or the scoop install), against the fake
+   drivers in web/shim.
 2. Copies web/worklet.js, and web/index.html with the fork's commit filled
    in.
 3. Copies renders/fortuneteller/inputs/modulator_32k.wav as voice.wav, the
@@ -31,7 +32,6 @@ SOURCES = [
     EURORACK / 'warps' / 'cv_scaler.cc',
     EURORACK / 'warps' / 'ui.cc',
     EURORACK / 'warps' / 'settings.cc',
-    EURORACK / 'warps' / 'dsp' / 'modulator.cc',
     EURORACK / 'warps' / 'dsp' / 'oscillator.cc',
     EURORACK / 'stmlib' / 'dsp' / 'units.cc',
     EURORACK / 'stmlib' / 'utils' / 'random.cc',

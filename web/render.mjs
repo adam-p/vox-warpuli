@@ -48,7 +48,7 @@ const scope = {
     }
   },
   registerProcessor: (name, cls) => { Processor = cls; },
-  WebAssembly, Math, Int16Array, Float32Array, String,
+  WebAssembly, Math, Int16Array, Float32Array, Uint8Array, String, Array,
 };
 vm.runInNewContext(fs.readFileSync(path.join(here, 'worklet.js'), 'utf8'), scope);
 
@@ -76,5 +76,5 @@ for (let i = 0; i + quantum <= length; i += quantum) {
 writeWav(outPath, out, sampleRate);
 const states = toWorklet.filter((m) => m.type === 'state');
 const last = states[states.length - 1];
-console.log(`main LED ${last.mainLed.toString(16).padStart(6, '0')}, ` +
-            `oscillator LED ${last.oscLed.toString(16).padStart(6, '0')}`);
+const hex = (v) => v.toString(16).padStart(6, '0');
+console.log(`main LED ${hex(last.diagnostics.main_led)}, oscillator LED ${hex(last.diagnostics.osc_led)}`);
