@@ -238,12 +238,12 @@
   const kZoneLabels = {'pitch follow': 'follow', freeze: ''};  // To fit the strip.
   const kSweep = 270;
   // Display only: the swarm prototype's sections of Timbre (variant_swarm).
-  const kSwarmSections = [['saws join', 0, 0.45], ['↓', 0.45, 0.52], ['↑', 0.52, 0.6], ['full', 0.6, 0.68],
-                          ['chorus', 0.68, 0.78], ['spread', 0.78, 1]];
+  const kSwarmSections = [['both', 0, 1 / 6], ['bits', 1 / 6, 2 / 6], ['rate', 2 / 6, 0.5], ['saws join', 0.5, 0.72],
+                          ['↓', 0.72, 0.76], ['↑', 0.76, 0.8], ['', 0.8, 0.84], ['ph', 0.84, 0.9], ['wide', 0.9, 1]];
   const kTimbreHelp = {
     vocoder: 'Ring modulation of the output by a sine at a ratio of the note’s frequency: the depth fades in over 0 to 0.1, and the ratio rises exponentially from 1/8 to 4 across the whole knob. Whole ratios play the note in tune.',
     freeze: 'As the vocoder: ring modulation of the frozen voice at a ratio of the note’s frequency.',
-    swarm: 'Prototype: a swarm of saws on the voice’s own pitch. Up to 0.45, saws join up to 25, their detune spreads to ±60 cents, and each drifts at random by up to 15 cents. Then four saws an octave down (↓) fade in by 0.52, and four an octave up (↑) by 0.6, each layer as loud as the whole unison. From 0.6 to 0.68 the full swarm holds; an ensemble chorus (three swept delay taps, as string machines use) fades in from 0.68 to 0.7 and holds to 0.78. From 0.78 the spread widens to ±3 semitones and the drift to 50 cents. Level 1 transposes in whole semitones.',
+    swarm: 'Prototype: a swarm of saws on the voice’s own pitch, with noon as one clean saw. Counter-clockwise of noon, one saw is crushed in three sections, each clean at its clockwise end and heaviest at its counter-clockwise end: sample rate only (rate, 32 kHz down to 500 Hz, held without anti-aliasing), bit depth only (bits, 12 down to 1), then both. Clockwise of noon, saws join up to 25 by 0.72, their detune spreads to ±60 cents, each drifts at random by up to 15 cents, and a mild crush rises with them (to 8 kHz and 8.3 bits). Then four saws an octave down (↓) fade in by 0.76, and four an octave up (↑) by 0.8, each layer as loud as the whole unison. From 0.8 to 0.84 (unlabelled) the full swarm holds; a phaser (ph: six allpass stages swept from 200 Hz to 4 kHz at 0.25 Hz) fades in by 0.85, and its feedback rises to 0.75 by 0.9. From 0.9 (wide) the spread widens to ±3 semitones and the drift to 50 cents. Level 1 transposes in whole semitones.',
     'pitch follow': 'Snap: how far the carrier’s pitch, the voice’s own, is rounded to the nearest semitone, from 0 (follows exactly) to 1 (fully rounded). Level 1 transposes in whole semitones.',
     choir: 'The chord on the voice’s own pitch: four oscillators, one chord per equal step of the knob, in just intonation. Tap a chord to pick it. Level 1 transposes in whole semitones.',
     'LPC-10': 'Fidelity: from the speech chip (order 3, its bit depths, 24 ms frames, held 8 kHz output) to full fidelity (order 64, unquantized, 8 ms frames, reconstructed). The order rises exponentially (ticks); extra bits from 0.3; frames shorten at 0.5 and 0.8; held to reconstructed from 0.4 to 0.9.',
@@ -391,7 +391,7 @@
       segments = chordNames.map((c, i) => ({name: c, start: i / chordNames.length, end: (i + 1) / chordNames.length}));
     } else if (name === 'swarm') {
       segments = kSwarmSections.map(([name, start, end]) => ({name, start, end}));
-      ticks = [1, 9, 17, 25].map((n) => ({value: Math.max(0.02, (n - 1) / 24 * 0.45), label: String(n)}));
+      ticks = [1, 9, 17, 25].map((n) => ({value: 0.5 + (n - 1) / 24 * 0.22, label: String(n)}));
     } else if (name === 'LPC-10') {
       segments = [{name: '24 ms', start: 0, end: 0.5}, {name: '16 ms', start: 0.5, end: 0.8}, {name: '8', start: 0.8, end: 1}];
       ticks = [3, 6, 12, 24, 48].map((o) => ({value: Math.max(0.02, log(o, 3, 64)), label: String(o)}));
@@ -674,7 +674,9 @@
       rows += row('drift', `±${d.swarm_drift_cents.toFixed(1)}¢ each, at random`);
       rows += row('octave down', `${(100 * d.swarm_octave_down).toFixed(0)}% of the unison's power`, d.swarm_octave_down > 0 ? '' : 'off-value');
       rows += row('octave up', `${(100 * d.swarm_octave_up).toFixed(0)}% of the unison's power`, d.swarm_octave_up > 0 ? '' : 'off-value');
-      rows += row('chorus', d.swarm_chorus > 0 ? `${(100 * d.swarm_chorus).toFixed(0)}%` : 'off', d.swarm_chorus > 0 ? '' : 'off-value');
+      rows += row('phaser', d.swarm_phaser > 0 ? `${(100 * d.swarm_phaser).toFixed(0)}%, feedback ${d.swarm_phaser_feedback.toFixed(2)}` : 'off', d.swarm_phaser > 0 ? '' : 'off-value');
+      rows += row('sample rate', d.swarm_crush_rate_hz < 32000 ? `${d.swarm_crush_rate_hz.toFixed(0)} Hz, held` : 'off: 32 kHz', d.swarm_crush_rate_hz < 32000 ? '' : 'off-value');
+      rows += row('bit depth', d.swarm_crush_bits > 0 ? `${d.swarm_crush_bits.toFixed(1)} bits` : 'off', d.swarm_crush_bits > 0 ? '' : 'off-value');
       rows += row('root', `tracked ${noteLabel(d.tracked_note)}, ${signed(d.transpose, 0)} st`);
     } else if (name === 'choir') {
       const intervals = [0, d.chord_interval_1, d.chord_interval_2, d.chord_interval_3];
