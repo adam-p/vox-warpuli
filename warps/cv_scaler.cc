@@ -44,7 +44,7 @@ using namespace stmlib;
 
 // Algorithm knob: equal zones up to kFreezeRelease, one for each voice model
 // in kVoiceModelZones from fully counterclockwise, then freeze from
-// kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen envelope is
+// kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen voice is
 // played at the Level 1 pitch. The position within a zone is the formant
 // shift, an octave down at the zone's start to an octave up at its end. Each
 // zone boundary has kHysteresis on either side. The Algorithm CV adds to the

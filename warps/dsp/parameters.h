@@ -64,7 +64,7 @@ enum VoiceModel {
 struct Parameters {
   float modulator_drive;  // Input 2's amplifier drive, from Level 2.
   VoiceModel voice_model;
-  bool freeze;          // Hold the modulator's envelope.
+  bool freeze;          // Hold the modulator's voice, played at note.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
   float note;           // Internal oscillator, VOICE_MODEL_VOCODER, and the
                         // ring modulation's reference.

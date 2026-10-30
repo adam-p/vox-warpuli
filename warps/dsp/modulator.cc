@@ -120,7 +120,7 @@ void Modulator::Analyze() {
     float note = 69.0f + 12.0f * log2f(pitch_tracker_.frequency() / 440.0f);
     tracked_note_.store(note, memory_order_relaxed);
   }
-  vocoder_.Analyze();
+  vocoder_.Analyze(pitch_tracker_.voiced() ? pitch_tracker_.frequency() : 0.0f);
 }
 
 void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
@@ -213,6 +213,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
 
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
+  settings.freeze_period = 1.0f / oscillator_.midi_to_increment(parameters_.note);
   // The internal noise is white but for its resonance, which whitening would
   // flatten. The whisper's noise replaces the carrier and is whitened.
   settings.whiten_carrier =

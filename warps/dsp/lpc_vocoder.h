@@ -33,7 +33,10 @@
 // level. Analyzing the modulator resampled scales its envelope in frequency
 // (formant shift). Freeze keeps the samples of a recent voiced analysis window
 // and analyzes them again every hop, without formant shift, in place of the
-// modulator.
+// modulator. The voice itself holds the frozen vowel: when freezing starts,
+// two pitch periods of the window's prediction error (one glottal pulse at
+// their centre) become a grain, which is overlap-added every
+// Settings::freeze_period samples as the excitation, at the carrier's level.
 //
 // LPC-10 resynthesis (Settings::lpc10_order), after the speech chips of the
 // Speak & Spell (TI TMS5100/5220): the modulator is also analyzed at 8 kHz
@@ -260,6 +263,8 @@ class LpcVocoder {
  public:
   struct Settings {
     bool freeze = false;          // Hold the modulator's last voiced window.
+    float freeze_period = 160.0f; // Freeze: the held voice's period, in
+                                  // samples.
     bool whiten_carrier = true;   // False for a carrier made white, whose
                                   // own spectral shape is to be kept.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
@@ -302,6 +307,15 @@ class LpcVocoder {
     lpc10_phase_ = 0;
     current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
     std::fill(frozen_window_, frozen_window_ + kFrozenLength, 0.0f);
+    frozen_period_ = 0.0f;
+    std::fill(grain_, grain_ + kMaxGrainLength, 0.0f);
+    grain_length_ = 0;
+    grain_energy_ = 0.0f;
+    grain_built_ = false;
+    grain_playing_ = false;
+    std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
+    grain_output_position_ = 0;
+    grain_countdown_ = 0.0f;
     analyzed_ = carrier_analyzed_ = LpcFrame();
     std::fill(carrier_k_, carrier_k_ + kMaxOrder + 1, 0.0f);
     std::fill(modulator_k_, modulator_k_ + kMaxOrder + 1, 0.0f);
@@ -365,10 +379,14 @@ class LpcVocoder {
 
       // 1. Whiten the carrier into a flat excitation at the carrier's own
       // level, which follows the carrier sample by sample. Without
-      // whitening, the pre-emphasized carrier at its own level.
-      float e = (s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
-                                  : carrier_pre_emphasized) *
-          whitening_gain * kExcitationGain;
+      // whitening, the pre-emphasized carrier at its own level. Frozen, the
+      // voice's grain at the carrier's level instead.
+      float whitened = s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
+                                        : carrier_pre_emphasized;
+      grain_playing_ = grain_playing_ && s.freeze;
+      float e = grain_playing_
+          ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain
+          : whitened * whitening_gain * kExcitationGain;
 
       // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
       // frames, at constant power: the two are uncorrelated.
@@ -414,26 +432,30 @@ class LpcVocoder {
   // before the next hop boundary.
   const float* analysis_modulator_hop() const { return hop_modulator_[analysis_slot_]; }
 
-  // Main loop side: analyzes the last complete hop. Must finish before
+  // Main loop side: analyzes the last complete hop. pitch_hz: the
+  // modulator's pitch over that hop, 0 if unvoiced. Must finish before
   // Process() completes the next hop; if it is late, the frames in use are
   // held for a hop, and an analysis still running when a second hop completes
   // reads a hop buffer that is being overwritten.
-  void Analyze() {
+  void Analyze(float pitch_hz) {
     const int slot = analysis_slot_;
     if (analysis_freeze_) {
       modulator_analyzer_.Push(hop_modulator_[slot]);
       modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
+      if (!grain_built_) grain_built_ = BuildGrain();
     } else {
+      grain_built_ = false;
       modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
       // Freeze holds the last voiced window that was within kFreezeLevel of
       // the recent peak level, not the current one, which may be silence, a
-      // consonant or the fading end of a note. The peak decays by kPeakDecay
-      // per hop.
-      bool voiced = analyzed_.noise < 0.5f;
+      // consonant or the fading end of a note, and that window's pitch. The
+      // peak decays by kPeakDecay per hop.
+      bool voiced = analyzed_.noise < 0.5f && pitch_hz > 0.0f;
       peak_rms_ = std::max(voiced ? analyzed_.rms : 0.0f, peak_rms_ * kPeakDecay);
       if (voiced && analyzed_.rms > kFreezeMinRms && analyzed_.rms >= kFreezeLevel * peak_rms_) {
         const float* unscaled = modulator_analyzer_.unscaled();
         std::copy(unscaled, unscaled + kFrozenLength, frozen_window_);
+        frozen_period_ = sample_rate_ / pitch_hz;
       }
     }
     carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
@@ -527,6 +549,12 @@ class LpcVocoder {
       error_power_ += kWhiteningAverage * (error * error - error_power_);
       if (error_power_ > 1e-10f) {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
+      }
+      // Frozen: the grain that the analysis built starts playing.
+      if (s.freeze && grain_built_ && !grain_playing_) {
+        std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
+        grain_countdown_ = 0.0f;
+        grain_playing_ = true;
       }
     }
     analysis_formant_shift_ = s.formant_shift;
@@ -642,6 +670,55 @@ class LpcVocoder {
     return SynthesisLattice(e, k, modulator_order_, synth_state_);
   }
 
+  // Analyze() side, when freezing starts: the grain, from the frozen window's
+  // prediction error with the frame just analyzed from it (pre-emphasized, as
+  // the analysis is): two of the window's pitch periods, Hann-windowed,
+  // centred on the largest pulse that has a period either side. False if no
+  // voiced window has been held yet.
+  bool BuildGrain() {
+    if (frozen_period_ <= 0.0f) return false;
+    float error[kFrozenLength - 1];
+    float state[kMaxOrder + 1] = { 0.0f };
+    for (int i = 1; i < kFrozenLength; ++i) {
+      float x = frozen_window_[i] - 0.95f * frozen_window_[i - 1];
+      error[i - 1] = AnalysisLattice(x, analyzed_.k, modulator_order_, state);
+    }
+    // Past the lattice's start-up, as many periods as fit.
+    const int start = modulator_order_;
+    const int end = kFrozenLength - 1;
+    int period = std::min(static_cast<int>(frozen_period_ + 0.5f), (end - start) / 2);
+    int centre = start + period;
+    for (int i = centre; i < end - period; ++i) {
+      if (fabsf(error[i]) > fabsf(error[centre])) centre = i;
+    }
+    grain_length_ = 2 * period;
+    grain_energy_ = 1e-12f;
+    for (int i = 0; i < grain_length_; ++i) {
+      float w = 0.5f - 0.5f * cosf(float(M_PI) * (i + 0.5f) / period);
+      grain_[i] = error[centre - period + i] * w;
+      grain_energy_ += grain_[i] * grain_[i];
+    }
+    return true;
+  }
+
+  // Frozen: the grain, overlap-added every `period` samples (each grain
+  // starting on the first sample at or after its mark), at a power of 1.
+  float GrainExcitation(float period) {
+    period = std::max(kMinGrainStep, std::min(period, kMaxGrainStep));
+    if (grain_countdown_ <= 0.0f) {
+      const float scale = sqrtf(period / grain_energy_);
+      for (int i = 0; i < grain_length_; ++i) {
+        grain_output_[(grain_output_position_ + i) & (kGrainOutputSize - 1)] += grain_[i] * scale;
+      }
+      grain_countdown_ += period;
+    }
+    grain_countdown_ -= 1.0f;
+    float x = grain_output_[grain_output_position_];
+    grain_output_[grain_output_position_] = 0.0f;
+    grain_output_position_ = (grain_output_position_ + 1) & (kGrainOutputSize - 1);
+    return x;
+  }
+
   float sample_rate_;
   int modulator_order_;
   int carrier_order_;
@@ -662,11 +739,29 @@ class LpcVocoder {
   float analysis_lpc10_fidelity_;  // Settings::lpc10_fidelity for Analyze().
   std::atomic<bool> analysis_pending_;
 
-  // Analyze() side: the window that freeze holds, and the recent peak RMS of
-  // the voiced modulator frames.
+  // Analyze() side: the window that freeze holds, its pitch period in
+  // samples, and the recent peak RMS of the voiced modulator frames.
   static const int kFrozenLength = LpcAnalyzer<kHop, kWindow>::kUnscaledLength;
   float frozen_window_[kFrozenLength];
+  float frozen_period_;
   float peak_rms_;
+
+  // Freeze's grain: written by Analyze() when freezing starts (grain_built_),
+  // played by Process() from the next hop boundary (grain_playing_) through
+  // a ring of overlap-added grains. Grains repeat every kMinGrainStep to
+  // kMaxGrainStep samples: 1 kHz to 31 Hz.
+  static const int kMaxGrainLength = kFrozenLength - 1;
+  static const int kGrainOutputSize = 2048;
+  static constexpr float kMinGrainStep = 32.0f;
+  static constexpr float kMaxGrainStep = float(kGrainOutputSize - kMaxGrainLength);
+  float grain_[kMaxGrainLength];
+  int grain_length_;
+  float grain_energy_;
+  bool grain_built_;
+  bool grain_playing_;
+  float grain_output_[kGrainOutputSize];
+  int grain_output_position_;
+  float grain_countdown_;  // Samples until the next grain starts.
 
   LpcFrame current_, previous_;
   LpcFrame carrier_current_, carrier_previous_;
