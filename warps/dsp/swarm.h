@@ -27,8 +27,8 @@
 // in the digital effect, heaviest at the knob's end.
 //
 // Counter-clockwise of noon, the internal oscillator alone:
-// - 0.5 to 0.4: plain;
-// - 0.4 to 0: the digital effect rises.
+// - 0.5 to 0.45: plain;
+// - 0.45 to 0: the digital effect rises.
 // Clockwise of noon, the swarm:
 // - 0.5 to 0.7: unison saws join the internal oscillator, up to kUnison;
 //   their detune spreads to +-kSpread cents and each drifts at random by up
@@ -134,7 +134,7 @@ class Swarm {
     s.drift = kDrift * join;
     s.up = Clamp((v - 0.7f) / 0.04f);
     s.down = Clamp((v - 0.74f) / 0.04f);
-    float digital = clockwise ? Clamp((v - 0.82f) / 0.18f) : Clamp((0.4f - v) / 0.4f);
+    float digital = clockwise ? Clamp((v - 0.82f) / 0.18f) : Clamp((0.45f - v) / 0.45f);
     float phaser = clockwise ? Clamp((v - 0.78f) / 0.04f) : 0.0f;
     s.phaser = std::min(1.0f, phaser / 0.2f) * (1.0f - 0.5f * digital);
     s.phaser_feedback = kMaxPhaserFeedback * Clamp((phaser - 0.2f) / 0.8f) *
