@@ -77,7 +77,7 @@ FIRMWARE = {
                 EURORACK / 'stmlib' / 'utils' / 'random.cc'],
     'includes': [EURORACK],
     'entry_points': ['BenchModulatorInit', 'BenchModulatorProcess', 'BenchModulatorAnalyze',
-                     'kSizeofModulator', 'kModulatorBlockSize'],
+                     'BenchModulatorFreeze', 'kSizeofModulator', 'kModulatorBlockSize'],
 }
 
 FLASH, FLASH_SIZE = 0x08000000, 0x100000
@@ -348,9 +348,11 @@ def measure(emulator, name, args, calls):
     return totals
 
 
-def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent):
+def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent, freeze_note=None):
     """Runs the bench input through the firmware's Modulator block by block,
     with the chord on input 1 (left) and the modulator on input 2 (right).
+    With freeze_note, freezes at the start of the measured half (in the
+    vocoder, playing the voice at that note).
     Returns the model cycles of Process() per block and of Analyze() per
     analyzed hop over the second half, and the RMS of the main output there."""
     emu = Emulator(listing, FIRMWARE['elf'])
@@ -367,6 +369,8 @@ def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent)
     process, analyze = [], []
     for b in range(blocks):
         measured = b >= first_measured
+        if b == first_measured and freeze_note is not None:
+            emu.call('BenchModulatorFreeze', modulator, freeze_note)
         process_profile = Profile(listing) if measured else None
         emu.call('BenchModulatorProcess', modulator, data + b * block * 4, out + b * block * 4,
                  profile=process_profile)
@@ -449,17 +453,20 @@ def main():
     ratio = HARDWARE_RATIO['lpc']
     print(f'\nFirmware: the fork\'s Modulator at 32 kHz, {FIRMWARE_BLOCK}-sample blocks, '
           f'formant shift on (model cycles x {ratio})')
-    # (carrier_shape, warps::VoiceModel, variation in percent, name)
+    # (carrier_shape, warps::VoiceModel, variation in percent, name, and for
+    # a freeze, its note)
     cases = ((0, 0, 0, 'vocoder, external carrier'),
              (1, 0, 50, 'vocoder (ring modulation), internal saw'),
              (1, 1, 50, 'pitch follow, internal saw'),
              (1, 2, 50, 'choir (major), internal saw'),
              (1, 3, 0, 'LPC-10 chip (order 3), internal saw'),
              (1, 3, 100, 'LPC-10 full fidelity (order 64), internal saw'),
-             (1, 4, 100, 'whisper (full comb)'))
-    for carrier_shape, voice_model, variation_percent, name in cases:
+             (1, 4, 100, 'whisper (full comb)'),
+             (1, 0, 0, 'freeze at C3, internal saw', 48),
+             (1, 0, 0, 'freeze at B5 (a grain every 32 samples), internal saw', 83))
+    for carrier_shape, voice_model, variation_percent, name, *freeze_note in cases:
         process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape, voice_model,
-                                             variation_percent)
+                                             variation_percent, *freeze_note)
         interrupt_share = process.mean() * ratio / BLOCK_BUDGET
         cpu = 100 * (process.mean() * BLOCKS_PER_SECOND + analyze.mean() * HOPS_PER_SECOND) * ratio / CPU_HZ
         analysis_ms = 1000 * analyze.max() * ratio / (CPU_HZ * (1 - interrupt_share))

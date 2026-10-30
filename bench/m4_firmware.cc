@@ -38,6 +38,14 @@ void BenchModulatorProcess(warps::Modulator* modulator, warps::ShortFrame* input
   modulator->Process(input, output, kModulatorBlockSize);
 }
 
+// Freezes the modulator's voice, played at `note`.
+void BenchModulatorFreeze(warps::Modulator* modulator, int note) {
+  warps::Parameters* p = modulator->mutable_parameters();
+  p->voice_model = warps::VOICE_MODEL_VOCODER;
+  p->freeze = true;
+  p->note = static_cast<float>(note);
+}
+
 // The main loop's step: returns 1 if a hop was complete and analyzed.
 int BenchModulatorAnalyze(warps::Modulator* modulator) {
   if (!modulator->analysis_pending()) return 0;

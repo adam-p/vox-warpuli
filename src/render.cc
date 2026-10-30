@@ -141,7 +141,7 @@ std::vector<float> RenderLpc(const std::vector<float>& modulator,
   std::vector<float> out(n);
   for (size_t i = 0; i < n; i += kBlockSize) {
     vocoder.Process(&modulator[i], &carrier[i], &out[i], kBlockSize, settings);
-    if (vocoder.analysis_pending()) vocoder.Analyze();
+    if (vocoder.analysis_pending()) vocoder.Analyze(0.0f);
   }
   return out;
 }
