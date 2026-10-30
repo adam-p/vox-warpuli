@@ -48,9 +48,10 @@ enum VoiceModel {
   // The same, with the internal oscillator at the modulator's own pitch.
   // Variation: how far that pitch is rounded to the nearest semitone.
   VOICE_MODEL_PITCH_FOLLOW,
-  // The internal oscillator as a chord of Modulator::kChoirVoices voices on
-  // the modulator's own pitch. Variation: the chord (see kChords in
-  // modulator.cc).
+  // The internal oscillator at the modulator's own pitch, joined by a swarm
+  // of detuned saws. Variation, mirrored about noon (the internal oscillator
+  // alone): clockwise the swarm, counter-clockwise none; each side ends in
+  // digital effects (see Swarm).
   VOICE_MODEL_CHOIR,
   // The vocoder resynthesized at 8 kHz, after the Speak & Spell's speech chip
   // (see LpcVocoder). Variation: from the chip's sound at 3 LPC coefficients

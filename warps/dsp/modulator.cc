@@ -52,26 +52,6 @@ const float kInternalCarrierGain = 0.26f;
 // 0.15, as kInternalCarrierGain does for the internal oscillators.
 const float kExternalCarrierDrive = 0.514f;
 
-// VOICE_MODEL_CHOIR: the semitones from the tracked pitch of the voices after
-// the first (which plays the pitch itself), one chord for each equal step of
-// the variation. Intervals are just (3/2, 5/4, 6/5, 4/3): the voices'
-// coinciding harmonics then match exactly instead of beating, as equal
-// temperament's do. No key is needed, since every voice is a ratio of the
-// tracked pitch.
-const float kJustFifth = 7.01955f;
-const float kJustMajorThird = 3.86314f;
-const float kJustMinorThird = 3.15641f;
-const float kJustFourth = 4.98045f;
-const float kChords[][Modulator::kChoirVoices - 1] = {
-  { 0.1f, -0.1f, 0.05f },  // Unison, detuned by up to 10 cents.
-  { 12.0f, -12.0f, 24.0f },  // Octaves.
-  { kJustFifth, 12.0f, -12.0f },  // Fifth.
-  { kJustMajorThird, kJustFifth, 12.0f },  // Major.
-  { kJustMinorThird, kJustFifth, 12.0f },  // Minor.
-  { kJustFourth, kJustFifth, 12.0f },  // Suspended fourth.
-};
-const int32_t kNumChords = sizeof(kChords) / sizeof(kChords[0]);
-
 // VOICE_MODEL_VOCODER: ring modulation of the output by a sine at a ratio of
 // the note's frequency, from kMinRingRatio to kMaxRingRatio (exponentially)
 // over the variation, faded in over its first kRingFade. Tied to the note,
@@ -100,9 +80,7 @@ void Modulator::Init(float sample_rate) {
     amplifier_[i].Init();
   }
   oscillator_.Init(sample_rate);
-  for (int32_t i = 0; i < kChoirVoices - 1; ++i) {
-    choir_oscillators_[i].Init(sample_rate);
-  }
+  swarm_.Init(sample_rate);
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
   noise_state_ = 1;
@@ -159,6 +137,16 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       2,
       size);
 
+  // The internal oscillator's pitch.
+  VoiceModel model = parameters_.voice_model;
+  float note = parameters_.note;
+  if (model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR) {
+    float tracked = tracked_note_.load(memory_order_relaxed);
+    float snap = model == VOICE_MODEL_PITCH_FOLLOW ? parameters_.variation : 0.0f;
+    note = tracked + snap * (roundf(tracked) - tracked) + parameters_.transpose;
+  }
+  const Swarm::Shape swarm_shape = Swarm::GetShape(parameters_.variation);
+
   // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
   if (parameters_.carrier_shape) {
     // Scale phase-modulation input.
@@ -167,13 +155,6 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
     OscillatorShape shape = static_cast<OscillatorShape>(
         parameters_.carrier_shape - 1);
-    VoiceModel model = parameters_.voice_model;
-    float note = parameters_.note;
-    if (model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR) {
-      float tracked = tracked_note_.load(memory_order_relaxed);
-      float snap = model == VOICE_MODEL_PITCH_FOLLOW ? parameters_.variation : 0.0f;
-      note = tracked + snap * (roundf(tracked) - tracked) + parameters_.transpose;
-    }
     float carrier_gain = kInternalCarrierGain * oscillator_.Render(
         shape,
         note,
@@ -184,29 +165,18 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       carrier[i] = aux_output[i] * carrier_gain;
     }
     if (model == VOICE_MODEL_CHOIR) {
-      int32_t chord = static_cast<int32_t>(parameters_.variation * kNumChords);
-      CONSTRAIN(chord, 0, kNumChords - 1);
-      for (int32_t v = 0; v < kChoirVoices - 1; ++v) {
-        float gain = kInternalCarrierGain * choir_oscillators_[v].Render(
-            shape,
-            note + kChords[chord][v],
-            internal_modulation_,
-            voice_,
-            size);
-        for (size_t i = 0; i < size; ++i) {
-          carrier[i] += voice_[i] * gain;
-          aux_output[i] += voice_[i];
-        }
-      }
-      // The voices are mostly uncorrelated: the sum at one voice's level.
-      const float scale = 1.0f / sqrtf(static_cast<float>(kChoirVoices));
-      for (size_t i = 0; i < size; ++i) {
-        carrier[i] *= scale;
-        aux_output[i] *= scale;
-      }
+      swarm_.RenderCarrier(
+          swarm_shape,
+          oscillator_,
+          note,
+          kInternalCarrierGain,
+          carrier,
+          aux_output,
+          swarm_sum_,
+          size);
     }
   }
-  
+
   if (parameters_.voice_model == VOICE_MODEL_WHISPER) {
     RenderWhisper(carrier, aux_output, size);
   }
@@ -229,6 +199,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   vocoder_.Process(modulator, carrier, main_output, size, settings);
   if (parameters_.voice_model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
     RingModulate(main_output, size);
+  }
+  if (model == VOICE_MODEL_CHOIR) {
+    swarm_.ProcessOutput(swarm_shape, oscillator_, note, main_output, size);
   }
 
   // Convert back to integer and clip.

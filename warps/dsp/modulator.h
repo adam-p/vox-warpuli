@@ -39,6 +39,7 @@
 #include "warps/dsp/oscillator.h"
 #include "warps/dsp/parameters.h"
 #include "warps/dsp/pitch_tracker.h"
+#include "warps/dsp/swarm.h"
 
 namespace warps {
 
@@ -126,8 +127,6 @@ class Modulator {
   inline Parameters* mutable_parameters() { return &parameters_; }
   inline const Parameters& parameters() { return parameters_; }
   
-  // VOICE_MODEL_CHOIR's voices, with oscillator_ playing the first.
-  static const int kChoirVoices = 4;
   // VOICE_MODEL_WHISPER's comb filter delay line: periods up to this many
   // samples (31 Hz); longer ones are taken an octave up.
   static const int kCombSize = 1024;
@@ -145,7 +144,7 @@ class Modulator {
   
   SaturatingAmplifier amplifier_[2];
   Oscillator oscillator_;
-  Oscillator choir_oscillators_[kChoirVoices - 1];
+  Swarm swarm_;  // VOICE_MODEL_CHOIR's.
   LpcVocoder vocoder_;
   PitchTracker pitch_tracker_;
   // The modulator's tracked pitch as a MIDI note: written by Analyze(), read
@@ -153,7 +152,7 @@ class Modulator {
   std::atomic<float> tracked_note_;
 
   float internal_modulation_[kMaxBlockSize];
-  float voice_[kMaxBlockSize];  // One choir voice, before it is summed.
+  float swarm_sum_[kMaxBlockSize];  // The swarm's saws, before they are scaled.
   float comb_[kCombSize];
   int32_t comb_write_;
   uint32_t noise_state_;
