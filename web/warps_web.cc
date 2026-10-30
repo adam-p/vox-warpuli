@@ -6,6 +6,10 @@
 // diagnostics can use its constants (kChords, kMinRingRatio, ...), and the
 // fork's headers are read with private members public, so that they can read
 // the DSP's state. The standard headers come first, unaffected.
+//
+// A prototype's variant tree (tools/build_web.py --variant), first on the
+// include path, replaces fork files and may add diagnostics with
+// web_variant.h.
 
 #include <algorithm>
 #include <atomic>
@@ -28,6 +32,12 @@
 #include "warps/settings.h"
 #include "warps/ui.h"
 #undef private
+
+#if __has_include("web_variant.h")
+#include "web_variant.h"
+#else
+#define VARIANT_DIAGNOSTICS(X)
+#endif
 
 using namespace warps;
 
@@ -104,8 +114,11 @@ static_assert(sizeof(kChordNames) / sizeof(kChordNames[0]) == kNumChords,
   X(modulator_noise, v.current_.noise) \
   X(whitening_gain, v.whitening_gain_) \
   X(freeze_peak_rms, v.peak_rms_) \
+  X(freeze_grain_playing, v.grain_playing_) \
+  X(freeze_grain_hz, v.grain_length_ ? 2.0f * kSampleRate / v.grain_length_ : 0.0f) \
   X(main_led, Leds::main()) \
-  X(osc_led, Leds::osc())
+  X(osc_led, Leds::osc()) \
+  VARIANT_DIAGNOSTICS(X)
 
 #define DIAGNOSTIC_NAME(name, value) #name ","
 #define DIAGNOSTIC_COUNT(name, value) + 1

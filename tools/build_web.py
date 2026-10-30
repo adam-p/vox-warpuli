@@ -1,6 +1,7 @@
 """Builds the browser simulator of the fork's firmware into build/web/.
 
   uv run tools/build_web.py
+  uv run tools/build_web.py --variant DIR --out DIR --title TITLE
 
 1. Compiles web/warps_web.cc (which includes the fork's modulator.cc) with
    the fork's CvScaler, Ui and Settings (and stmlib) to build/web/warps.wasm
@@ -11,10 +12,16 @@
 3. Copies renders/fortuneteller/inputs/modulator_32k.wav as voice.wav, the
    page's built-in voice (tools/render_set.py writes it).
 
+A variant (a prototype) is a directory of files that replace the fork's,
+first on the include path (warps/dsp/modulator.cc and others, and an
+optional web_variant.h: see web/warps_web.cc); its page is labelled with the
+variant directory's name, and titled TITLE.
+
 build/web/ is the page and its supporting files: publish index.html with
 worklet.js, warps.wasm and voice.wav beside it. web/render.mjs renders a WAV
 through the built worklet in Node.
 """
+import argparse
 import shutil
 import subprocess
 import sys
@@ -49,13 +56,21 @@ def emcc():
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    # -I order: the fake drivers in web/shim before the fork's real ones.
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--variant', type=Path, help="a prototype's variant directory")
+    parser.add_argument('--out', type=Path, default=OUT)
+    parser.add_argument('--title', help="the page's title (for a variant)")
+    args = parser.parse_args()
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    # -I order: the variant, then the fake drivers in web/shim, before the
+    # fork's real files.
+    variant = [f'-I{args.variant}'] if args.variant else []
     subprocess.run(
         [emcc(), '-O2', '-std=c++14', '-DTEST', '-fno-exceptions', '-fno-rtti',
-         f'-I{WEB / "shim"}', f'-I{EURORACK}', *map(str, SOURCES),
+         *variant, f'-I{WEB / "shim"}', f'-I{EURORACK}', *map(str, SOURCES),
          '-sSTANDALONE_WASM', '--no-entry', '-sINITIAL_MEMORY=2MB', '-sSTACK_SIZE=256KB',
-         '-o', str(OUT / 'warps.wasm')],
+         '-o', str(out / 'warps.wasm')],
         check=True)
 
     commit = subprocess.run(['git', '-C', str(EURORACK), 'rev-parse', '--short', 'HEAD'],
@@ -64,11 +79,15 @@ def main():
                            check=True, capture_output=True, text=True).stdout.strip()
     if dirty:
         commit += '+changes'
+    if args.variant:
+        commit += f' + {args.variant.resolve().name}'
     page = (WEB / 'index.html').read_text(encoding='utf-8').replace('{{FORK_COMMIT}}', commit)
-    (OUT / 'index.html').write_bytes(page.encode('utf-8'))
-    shutil.copyfile(WEB / 'worklet.js', OUT / 'worklet.js')
-    shutil.copyfile(VOICE, OUT / 'voice.wav')
-    print(f'built {OUT} for fork {commit}')
+    if args.title:
+        page = page.replace('<title>Warps LPC Simulator</title>', f'<title>{args.title}</title>', 1)
+    (out / 'index.html').write_bytes(page.encode('utf-8'))
+    shutil.copyfile(WEB / 'worklet.js', out / 'worklet.js')
+    shutil.copyfile(VOICE, out / 'voice.wav')
+    print(f'built {out} for fork {commit}')
 
 
 if __name__ == '__main__':
