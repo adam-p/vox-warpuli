@@ -5,8 +5,9 @@
 // Messages from the page: {type: 'pot', index, value} (0 Level 1, 1 Level 2,
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
-// modulator input), {type: 'play', playing}. To the page:
-// {type: 'ready', chords} (kChords' names), then about 30 times a second
+// modulator input), {type: 'play', playing}, {type: 'test', index, value} (a
+// variant's test control). To the page: {type: 'ready', chords, tests}
+// (kChords' names; the variant's VARIANT_TESTS), then about 30 times a second
 // {type: 'state', diagnostics, modulatorK, lpc10K, levels, position}:
 // diagnostics by name (see DIAGNOSTICS in warps_web.cc), the current frames'
 // reflection coefficients k[1..order], and the input and output levels since
@@ -55,7 +56,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
       this.exports = x;
       for (const message of this.pending) this.handle(message);
       this.pending = [];
-      this.port.postMessage({type: 'ready', chords});
+      this.port.postMessage({type: 'ready', chords, tests: cString(x.memory, x.warps_test_names())});
     }, (error) => {
       this.port.postMessage({type: 'error', message: String(error)});
     });
@@ -68,6 +69,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
       case 'button': x.warps_set_button(message.pressed ? 1 : 0); break;
       case 'voice': this.voice = message.samples; this.position = 0; break;
       case 'play': this.playing = message.playing; break;
+      case 'test': x.warps_set_test(message.index, message.value); break;
     }
   }
 

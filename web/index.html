@@ -91,6 +91,10 @@
   .chords { display: flex; flex-wrap: wrap; gap: 4px; }
   .chords span { border: 1px solid var(--edge); border-radius: 4px; padding: 2px 6px; color: var(--muted); }
   .chords span.current { color: var(--ground); background: var(--accent); border-color: var(--accent); }
+  #test-controls { display: grid; grid-template-columns: auto 1fr auto; gap: 10px 12px; align-items: center; }
+  #test-controls input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
+  #test-controls .options { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 2 / 4; }
+  #test-controls .options button[aria-pressed=true] { color: var(--ground); background: var(--accent); border-color: var(--accent); }
   .bar { position: relative; height: 8px; background: var(--edge); border-radius: 4px; }
   .bar div { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--accent); border-radius: 4px; }
 
@@ -172,6 +176,12 @@
     <p class="help" id="t-help"></p>
     <div class="strip" id="timbre-strip" aria-label="Timbre"></div>
     <dl class="values" id="t-values"></dl>
+  </section>
+
+  <section aria-label="Test" id="tests" hidden>
+    <h2>Test <span class="model">page only</span></h2>
+    <p class="help">This prototype’s own controls, for listening: they are not on the module.</p>
+    <div id="test-controls"></div>
   </section>
 
   <section aria-label="Pitch">
@@ -410,6 +420,51 @@
       setPot(3, x);
     }
   });
+
+  // A variant's test controls (VARIANT_TESTS in warps_web.cc): a slider from
+  // 0 to 1, or for "name:option,option,..." buttons sending the option's index.
+  function buildTests(spec) {
+    const box = $('test-controls');
+    box.innerHTML = '';
+    const tests = spec.split(';').filter((t) => t);
+    $('tests').hidden = !tests.length;
+    tests.forEach((test, index) => {
+      const [name, options] = test.split(':');
+      const label = document.createElement('span');
+      label.textContent = name;
+      box.appendChild(label);
+      if (options) {
+        const row = document.createElement('div');
+        row.className = 'options';
+        options.split(',').forEach((option, i) => {
+          const b = document.createElement('button');
+          b.textContent = option;
+          b.setAttribute('aria-pressed', String(i === 0));
+          b.addEventListener('click', () => {
+            row.querySelectorAll('button').forEach((other) => other.setAttribute('aria-pressed', String(other === b)));
+            send({type: 'test', index, value: i});
+          });
+          row.appendChild(b);
+        });
+        box.appendChild(row);
+      } else {
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = 0;
+        input.max = 1;
+        input.step = 0.001;
+        input.value = 0;
+        input.setAttribute('aria-label', name);
+        const value = document.createElement('span');
+        value.textContent = '0.000';
+        input.addEventListener('input', () => {
+          value.textContent = Number(input.value).toFixed(3);
+          send({type: 'test', index, value: Number(input.value)});
+        });
+        box.append(input, value);
+      }
+    });
+  }
 
   // Button.
   const button = $('button');
@@ -836,7 +891,7 @@
       node.port.onmessage = (e) => {
         const m = e.data;
         if (m.type === 'state') showState(m);
-        else if (m.type === 'ready') { chordNames = m.chords; timbreLayout = ''; setStatus(`${context.sampleRate / 1000} kHz`); }
+        else if (m.type === 'ready') { chordNames = m.chords; timbreLayout = ''; buildTests(m.tests); setStatus(`${context.sampleRate / 1000} kHz`); }
         else if (m.type === 'error') setStatus(`firmware: ${m.message}`, true);
       };
       pots.forEach((v, i) => setPot(i, v));

@@ -8,8 +8,11 @@
 // the DSP's state. The standard headers come first, unaffected.
 //
 // A prototype's variant tree (tools/build_web.py --variant), first on the
-// include path, replaces fork files and may add diagnostics with
-// web_variant.h.
+// include path, replaces fork files and may add, with web_variant.h,
+// diagnostics (VARIANT_DIAGNOSTICS) and test controls for its page
+// (VARIANT_TESTS: names separated by ";", each either a value from 0 to 1 or,
+// as "name:option,option,...", the index of an option), whose values its
+// code reads from web_tests[].
 
 #include <algorithm>
 #include <atomic>
@@ -26,6 +29,10 @@
 #define EMSCRIPTEN_KEEPALIVE  // Native builds, to compare with the browser's.
 #endif
 
+// The page's test controls' values (see VARIANT_TESTS), for a variant's code.
+const int kMaxTests = 4;
+float web_tests[kMaxTests];
+
 #define private public
 #include "warps/cv_scaler.h"
 #include "warps/dsp/modulator.cc"
@@ -35,8 +42,12 @@
 
 #if __has_include("web_variant.h")
 #include "web_variant.h"
-#else
+#endif
+#ifndef VARIANT_DIAGNOSTICS
 #define VARIANT_DIAGNOSTICS(X)
+#endif
+#ifndef VARIANT_TESTS
+#define VARIANT_TESTS ""
 #endif
 
 using namespace warps;
@@ -164,6 +175,14 @@ EMSCRIPTEN_KEEPALIVE void warps_set_pot(int index, float value) {
 
 EMSCRIPTEN_KEEPALIVE void warps_set_button(int pressed) {
   Switches::set_pressed(pressed != 0);
+}
+
+// The variant's test controls (VARIANT_TESTS), and setting their values.
+EMSCRIPTEN_KEEPALIVE const char* warps_test_names() { return VARIANT_TESTS; }
+EMSCRIPTEN_KEEPALIVE void warps_set_test(int index, float value) {
+  if (index >= 0 && index < kMaxTests) {
+    web_tests[index] = value;
+  }
 }
 
 // Comma-separated, one for each value of warps_diagnostics().
