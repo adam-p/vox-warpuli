@@ -44,7 +44,7 @@
   h1 { font-family: var(--label); font-weight: 600; font-size: 1.35rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
   #status { font-size: 0.7rem; color: var(--muted); flex: 1 1 8em; min-width: 0; }
   #status.error { color: var(--error); }
-  button, label.file {
+  button, label.file, select {
     font-family: var(--label); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase;
     color: var(--ink); background: var(--button); border: 1px solid var(--edge); border-radius: 6px;
     padding: 7px 12px; cursor: pointer;
@@ -219,13 +219,13 @@
   <section aria-label="Voice">
     <h2>Voice</h2>
     <div class="transport">
-      <button id="builtin">Built-in voice</button>
+      <select id="builtin" aria-label="Built-in voice"><option value="" hidden>uploaded</option></select>
       <label class="file">Upload<input id="upload" type="file" accept="audio/*"></label>
-      <div id="clip-name">built-in voice</div>
+      <div id="clip-name">–</div>
       <div id="position"><div></div></div>
     </div>
     <div class="volume"><span>volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></div>
-    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2. All CV inputs and input 1 are unpatched. The output is mono, in both ears.</p>
+    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9. Built-in voices: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major. All CV inputs and input 1 are unpatched. The output is mono, in both ears.</p>
   </section>
 </main>
 
@@ -797,8 +797,12 @@
     send({type: 'voice', samples: voice});
     $('clip-name').textContent = `${name} · ${(voice.length / 32000).toFixed(1)} s`;
   }
+  const kVoices = {{VOICES}};
+  for (const name of kVoices) $('builtin').append(new Option(name, name));
+  $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
   async function loadBuiltin() {
-    await loadVoice(await (await fetch('voice.wav')).arrayBuffer(), 'built-in voice');
+    const name = $('builtin').value;
+    await loadVoice(await (await fetch(`voices/${name}.wav`)).arrayBuffer(), name);
   }
   function setPlaying(p) {
     playing = p;
@@ -806,10 +810,14 @@
     send({type: 'play', playing: p});
   }
   $('play').addEventListener('click', () => setPlaying(!playing));
-  $('builtin').addEventListener('click', () => loadBuiltin().catch((e) => setStatus(`voice: ${e.message}`, true)));
+  $('builtin').addEventListener('change', () => {
+    store.set('voice', $('builtin').value);
+    if (context) loadBuiltin().catch((e) => setStatus(`voice: ${e.message}`, true));
+  });
   $('upload').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    $('builtin').value = '';
     file.arrayBuffer().then((b) => loadVoice(b, file.name)).catch((err) => setStatus(`could not decode ${file.name}: ${err.message}`, true));
   });
 

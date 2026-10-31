@@ -9,8 +9,9 @@
    drivers in web/shim.
 2. Copies web/worklet.js, and web/index.html with the fork's commit filled
    in.
-3. Copies renders/fortuneteller/inputs/modulator_32k.wav as voice.wav, the
-   page's built-in voice (tools/render_set.py writes it).
+3. Copies each recording in VOICES, renders/<name>/inputs/modulator_32k.wav
+   (tools/render_set.py writes it), to voices/<name>.wav: the page's built-in
+   voices, the first loaded at the start.
 
 A variant (a prototype) is a directory of files that replace the fork's,
 first on the include path (warps/dsp/modulator.cc and others, and an
@@ -18,10 +19,11 @@ optional web_variant.h: see web/warps_web.cc); its page is labelled with the
 variant directory's name, and titled TITLE.
 
 build/web/ is the page and its supporting files: publish index.html with
-worklet.js, warps.wasm and voice.wav beside it. web/render.mjs renders a WAV
+worklet.js, warps.wasm and voices/ beside it. web/render.mjs renders a WAV
 through the built worklet in Node.
 """
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -31,7 +33,9 @@ ROOT = Path(__file__).resolve().parent.parent
 EURORACK = ROOT.parent / 'eurorack'  # The fork.
 WEB = ROOT / 'web'
 OUT = ROOT / 'build' / 'web'
-VOICE = ROOT / 'renders' / 'fortuneteller' / 'inputs' / 'modulator_32k.wav'
+# The built-in voices, from recordings/: speech; one pitch held; pitch all
+# over; Happy Birthday sung along with renders/sing_along's guide.
+VOICES = ['fortuneteller', 'flat', 'dynamic', 'happy_birthday']
 SCOOP_EMCC = Path.home() / 'scoop' / 'apps' / 'emscripten' / 'current' / 'upstream' / 'emscripten' / 'emcc.exe'
 
 SOURCES = [
@@ -82,11 +86,14 @@ def main():
     if args.variant:
         commit += f' + {args.variant.resolve().name}'
     page = (WEB / 'index.html').read_text(encoding='utf-8').replace('{{FORK_COMMIT}}', commit)
+    page = page.replace('{{VOICES}}', json.dumps(VOICES))
     if args.title:
         page = page.replace('<title>Warps LPC Simulator</title>', f'<title>{args.title}</title>', 1)
     (out / 'index.html').write_bytes(page.encode('utf-8'))
     shutil.copyfile(WEB / 'worklet.js', out / 'worklet.js')
-    shutil.copyfile(VOICE, out / 'voice.wav')
+    (out / 'voices').mkdir(exist_ok=True)
+    for name in VOICES:
+        shutil.copyfile(ROOT / 'renders' / name / 'inputs' / 'modulator_32k.wav', out / 'voices' / f'{name}.wav')
     print(f'built {out} for fork {commit}')
 
 
