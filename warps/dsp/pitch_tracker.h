@@ -51,6 +51,7 @@ class PitchTracker {
     frequency_ = 0.0f;
     aperiodicity_ = 1.0f;
     voiced_ = false;
+    steady_hops_ = octave_hold_hops_ = 0;
   }
 
   // Consumes kHop input samples and estimates the pitch of the latest
@@ -140,6 +141,34 @@ class PitchTracker {
       }
       best = candidate;
     }
+    // Octave hysteresis: once a voiced run's pitch has been steady for
+    // kMinSteadyHops, a period about half or double the last one's is taken
+    // an octave back, at the last one's octave, when the dip there also
+    // passes kThreshold. A voice whose odd harmonics fade repeats almost
+    // exactly every half period, and the first dip below the threshold flips
+    // between the two. As the dip at double the period passes the threshold
+    // too, a real leap up an octave would be held there; it is taken after
+    // kMaxOctaveHoldHops. (Steady first, so that a hop an octave out at a
+    // run's start is not held.)
+    int octave = -1;
+    if (voiced_ && steady_hops_ >= kMinSteadyHops && octave_hold_hops_ < kMaxOctaveHoldHops) {
+      float ratio = best * frequency_ / rate_;  // To the last period.
+      if (2.0f * ratio * kMaxStepRatio > 1.0f && 2.0f * ratio < kMaxStepRatio) {
+        octave = 2 * best;
+      } else if (0.5f * ratio * kMaxStepRatio > 1.0f && 0.5f * ratio < kMaxStepRatio) {
+        octave = (best + 1) / 2;
+      }
+    }
+    if (octave >= min_lag_ && octave + 1 < max_lag_) {
+      while (octave > min_lag_ && d[octave - 1] < d[octave]) --octave;
+      while (octave + 2 < max_lag_ && d[octave + 1] < d[octave]) ++octave;
+    }
+    if (octave >= min_lag_ && octave + 1 < max_lag_ && d[octave] < kThreshold) {
+      best = octave;
+      ++octave_hold_hops_;
+    } else {
+      octave_hold_hops_ = 0;
+    }
     aperiodicity_ = d[best];
 
     // Parabolic interpolation of the dip.
@@ -155,10 +184,15 @@ class PitchTracker {
     // kReleaseThreshold, as long as the pitch stays within kMaxStepRatio of
     // the last hop's.
     bool periodic = aperiodicity_ < kThreshold;
-    bool continues = voiced_ && aperiodicity_ < kReleaseThreshold &&
-        frequency < frequency_ * kMaxStepRatio && frequency * kMaxStepRatio > frequency_;
+    bool step = frequency < frequency_ * kMaxStepRatio && frequency * kMaxStepRatio > frequency_;
+    bool continues = voiced_ && aperiodicity_ < kReleaseThreshold && step;
+    steady_hops_ = voiced_ && step ? steady_hops_ + 1 : 0;
     voiced_ = power > kMinPower && (periodic || continues);
-    if (voiced_) frequency_ = frequency;  // Otherwise the last one is held.
+    if (voiced_) {
+      frequency_ = frequency;  // Otherwise the last one is held.
+    } else {
+      steady_hops_ = 0;
+    }
   }
 
   // Frequency in Hz of the last voiced hop; 0 before the first one.
@@ -187,6 +221,8 @@ class PitchTracker {
   static constexpr float kMaxStepRatio = 1.2599f;  // 4 semitones.
   static constexpr float kPeriodCheckRatio = 0.5f;
   static constexpr float kPeriodCheckFloor = 0.05f;
+  static const int kMinSteadyHops = 6;       // 48 ms.
+  static const int kMaxOctaveHoldHops = 16;  // 128 ms.
   static constexpr float kMinPower = 1e-5f;  // -50 dBFS.
 
   float rate_;
@@ -200,6 +236,8 @@ class PitchTracker {
   float frequency_;
   float aperiodicity_;
   bool voiced_;
+  int steady_hops_;       // Voiced hops in a row within kMaxStepRatio.
+  int octave_hold_hops_;  // Hops in a row the octave hysteresis has held.
 };
 
 }  // namespace warps
