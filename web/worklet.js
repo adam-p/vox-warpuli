@@ -5,8 +5,10 @@
 // Messages from the page: {type: 'pot', index, value} (0 Level 1, 1 Level 2,
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
-// modulator input), {type: 'play', playing}, {type: 'test', index, value} (a
-// variant's test control). To the page: {type: 'ready', tests} (the
+// modulator input), {type: 'loop', start, end} (the samples it loops, end
+// excluded; the whole voice until set), {type: 'seek', position} (a sample),
+// {type: 'play', playing}, {type: 'test', index, value} (a variant's test
+// control). To the page: {type: 'ready', tests} (the
 // variant's VARIANT_TESTS), then about 30 times a second
 // {type: 'state', diagnostics, modulatorK, lpc10K, levels, position}:
 // diagnostics by name (see DIAGNOSTICS in warps_web.cc), the current frames'
@@ -30,6 +32,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.exports = null;
     this.voice = null;
     this.position = 0;
+    this.loopStart = this.loopEnd = 0;
     this.playing = false;
     this.pending = [];  // Messages that arrive before the module is ready.
     this.step = kSampleRate / sampleRate;
@@ -65,7 +68,17 @@ class WarpsProcessor extends AudioWorkletProcessor {
     switch (message.type) {
       case 'pot': x.warps_set_pot(message.index, message.value); break;
       case 'button': x.warps_set_button(message.pressed ? 1 : 0); break;
-      case 'voice': this.voice = message.samples; this.position = 0; break;
+      case 'voice':
+        this.voice = message.samples;
+        this.position = this.loopStart = 0;
+        this.loopEnd = message.samples.length;
+        break;
+      case 'loop':
+        this.loopStart = message.start;
+        this.loopEnd = message.end;
+        if (this.position < this.loopStart || this.position >= this.loopEnd) this.position = this.loopStart;
+        break;
+      case 'seek': this.position = Math.max(this.loopStart, Math.min(this.loopEnd - 1, message.position)); break;
       case 'play': this.playing = message.playing; break;
       case 'test': x.warps_set_test(message.index, message.value); break;
     }
@@ -89,7 +102,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
         let s = 0;
         if (voice && this.playing) {
           s = voice[this.position];
-          this.position = (this.position + 1) % voice.length;
+          if (++this.position >= this.loopEnd) this.position = this.loopStart;
         }
         s = Math.max(-1, Math.min(1, s));
         levels.inputPower += s * s;

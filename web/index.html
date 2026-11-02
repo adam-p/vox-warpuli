@@ -115,8 +115,9 @@
   .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .transport input[type=file] { display: none; }
   #clip-name { font-size: 0.7rem; color: var(--muted); flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
-  #position { width: 100%; height: 4px; background: var(--edge); border-radius: 2px; overflow: hidden; }
-  #position div { height: 100%; width: 0; background: var(--accent); }
+  #timeline { display: block; width: 100%; height: 56px; background: var(--ground); border: 1px solid var(--edge); border-radius: 6px; touch-action: pan-y; cursor: pointer; }
+  .loop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.7rem; color: var(--muted); }
+  #loop-text { flex: 1 1 12em; min-width: 0; }
   .volume { display: flex; align-items: center; gap: 10px; font-size: 0.72rem; color: var(--muted); }
   .volume input { flex: 1; min-width: 0; accent-color: var(--accent); }
 
@@ -225,10 +226,11 @@
       <select id="builtin" aria-label="Built-in voice"><option value="" hidden>uploaded</option></select>
       <label class="file">Upload<input id="upload" type="file" accept="audio/*"></label>
       <div id="clip-name">–</div>
-      <div id="position"><div></div></div>
     </div>
+    <canvas id="timeline" aria-label="The voice's waveform: drag across it to loop part of it, drag a loop's edge to move it, tap to jump"></canvas>
+    <div class="loop"><span id="loop-text">–</span><button id="loop-whole" hidden>Whole voice</button></div>
     <div class="volume"><span>volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></div>
-    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9. Built-in voices: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major. All CV inputs and input 1 are unpatched. The output is mono, in both ears.</p>
+    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9: the whole voice, or the part you drag across on its waveform (remembered for each voice). Built-in voices: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major. All CV inputs and input 1 are unpatched. The output is mono, in both ears.</p>
   </section>
 </main>
 
@@ -773,7 +775,7 @@
     clipped += m.levels.clipped;
     $('m-clipped').textContent = clipped;
     voicePosition = m.position;
-    if (voice) $('position').firstElementChild.style.width = `${100 * m.position / (voice.length / 32000)}%`;
+    drawTimeline();
   }
 
   // Copy settings: the page's state as text, to paste into a conversation
@@ -788,7 +790,8 @@
       lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
     });
     if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}`);
-    lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${playing ? '' : ' (paused)'}`);
+    const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
+    lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);
     for (const test of testSettings) lines.push(`test ${test.name}: ${test.value}`);
     return lines.join('\n');
   }
@@ -842,7 +845,109 @@
     send({type: 'voice', samples: voice});
     voiceName = name;
     $('clip-name').textContent = `${name} · ${(voice.length / 32000).toFixed(1)} s`;
+    peaks = null;
+    const stored = store.get(`loop:${name}`, null);
+    setLoop(Array.isArray(stored) && stored[1] <= voiceSeconds() ? stored : null);
   }
+
+  // The voice's timeline: its waveform, the loop window and the playhead.
+  // Drag across it for a loop window, drag a window's edge to move it, tap to
+  // jump (within the window).
+  let loop = null;   // [start, end] in seconds, or null for the whole voice.
+  let peaks = null;  // The voice's peak level in each column of the timeline.
+  const voiceSeconds = () => voice ? voice.length / 32000 : 0;
+  function setLoop(range) {
+    if (range && range[1] - range[0] < 0.1) return;
+    loop = range && !(range[0] <= 0 && range[1] >= voiceSeconds()) ? range : null;
+    const [start, end] = loop || [0, voiceSeconds()];
+    send({type: 'loop', start: Math.round(start * 32000), end: Math.round(end * 32000)});
+    store.set(`loop:${voiceName}`, loop);
+    $('loop-text').textContent = loop
+      ? `looping ${start.toFixed(2)} to ${end.toFixed(2)} s (${(end - start).toFixed(2)} s)`
+      : 'whole voice: drag across the waveform to loop part of it';
+    $('loop-whole').hidden = !loop;
+    drawTimeline();
+  }
+  function drawTimeline() {
+    const canvas = $('timeline');
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; peaks = null; }
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    if (!voice || !w) return;
+    if (!peaks) {
+      peaks = new Float32Array(w);
+      const per = voice.length / w;
+      for (let i = 0; i < w; ++i) {
+        let p = 0;
+        for (let j = Math.floor(i * per); j < Math.floor((i + 1) * per); ++j) p = Math.max(p, Math.abs(voice[j]));
+        peaks[i] = p / 0.9;
+      }
+    }
+    const x = (s) => s / voiceSeconds() * w;
+    const [start, end] = loop || [0, voiceSeconds()];
+    if (loop) {
+      g.globalAlpha = 0.18; g.fillStyle = css('--accent');
+      g.fillRect(x(start), 0, x(end) - x(start), h);
+      g.globalAlpha = 1;
+    }
+    const inside = css('--muted'), outside = css('--faint');
+    for (let i = 0; i < w; ++i) {
+      const half = Math.max(0.5, peaks[i] * h * 0.45);
+      g.fillStyle = i >= x(start) && i <= x(end) ? inside : outside;
+      g.fillRect(i, h / 2 - half, 1, 2 * half);
+    }
+    if (loop) {
+      g.fillStyle = css('--accent');
+      g.fillRect(x(start) - ratio, 0, 2 * ratio, h);
+      g.fillRect(x(end) - ratio, 0, 2 * ratio, h);
+    }
+    g.fillStyle = css('--ink');
+    g.fillRect(x(voicePosition) - 0.75 * ratio, 0, 1.5 * ratio, h);
+  }
+  const timeline = $('timeline');
+  let gesture = null;
+  const secondsAt = (e) => {
+    const r = timeline.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * voiceSeconds();
+  };
+  timeline.addEventListener('pointerdown', (e) => {
+    if (!voice) return;
+    timeline.setPointerCapture(e.pointerId);
+    const s = secondsAt(e);
+    const near = (edge) => loop && Math.abs(edge - s) / voiceSeconds() * timeline.clientWidth < 16;
+    gesture = {x: e.clientX, from: s, moved: false, edge: near(loop?.[0]) ? 0 : near(loop?.[1]) ? 1 : -1};
+  });
+  timeline.addEventListener('pointermove', (e) => {
+    if (!gesture) return;
+    if (Math.abs(e.clientX - gesture.x) > 6) gesture.moved = true;
+    if (!gesture.moved) return;
+    const s = secondsAt(e);
+    let next = [gesture.from, s];
+    if (gesture.edge >= 0) {
+      next = [...loop];
+      next[gesture.edge] = s;
+    }
+    if (next[0] > next[1]) {
+      next.reverse();
+      if (gesture.edge >= 0) gesture.edge = 1 - gesture.edge;
+    }
+    setLoop(next);
+  });
+  timeline.addEventListener('pointerup', (e) => {
+    if (gesture && !gesture.moved && voice) {
+      const [start, end] = loop || [0, voiceSeconds()];
+      const s = Math.max(start, Math.min(end, secondsAt(e)));
+      send({type: 'seek', position: Math.round(s * 32000)});
+      voicePosition = s;
+      drawTimeline();
+    }
+    gesture = null;
+  });
+  timeline.addEventListener('pointercancel', () => { gesture = null; });
+  $('loop-whole').addEventListener('click', () => setLoop(null));
+  window.addEventListener('resize', drawTimeline);
   const kVoices = {{VOICES}};
   for (const name of kVoices) $('builtin').append(new Option(name, name));
   $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
