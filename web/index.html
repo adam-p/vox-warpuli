@@ -44,6 +44,7 @@
   h1 { font-family: var(--label); font-weight: 600; font-size: 1.35rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
   #status { font-size: 0.7rem; color: var(--muted); flex: 1 1 8em; min-width: 0; }
   #status.error { color: var(--error); }
+  #settings-text { flex: 1 1 100%; min-width: 0; height: 9em; font: 0.75rem/1.4 var(--mono); color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; }
   button, label.file, select {
     font-family: var(--label); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase;
     color: var(--ink); background: var(--button); border: 1px solid var(--edge); border-radius: 6px;
@@ -135,6 +136,8 @@
     <div id="status">fork {{FORK_COMMIT}}</div>
     <button id="play">Play</button>
     <button id="mute" aria-pressed="false">Mute</button>
+    <button id="copy">Copy settings</button>
+    <textarea id="settings-text" readonly hidden aria-label="Settings"></textarea>
   </header>
 
   <section aria-label="Controls">
@@ -406,6 +409,8 @@
   }
   stripInput($('timbre-strip'), 3, (x) => setPot(3, x));
 
+  let testSettings = [];  // Each test control's name and current value, as shown.
+
   // A variant's test controls (VARIANT_TESTS in warps_web.cc): a slider from
   // 0 to 1, or for "name:option,option,..." buttons sending the option's index.
   function buildTests(spec) {
@@ -413,6 +418,10 @@
     box.innerHTML = '';
     const tests = spec.split(';').filter((t) => t);
     $('tests').hidden = !tests.length;
+    testSettings = tests.map((test) => {
+      const [name, options] = test.split(':');
+      return {name, value: options ? options.split(',')[0] : '0.000'};
+    });
     tests.forEach((test, index) => {
       const [name, options] = test.split(':');
       const label = document.createElement('span');
@@ -427,6 +436,7 @@
           b.setAttribute('aria-pressed', String(i === 0));
           b.addEventListener('click', () => {
             row.querySelectorAll('button').forEach((other) => other.setAttribute('aria-pressed', String(other === b)));
+            testSettings[index].value = option;
             send({type: 'test', index, value: i});
           });
           row.appendChild(b);
@@ -444,6 +454,7 @@
         value.textContent = '0.000';
         input.addEventListener('input', () => {
           value.textContent = Number(input.value).toFixed(3);
+          testSettings[index].value = value.textContent;
           send({type: 'test', index, value: Number(input.value)});
         });
         box.append(input, value);
@@ -761,8 +772,40 @@
     meter('m-output', m.levels.outputRms, m.levels.outputPeak);
     clipped += m.levels.clipped;
     $('m-clipped').textContent = clipped;
+    voicePosition = m.position;
     if (voice) $('position').firstElementChild.style.width = `${100 * m.position / (voice.length / 32000)}%`;
   }
+
+  // Copy settings: the page's state as text, to paste into a conversation
+  // about it (the raw knob positions reproduce it in web/render.mjs). Shown in
+  // a text box to copy by hand if the clipboard refuses.
+  function settingsText() {
+    const lines = [`${document.title}, fork {{FORK_COMMIT}}`];
+    const names = ['Level 1', 'Level 2', 'Algorithm', 'Timbre'];
+    pots.forEach((v, i) => {
+      let shown = knobs[i].value.textContent;
+      if (i === 2 && d) shown = `${d.freeze ? 'freeze' : kModels[d.voice_model]}, ${shown}`;
+      lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
+    });
+    if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}`);
+    lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${playing ? '' : ' (paused)'}`);
+    for (const test of testSettings) lines.push(`test ${test.name}: ${test.value}`);
+    return lines.join('\n');
+  }
+  $('copy').addEventListener('click', () => {
+    const text = settingsText();
+    const shown = $('settings-text');
+    const fallback = () => { shown.value = text; shown.hidden = false; shown.select(); setStatus('select the settings below and copy them'); };
+    try {
+      navigator.clipboard.writeText(text).then(() => {
+        shown.hidden = true;
+        $('copy').textContent = 'Copied';
+        setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 1500);
+      }, fallback);
+    } catch (e) {
+      fallback();
+    }
+  });
   function frame() {
     if (d) { drawPitch(); drawSpectrum(); }
     requestAnimationFrame(frame);
@@ -770,6 +813,8 @@
 
   // Voice.
   let voice = null;
+  let voiceName = '';
+  let voicePosition = 0;  // Seconds into the voice.
   let playing = false;
   async function to32k(buffer) {
     let samples;
@@ -795,6 +840,7 @@
   async function loadVoice(bytes, name) {
     voice = await to32k(await context.decodeAudioData(bytes));
     send({type: 'voice', samples: voice});
+    voiceName = name;
     $('clip-name').textContent = `${name} · ${(voice.length / 32000).toFixed(1)} s`;
   }
   const kVoices = {{VOICES}};
