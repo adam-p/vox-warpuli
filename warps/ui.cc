@@ -92,10 +92,11 @@ void Ui::Poll() {
     case UI_MODE_NORMAL:
       {
         // Main LED: blue when frozen, otherwise the voice model's colour,
-        // most with the variation: the vocoder green, dimming as the ring
-        // modulation rises; pitch follow from yellow (no snap) to red (full
-        // snap); the choir magenta; LPC-10 white; the whisper cyan,
-        // brightening as it becomes pitched.
+        // some with the variation: the vocoder green, dimming as the ring
+        // modulation rises; the channel vocoder lime; pitch follow from
+        // yellow (no snap) to red (full snap); the choir magenta; the chords
+        // violet; the formant filter white; the whisper cyan, brightening as
+        // it becomes pitched.
         const Parameters& p = modulator_->parameters();
         uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
         if (p.freeze) {
@@ -105,13 +106,19 @@ void Ui::Poll() {
             case VOICE_MODEL_VOCODER:
               leds_.set_main(0, 255 - variation * 3 / 4, 0);
               break;
+            case VOICE_MODEL_CHANNEL_VOCODER:
+              leds_.set_main(128, 255, 0);
+              break;
             case VOICE_MODEL_PITCH_FOLLOW:
               leds_.set_main(255, 255 - variation, 0);
               break;
             case VOICE_MODEL_CHOIR:
               leds_.set_main(255, 0, 255);
               break;
-            case VOICE_MODEL_LPC10:
+            case VOICE_MODEL_CHORDS:
+              leds_.set_main(128, 0, 255);
+              break;
+            case VOICE_MODEL_FORMANT_FILTER:
               leds_.set_main(255, 255, 255);
               break;
             case VOICE_MODEL_WHISPER:

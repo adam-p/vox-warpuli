@@ -38,18 +38,25 @@
 // their centre) become a grain, which is overlap-added every
 // Settings::freeze_period samples as the excitation, at the carrier's level.
 //
-// LPC-10 resynthesis (Settings::lpc10_order), after the speech chips of the
-// Speak & Spell (TI TMS5100/5220): the modulator is also analyzed at 8 kHz
-// with up to kLpc10MaxOrder coefficients and no lag window, so that high
-// orders follow the voice's harmonics as well as its formants. The excitation
-// is low-passed, decimated to 8 kHz and shaped with the first lpc10_order
-// coefficients. Settings::lpc10_fidelity runs from the chips' sound
-// (coefficients quantized to their bit depths, frames of kLpc10FrameHops hops,
-// 24 ms, and each output sample held, with no reconstruction filter) to
-// unquantized coefficients, frames of one hop and a reconstructed output. A
-// leveler holds the output at the power that the frames predict: with sharp
-// harmonic peaks, the level otherwise depends on whether the carrier's
-// harmonics land on the voice's.
+// The formant filter (Settings::formant_filter): in place of the whole
+// envelope, two resonators at the voice's first two formants. Every hop,
+// Analyze() finds F1 and F2 from the roots of an order-kFormantOrder model
+// at 8 kHz (the modulator low-passed and decimated, analyzed without formant
+// shift and without a lag window): the lowest two narrow resonances
+// (bandwidth under kMaxFormantBandwidthHz), F1 from 200 Hz to 1.1 kHz, F2
+// above it to 3.2 kHz; then moved by the formant shift; held through unvoiced
+// and quiet frames. Process() shapes the excitation with two resonators at
+// those frequencies, each two state-variable band-passes in series (peak gain
+// 1, falling 12 dB an octave away from the band), weighted by the vocoder's
+// envelope's height at each; unvoiced frames (consonants) take the same path,
+// the excitation being noise there. The result is de-emphasized and held at
+// the vocoder's own output power (20 ms averages, within
+// +-kFormantLevelerMax). Over Settings::formant_overtone, from a talking
+// filter (0) to overtone singing (1): F1's Q rises from 3 to 8, F2's from 4
+// to the Q at which its band is a tenth of the note's frequency wide, and by
+// 0.6 F2 snaps to a harmonic of the note (second or higher) and is raised by
+// up to kOvertoneBoostDb; the harmonic is the nearest once F2 has moved more
+// than kHarmonicHysteresis harmonics from the last.
 //
 // The work is split as the firmware runs it. Process() runs in the audio
 // interrupt: it synthesizes every sample and collects the inputs in hops.
@@ -64,10 +71,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 
 #include "stmlib/dsp/dsp.h"
+#include "stmlib/dsp/filter.h"
 
 namespace warps {
 
@@ -75,11 +84,9 @@ const int kMaxOrder = 64;
 const int kHop = 256;
 const int kWindow = 768;
 constexpr float kMinFrequencyScale = 0.5f;
-const int kLpc10Decimation = 4;  // 8 kHz at 32 kHz.
-const int kLpc10Hop = kHop / kLpc10Decimation;
-const int kLpc10Window = kWindow / kLpc10Decimation;
-const int kLpc10MaxOrder = 64;
-const int kLpc10FrameHops = 3;
+const int kFormantDecimation = 4;  // 8 kHz at 32 kHz, for the formant filter.
+const int kFormantHop = kHop / kFormantDecimation;
+const int kFormantWindow = kWindow / kFormantDecimation;
 constexpr float kMaxFrequencyScale = 2.0f;
 
 // Fourth-order Butterworth low-pass (two biquads, bilinear transform), the
@@ -127,6 +134,8 @@ struct LpcFrame {
   float rms;               // RMS of the input.
   float emphasized_rms;    // RMS of the pre-emphasized input.
   float noise;             // 0 = voiced, 1 = unvoiced.
+  float formant_hz[2];        // The formant filter's F1 and F2.
+  float formant_amplitude[2]; // The envelope's height at each, 1 / |A|.
 };
 
 // Levinson-Durbin recursion: r[0..order] -> k[1..order]. Returns the
@@ -276,11 +285,14 @@ class LpcVocoder {
                                   // 0 = low-pass. 0.25 matches the Warps
                                   // filter bank's spectral balance.
     float dispersion = 0.0f;      // All-pass smearing of the excitation, 0..1.
-    int lpc10_order = 0;          // 1 to kLpc10MaxOrder: LPC-10 resynthesis
-                                  // with this many coefficients; 0: off.
-    float lpc10_fidelity = 0.0f;  // LPC-10, 0: the chips' coefficients,
-                                  // frames and held output; 1: unquantized,
-                                  // 8 ms frames, reconstructed.
+    bool synthesize = true;       // False: the hops are collected (for the
+                                  // pitch tracker), but neither analyzed
+                                  // nor made into a voice (the output is
+                                  // silent).
+    bool formant_filter = false;  // Two resonators in place of the envelope.
+    float formant_overtone = 0.0f;  // 0: talking filter; 1: overtone singing.
+    float formant_period = 160.0f;  // The note's period, in samples, whose
+                                    // harmonics F2 snaps to.
   };
 
   void Init(float sample_rate, int modulator_order, int carrier_order,
@@ -290,21 +302,9 @@ class LpcVocoder {
     carrier_order_ = carrier_order;
     modulator_analyzer_.Init(sample_rate, modulator_order, lag_window_hz, true);
     carrier_analyzer_.Init(sample_rate, carrier_order, lag_window_hz, false);
-    lpc10_analyzer_.Init(sample_rate / kLpc10Decimation, kLpc10MaxOrder, 0.0f, false);
-    lpc10_input_low_pass_.Init(kLpc10LowPassHz, sample_rate);
-    lpc10_excitation_low_pass_.Init(kLpc10LowPassHz, sample_rate);
-    lpc10_reconstruction_.Init(kLpc10ReconstructionHz, sample_rate);
-    lpc10_expected_power_ = lpc10_output_power_ = 0.0f;
-    lpc10_power_gain_ = 1.0f;
-    lpc10_level_ = lpc10_previous_level_ = 1.0f;
-    lpc10_output_gain_ = kLpc10OutputGain;
-    lpc10_analyzed_ = lpc10_current_ = lpc10_previous_ = LpcFrame();
-    std::fill(lpc10_k_, lpc10_k_ + kLpc10MaxOrder + 1, 0.0f);
-    std::fill(lpc10_state_, lpc10_state_ + kLpc10MaxOrder + 1, 0.0f);
-    lpc10_gain_ = lpc10_previous_gain_ = 0.0f;
-    lpc10_de_emphasis_state_ = lpc10_held_ = 0.0f;
-    lpc10_frame_hop_ = 0;
-    lpc10_phase_ = 0;
+    formant_analyzer_.Init(sample_rate / kFormantDecimation, kFormantOrder, 0.0f, false);
+    formant_input_low_pass_.Init(kFormantLowPassHz, sample_rate);
+    formant_model_ = LpcFrame();
     current_ = previous_ = carrier_current_ = carrier_previous_ = LpcFrame();
     std::fill(frozen_window_, frozen_window_ + kFrozenLength, 0.0f);
     frozen_period_ = 0.0f;
@@ -334,9 +334,30 @@ class LpcVocoder {
     analysis_slot_ = 0;
     analysis_formant_shift_ = 1.0f;
     analysis_freeze_ = false;
-    analysis_lpc10_ = false;
-    analysis_lpc10_fidelity_ = 0.0f;
+    analysis_synthesize_ = true;
     peak_rms_ = 0.0f;
+    analysis_formants_ = false;
+    formant_hz_[0] = 500.0f;
+    formant_hz_[1] = 1500.0f;
+    formant_amplitude_[0] = formant_amplitude_[1] = 1.0f;
+    for (LpcFrame* f : { &analyzed_, &current_, &previous_ }) {
+      std::copy(formant_hz_, formant_hz_ + 2, f->formant_hz);
+      std::copy(formant_amplitude_, formant_amplitude_ + 2, f->formant_amplitude);
+    }
+    ResetFormantRoots();
+    for (int i = 0; i < 2; ++i) {
+      formant_resonator_[i][0].Init();
+      formant_resonator_[i][1].Init();
+      formant_gain_[i] = 0.0f;
+      formant_q_[i] = 1.0f;
+    }
+    formant_overtone_ = 0.0f;
+    formant_harmonic_ = 0.0f;
+    formant_played_hz_ = 0.0f;
+    formant_note_hz_ = 0.0f;
+    formant_de_emphasis_state_ = 0.0f;
+    formant_power_ = vocoder_power_ = 0.0f;
+    formant_leveler_ = 1.0f;
     analysis_pending_.store(false);
   }
 
@@ -350,6 +371,14 @@ class LpcVocoder {
       hop_carrier_[collecting_][position_] = carrier[n];
       float carrier_pre_emphasized = carrier[n] - 0.95f * carrier_pre_emphasis_state_;
       carrier_pre_emphasis_state_ = carrier[n];
+      if (!s.synthesize) {
+        out[n] = 0.0f;
+        if (++position_ == kHop) {
+          position_ = 0;
+          StartHop(s);
+        }
+        continue;
+      }
 
       // Reflection coefficients step once per sub-block, reaching the current
       // frame on the last one; levels below are interpolated per sample.
@@ -361,15 +390,7 @@ class LpcVocoder {
         for (int i = 1; i <= modulator_order_; ++i) {
           modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
         }
-        float t_lpc10 = std::min(1.0f,
-            float(lpc10_frame_hop_ * kHop + position_ + kCoefficientSubBlock) /
-            (Lpc10FrameHops(s.lpc10_fidelity) * kHop));
-        float error_ratio = 1.0f;
-        for (int i = 1; i <= s.lpc10_order; ++i) {
-          lpc10_k_[i] = Lerp(lpc10_previous_.k[i], lpc10_current_.k[i], t_lpc10);
-          error_ratio *= 1.0f - lpc10_k_[i] * lpc10_k_[i];
-        }
-        lpc10_power_gain_ = 1.0f / std::max(error_ratio, 1e-6f);
+        if (s.formant_filter) TuneFormants(t_k, s);
       }
       float t = (position_ + 1.0f) / kHop;
       float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
@@ -396,20 +417,12 @@ class LpcVocoder {
       e = e * sqrtf(1.0f - noise_amount) + noise * sqrtf(noise_amount);
       e = Disperse(e, 0.75f * s.dispersion);
 
-      // 3. Shape with the modulator's envelope, then undo pre-emphasis. For
-      // LPC-10, at 8 kHz: every kLpc10Decimation samples, the low-passed
-      // excitation with the LPC-10 frame, held until the next (and
-      // low-passed, with fidelity).
-      float voice;
-      float lpc10_excitation = lpc10_excitation_low_pass_.Process(e);
-      if (s.lpc10_order) {
-        voice = Lpc10Voice(lpc10_excitation, t, s);
-      } else {
-        float y = Synthesize(e * modulator_gain, modulator_k_);
-        de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
-        voice = de_emphasis_state_;
-      }
-      lpc10_phase_ = (lpc10_phase_ + 1) % kLpc10Decimation;
+      // 3. Shape with the modulator's envelope, then undo pre-emphasis; or,
+      // for the formant filter, with two resonators.
+      float y = Synthesize(e * modulator_gain, modulator_k_);
+      de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
+      float voice = de_emphasis_state_;
+      if (s.formant_filter) voice = FormantVoice(e * modulator_gain, voice);
 
       // 4. Tone: first-order high shelf. Whitening removed the carrier's own
       // high-frequency roll-off; this restores as much of it as wanted.
@@ -439,6 +452,13 @@ class LpcVocoder {
   // reads a hop buffer that is being overwritten.
   void Analyze(float pitch_hz) {
     const int slot = analysis_slot_;
+    if (!analysis_synthesize_) {
+      // No voice: the analyzers keep only their history.
+      modulator_analyzer_.Push(hop_modulator_[slot]);
+      carrier_analyzer_.Push(hop_carrier_[slot]);
+      analysis_pending_.store(false, std::memory_order_release);
+      return;
+    }
     if (analysis_freeze_) {
       modulator_analyzer_.Push(hop_modulator_[slot]);
       modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
@@ -459,16 +479,17 @@ class LpcVocoder {
       }
     }
     carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
-    float decimated[kLpc10Hop];
+    float decimated[kFormantHop];
     for (int i = 0; i < kHop; ++i) {
-      float x = lpc10_input_low_pass_.Process(hop_modulator_[slot][i]);
-      if (i % kLpc10Decimation == kLpc10Decimation - 1) decimated[i / kLpc10Decimation] = x;
+      float x = formant_input_low_pass_.Process(hop_modulator_[slot][i]);
+      if (i % kFormantDecimation == kFormantDecimation - 1) decimated[i / kFormantDecimation] = x;
     }
-    if (analysis_lpc10_) {
-      lpc10_analyzer_.Analyze(decimated, analysis_formant_shift_, &lpc10_analyzed_);
-      QuantizeLpc10(&lpc10_analyzed_, analysis_lpc10_fidelity_);
+    if (analysis_formants_) {
+      // Unshifted, for the formants' ranges; FindFormants() shifts them.
+      formant_analyzer_.Analyze(decimated, 1.0f, &formant_model_);
+      FindFormants(formant_model_, &analyzed_);
     } else {
-      lpc10_analyzer_.Push(decimated);
+      formant_analyzer_.Push(decimated);
     }
     analysis_pending_.store(false, std::memory_order_release);
   }
@@ -484,22 +505,30 @@ class LpcVocoder {
   static constexpr float kFreezeLevel = 0.5f;    // -6 dB.
   static constexpr float kPeakDecay = 0.99f;     // -11 dB per second.
   static constexpr float kWhiteningAverage = 0.08f;  // About 100 ms.
-  static constexpr float kLpc10LowPassHz = 3400.0f;
-  // The excitation low-passed to kLpc10LowPassHz keeps about 3.4 / 16 of its
-  // power: brought back to that of a flat excitation at 8 kHz.
-  static constexpr float kLpc10ExcitationGain = 2.17f;
-  // To the vocoder's level, as measured on a voice at high orders; low
-  // orders come out louder, by up to kLpc10LowOrderDb at a fidelity of 0
-  // (order 3 in VOICE_MODEL_LPC10), which is taken off up to a fidelity of
-  // kLpc10LowOrderFidelity.
-  static constexpr float kLpc10OutputGain = 1.03f;
-  static constexpr float kLpc10LowOrderDb = 3.7f;
-  static constexpr float kLpc10LowOrderFidelity = 0.45f;
-  static constexpr float kLpc10GainStepDb = 2.0f;  // Energy quantization.
-  static constexpr float kLpc10ReconstructionHz = 3800.0f;
-  // The leveler's correction, at most this either way.
-  static constexpr float kLpc10MaxLevel = 4.0f;
+  // The formant filter's analysis: the anti-aliasing low-pass before
+  // decimating to 8 kHz.
+  static constexpr float kFormantLowPassHz = 3400.0f;
   static_assert(kHop % kCoefficientSubBlock == 0, "kHop must be a multiple of the sub-block");
+  // The formant filter. Formants are the roots of a model of this order at
+  // 8 kHz (five resonances), narrower than kMaxFormantBandwidthHz.
+  static const int kFormantOrder = 10;
+  static constexpr float kMaxFormantBandwidthHz = 500.0f;
+  static const int kFormantIterations = 30;
+  static constexpr float kFormantMinRms = 0.003f;  // -50 dBFS.
+  // At the end of Timbre, F2's band is this fraction of the note's
+  // frequency wide.
+  static constexpr float kOvertoneBandwidth = 0.1f;
+  static constexpr float kMaxFormantQ = 200.0f;
+  static constexpr float kOvertoneBoostDb = 9.0f;  // F2's, at full overtone.
+  // How far F2 moves, in harmonics, before it snaps to another.
+  static constexpr float kHarmonicHysteresis = 0.8f;
+  // Each resonator's two band-passes in series have this fraction of its Q,
+  // so that the pair's -3 dB band is as wide as one band-pass's at that Q:
+  // sqrt(sqrt(2) - 1).
+  static constexpr float kSeriesQ = 0.6436f;
+  static constexpr float kFormantLevelerMax = 100.0f;  // 40 dB.
+  // To the vocoder's loudness (LUFS), the leveler matching power.
+  static constexpr float kFormantOutputGain = 1.0f;
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -510,28 +539,6 @@ class LpcVocoder {
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     bool analyzed = !analysis_pending_.load(std::memory_order_acquire);
-    if (++lpc10_frame_hop_ >= Lpc10FrameHops(s.lpc10_fidelity)) {
-      lpc10_frame_hop_ = 0;
-      lpc10_previous_ = lpc10_current_;
-      // The frame analyzed from the hop before last, or, if the analysis is
-      // late, the current one again.
-      if (analyzed) lpc10_current_ = lpc10_analyzed_;
-    }
-    if (s.lpc10_order) {
-      lpc10_previous_gain_ = Lpc10Gain(lpc10_previous_, s.lpc10_order);
-      lpc10_gain_ = Lpc10Gain(lpc10_current_, s.lpc10_order);
-      float trim = std::max(0.0f, 1.0f - s.lpc10_fidelity / kLpc10LowOrderFidelity);
-      lpc10_output_gain_ = kLpc10OutputGain * powf(10.0f, -kLpc10LowOrderDb * trim / 20.0f);
-    }
-    // The leveler: the hop's output power against the frames' prediction
-    // (the excitation's power times the filter's power gain for white
-    // excitation) sets the next hop's correction.
-    lpc10_previous_level_ = lpc10_level_;
-    if (lpc10_expected_power_ > 1e-10f && lpc10_output_power_ > 1e-10f) {
-      lpc10_level_ = std::max(1.0f / kLpc10MaxLevel, std::min(kLpc10MaxLevel,
-          sqrtf(lpc10_expected_power_ / lpc10_output_power_)));
-    }
-    lpc10_expected_power_ = lpc10_output_power_ = 0.0f;
     if (analyzed) {
       current_ = analyzed_;
       carrier_current_ = carrier_analyzed_;
@@ -559,8 +566,8 @@ class LpcVocoder {
     }
     analysis_formant_shift_ = s.formant_shift;
     analysis_freeze_ = s.freeze;
-    analysis_lpc10_ = s.lpc10_order;
-    analysis_lpc10_fidelity_ = s.lpc10_fidelity;
+    analysis_synthesize_ = s.synthesize;
+    analysis_formants_ = s.formant_filter;
     analysis_slot_ = collecting_;
     collecting_ ^= 1;
     analysis_pending_.store(true, std::memory_order_release);
@@ -578,64 +585,6 @@ class LpcVocoder {
       x = y;
     }
     return x;
-  }
-
-  // A frame's prediction error at `order` coefficients, from its error at
-  // all of them, quantized in kLpc10GainStepDb steps.
-  static float Lpc10Gain(const LpcFrame& frame, int order) {
-    float error_ratio = 1.0f;
-    for (int i = order + 1; i <= kLpc10MaxOrder; ++i) {
-      error_ratio *= 1.0f - frame.k[i] * frame.k[i];
-    }
-    float gain = frame.gain / sqrtf(std::max(error_ratio, 1e-6f));
-    float steps = roundf(20.0f * log10f(std::max(gain, 1e-6f)) / kLpc10GainStepDb);
-    return powf(10.0f, steps * kLpc10GainStepDb / 20.0f);
-  }
-
-  // LPC-10 frames of kLpc10FrameHops hops below a fidelity of 0.5, then 2,
-  // then 1 from 0.8.
-  static int Lpc10FrameHops(float fidelity) {
-    return fidelity < 0.5f ? kLpc10FrameHops : fidelity < 0.8f ? 2 : 1;
-  }
-
-  // The LPC-10 voice. t: the position in the hop.
-  float Lpc10Voice(float excitation, float t, const Settings& s) {
-    if (lpc10_phase_ == 0) {
-      float t_lpc10 = std::min(1.0f, float(lpc10_frame_hop_ * kHop + position_ + 1) /
-          (Lpc10FrameHops(s.lpc10_fidelity) * kHop));
-      float gain = Lerp(lpc10_previous_gain_, lpc10_gain_, t_lpc10);
-      float x = excitation * gain * kLpc10ExcitationGain;
-      float y = SynthesisLattice(x, lpc10_k_, s.lpc10_order, lpc10_state_);
-      lpc10_expected_power_ += x * x * lpc10_power_gain_;
-      lpc10_output_power_ += y * y;
-      lpc10_de_emphasis_state_ = y + 0.95f * lpc10_de_emphasis_state_;
-      lpc10_held_ = lpc10_de_emphasis_state_ * lpc10_output_gain_ *
-          Lerp(lpc10_previous_level_, lpc10_level_, t);
-    }
-    // Held, crossfading to reconstructed from a fidelity of 0.4 to 0.9.
-    float reconstructed = lpc10_reconstruction_.Process(lpc10_held_);
-    float smooth = std::max(0.0f, std::min(1.0f, (s.lpc10_fidelity - 0.4f) / 0.5f));
-    return lpc10_held_ + smooth * (reconstructed - lpc10_held_);
-  }
-
-  // The TMS5220's bit depths for its ten reflection coefficients (5, 5, 4,
-  // 4, 4, 4, 4, 3, 3, 3), and 3 beyond, each quantized uniformly in arcsine
-  // (the chips' tables are denser near +-1), with a level at zero, so that a
-  // coefficient the voice does not need adds nothing, and as many either side
-  // as the bits allow short of |k| = 1 (one code is unused). Above a fidelity
-  // of 0.3, up to 8 bits more; unquantized at 1.
-  static void QuantizeLpc10(LpcFrame* frame, float fidelity) {
-    float extra_bits = 8.0f * std::max(0.0f, (fidelity - 0.3f) / 0.7f);
-    if (extra_bits >= 8.0f) return;
-    float scale = exp2f(extra_bits);
-    for (int i = 1; i <= kLpc10MaxOrder; ++i) {
-      float levels = (i <= 2 ? 32 : i <= 7 ? 16 : 8) * scale;
-      float step = float(M_PI) / levels;
-      int largest = static_cast<int>(levels / 2 - 0.5f);
-      int level = static_cast<int>(roundf(asinf(frame->k[i]) / step));
-      level = std::max(-largest, std::min(largest, level));
-      frame->k[i] = sinf(level * step);
-    }
   }
 
   // Lattice FIR: e = A(z) x.
@@ -719,24 +668,180 @@ class LpcVocoder {
     return x;
   }
 
+  // The roots' starting points: a circle of radius 0.9, turned off the axis.
+  void ResetFormantRoots() {
+    for (int i = 0; i < kFormantOrder; ++i) {
+      formant_roots_[i] = std::polar(0.9f, 2.0f * float(M_PI) * i / kFormantOrder + 0.4f);
+    }
+  }
+
+  // Analyze() side, for the formant filter: F1 and F2 from the roots of
+  // A(z) of the first kFormantOrder coefficients of `model` (8 kHz), by the
+  // Durand-Kerner iteration from the last hop's roots; the lowest narrow
+  // resonance from 200 Hz to 1.1 kHz, and the next at least 20% above it, to
+  // 3.2 kHz; then moved by the formant shift. Their amplitudes: the height of
+  // `frame`'s envelope there. Held through unvoiced and quiet frames, and when
+  // either is missing.
+  void FindFormants(const LpcFrame& model, LpcFrame* frame) {
+    if (frame->noise < 0.5f && frame->rms > kFormantMinRms) {
+      float a[kFormantOrder + 1];
+      StepUp(model.k, kFormantOrder, a);
+      typedef std::complex<float> Complex;
+      Complex* z = formant_roots_;
+      for (int iteration = 0; iteration < kFormantIterations; ++iteration) {
+        float largest = 0.0f;
+        for (int i = 0; i < kFormantOrder; ++i) {
+          Complex p = 1.0f;
+          for (int j = 1; j <= kFormantOrder; ++j) p = p * z[i] + a[j];
+          Complex d = 1.0f;
+          for (int j = 0; j < kFormantOrder; ++j) {
+            if (j != i) d *= z[i] - z[j];
+          }
+          Complex step = p / d;
+          z[i] -= step;
+          largest = std::max(largest, std::abs(step));
+        }
+        if (largest < 1e-5f) break;
+      }
+      // Narrow resonances, in rising frequency.
+      const float rate = sample_rate_ / kFormantDecimation;
+      float hz[kFormantOrder];
+      int count = 0;
+      bool finite = true;
+      for (int i = 0; i < kFormantOrder; ++i) {
+        finite = finite && std::isfinite(z[i].real()) && std::isfinite(z[i].imag());
+        float radius = std::abs(z[i]);
+        if (z[i].imag() <= 0.0f || radius <= 0.0f || radius >= 1.0f) continue;
+        float bandwidth = -logf(radius) * rate / float(M_PI);
+        if (bandwidth > kMaxFormantBandwidthHz) continue;
+        float f = std::arg(z[i]) * rate / (2.0f * float(M_PI));
+        int n = count++;
+        while (n > 0 && hz[n - 1] > f) {
+          hz[n] = hz[n - 1];
+          --n;
+        }
+        hz[n] = f;
+      }
+      if (!finite) ResetFormantRoots();
+      float f1 = 0.0f, f2 = 0.0f;
+      for (int i = 0; i < count; ++i) {
+        if (f1 == 0.0f) {
+          if (hz[i] >= 200.0f && hz[i] <= 1100.0f) f1 = hz[i];
+        } else if (hz[i] >= 1.2f * f1 && hz[i] <= 3200.0f) {
+          f2 = hz[i];
+          break;
+        }
+      }
+      if (finite && f1 > 0.0f && f2 > 0.0f) {
+        formant_hz_[0] = f1 * analysis_formant_shift_;
+        formant_hz_[1] = f2 * analysis_formant_shift_;
+        float envelope[kMaxOrder + 1];
+        StepUp(frame->k, modulator_order_, envelope);
+        for (int i = 0; i < 2; ++i) {
+          formant_amplitude_[i] = 1.0f / std::max(1e-6f,
+              Magnitude(envelope, modulator_order_, 2.0f * float(M_PI) * formant_hz_[i] / sample_rate_));
+        }
+      }
+    }
+    std::copy(formant_hz_, formant_hz_ + 2, frame->formant_hz);
+    std::copy(formant_amplitude_, formant_amplitude_ + 2, frame->formant_amplitude);
+  }
+
+  // The step-up recursion: k[1..order] -> a[0..order], A(z) = 1 + a1 z^-1 + ...
+  static void StepUp(const float* k, int order, float* a) {
+    float previous[kMaxOrder + 1];
+    a[0] = 1.0f;
+    for (int i = 1; i <= order; ++i) {
+      std::copy(a, a + i, previous);
+      a[i] = k[i];
+      for (int j = 1; j < i; ++j) a[j] = previous[j] + k[i] * previous[i - j];
+    }
+  }
+
+  // |A(e^jw)|.
+  static float Magnitude(const float* a, int order, float w) {
+    float re = 0.0f, im = 0.0f;
+    for (int j = 0; j <= order; ++j) {
+      re += a[j] * cosf(w * j);
+      im -= a[j] * sinf(w * j);
+    }
+    return sqrtf(re * re + im * im);
+  }
+
+  // Once per sub-block: the resonators at the formants interpolated t of the
+  // way through the hop, shaped by Settings::formant_overtone.
+  void TuneFormants(float t, const Settings& s) {
+    float overtone = s.formant_overtone;
+    float note_hz = sample_rate_ / std::max(s.formant_period, 2.0f);
+    float f1 = Lerp(previous_.formant_hz[0], current_.formant_hz[0], t);
+    float f2 = Lerp(previous_.formant_hz[1], current_.formant_hz[1], t);
+    float snap = std::min(1.0f, overtone / 0.6f);
+    snap = snap * snap * (3.0f - 2.0f * snap);
+    float ratio = f2 / note_hz;
+    if (fabsf(ratio - formant_harmonic_) > kHarmonicHysteresis) {
+      formant_harmonic_ = roundf(ratio);
+    }
+    float harmonic = std::max(2.0f, formant_harmonic_) * note_hz;
+    float played = f2 * powf(harmonic / f2, snap);
+    played = std::min(played, 0.45f * sample_rate_);
+    float narrow = std::max(4.0f, played / (kOvertoneBandwidth * note_hz));
+    formant_q_[0] = 3.0f * powf(8.0f / 3.0f, overtone);
+    formant_q_[1] = std::min(kMaxFormantQ, 4.0f * powf(narrow / 4.0f, overtone));
+    formant_overtone_ = overtone;
+    formant_played_hz_ = played;
+    formant_note_hz_ = note_hz;
+    const float hz[2] = { f1, played };
+    for (int i = 0; i < 2; ++i) {
+      formant_resonator_[i][0].set_f_q<stmlib::FREQUENCY_ACCURATE>(
+          hz[i] / sample_rate_, kSeriesQ * formant_q_[i]);
+      formant_resonator_[i][1].set(formant_resonator_[i][0]);
+    }
+    formant_gain_[0] = Lerp(previous_.formant_amplitude[0], current_.formant_amplitude[0], t);
+    formant_gain_[1] = Lerp(previous_.formant_amplitude[1], current_.formant_amplitude[1], t) *
+        powf(10.0f, kOvertoneBoostDb * snap / 20.0f);
+  }
+
+  // The formant filter's voice, from the excitation, held at the power of the
+  // vocoder's voice.
+  float FormantVoice(float e, float vocoder) {
+    using stmlib::FILTER_MODE_BAND_PASS_NORMALIZED;
+    float y = 0.0f;
+    for (int i = 0; i < 2; ++i) {
+      y += formant_gain_[i] * formant_resonator_[i][1].Process<FILTER_MODE_BAND_PASS_NORMALIZED>(
+          formant_resonator_[i][0].Process<FILTER_MODE_BAND_PASS_NORMALIZED>(e));
+    }
+    // The gains are the pre-emphasized envelope's heights: de-emphasized, as
+    // the vocoder's voice.
+    formant_de_emphasis_state_ = y + 0.95f * formant_de_emphasis_state_;
+    y = formant_de_emphasis_state_;
+    const float c = 1.0f / (0.02f * sample_rate_);
+    formant_power_ += c * (y * y - formant_power_);
+    vocoder_power_ += c * (vocoder * vocoder - vocoder_power_);
+    if (vocoder_power_ > 1e-12f && formant_power_ > 1e-14f) {
+      formant_leveler_ = std::max(1.0f / kFormantLevelerMax, std::min(kFormantLevelerMax,
+          sqrtf(vocoder_power_ / formant_power_)));
+    }
+    return y * formant_leveler_ * kFormantOutputGain;
+  }
+
   float sample_rate_;
   int modulator_order_;
   int carrier_order_;
   LpcAnalyzer<kHop, kWindow> modulator_analyzer_;
   LpcAnalyzer<kHop, kWindow> carrier_analyzer_;
-  LpcAnalyzer<kLpc10Hop, kLpc10Window> lpc10_analyzer_;
-  ButterworthLowPass lpc10_input_low_pass_;  // Analyze() side.
+  LpcAnalyzer<kFormantHop, kFormantWindow> formant_analyzer_;  // 8 kHz.
+  ButterworthLowPass formant_input_low_pass_;  // Analyze() side.
 
   // Written by Analyze(), read by StartHop() while no analysis is pending.
-  LpcFrame analyzed_, carrier_analyzed_, lpc10_analyzed_;
+  LpcFrame analyzed_, carrier_analyzed_;
+  LpcFrame formant_model_;  // Analyze() side: the formant analyzer's.
   float hop_modulator_[2][kHop];
   float hop_carrier_[2][kHop];
   int collecting_;     // Hop buffer that Process() fills.
   int analysis_slot_;  // Hop buffer that Analyze() reads.
   float analysis_formant_shift_;  // Settings::formant_shift for Analyze().
   bool analysis_freeze_;          // Settings::freeze for Analyze().
-  bool analysis_lpc10_;           // Whether the LPC-10 voice plays.
-  float analysis_lpc10_fidelity_;  // Settings::lpc10_fidelity for Analyze().
+  bool analysis_synthesize_;      // Settings::synthesize for Analyze().
   std::atomic<bool> analysis_pending_;
 
   // Analyze() side: the window that freeze holds, its pitch period in
@@ -779,20 +884,22 @@ class LpcVocoder {
   uint32_t noise_state_;
   int position_;  // Sample within the current hop.
 
-  LpcFrame lpc10_current_, lpc10_previous_;
-  ButterworthLowPass lpc10_excitation_low_pass_;
-  float lpc10_k_[kLpc10MaxOrder + 1];
-  float lpc10_state_[kLpc10MaxOrder + 1];
-  float lpc10_gain_, lpc10_previous_gain_;
-  float lpc10_de_emphasis_state_;
-  float lpc10_held_;     // The 8 kHz output, held for kLpc10Decimation samples.
-  int lpc10_frame_hop_;  // Hop within the current LPC-10 frame.
-  int lpc10_phase_;      // Sample within the current 8 kHz period.
-  ButterworthLowPass lpc10_reconstruction_;
-  float lpc10_expected_power_, lpc10_output_power_;  // The leveler's, this hop.
-  float lpc10_power_gain_;  // Of the current LPC-10 coefficients.
-  float lpc10_level_, lpc10_previous_level_;
-  float lpc10_output_gain_;
+  // The formant filter. Analyze() side: whether to find formants, the last
+  // ones found, and the roots they came from.
+  bool analysis_formants_;
+  float formant_hz_[2];
+  float formant_amplitude_[2];
+  std::complex<float> formant_roots_[kFormantOrder];
+  stmlib::Svf formant_resonator_[2][2];  // F1's and F2's, two in series each.
+  float formant_gain_[2];
+  float formant_q_[2];
+  float formant_overtone_;   // Settings::formant_overtone, for the page.
+  float formant_harmonic_;   // The harmonic F2 snaps to.
+  float formant_played_hz_;  // F2 as played (snapped).
+  float formant_note_hz_;    // The note whose harmonics F2 snaps to.
+  float formant_de_emphasis_state_;
+  float formant_power_, vocoder_power_;  // The leveler's averages.
+  float formant_leveler_;
 };
 
 }  // namespace warps

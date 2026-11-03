@@ -62,10 +62,17 @@ const float kMinRingRatio = 0.125f;
 const float kMaxRingRatio = 4.0f;
 const float kRingFade = 0.1f;
 
-// VOICE_MODEL_LPC10: over the variation, from kLpc10MinOrder coefficients
-// and the chips' fidelity to kLpc10MaxOrder (exponentially) and full
-// fidelity.
-const int32_t kLpc10MinOrder = 3;
+// VOICE_MODEL_CHANNEL_VOCODER: the output trim, to the LPC vocoder's
+// loudness at its zone's centre (-2 dB).
+const float kChannelVocoderTrim = 0.8f;
+
+// VOICE_MODEL_FORMANT_FILTER: the overtone amount is 0 within
+// kTalkingFilterWidth of the variation's centre and rises to 1 over the next
+// kOvertoneRamp either side. From the centre up, the carrier follows the
+// modulator's pitch, switching kFollowHysteresis past it.
+const float kTalkingFilterWidth = 0.05f;
+const float kOvertoneRamp = 0.2f;
+const float kFollowHysteresis = 0.01f;
 
 // VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation, and
 // the gain that brings the output to the internal saw's (noise excitations
@@ -73,7 +80,7 @@ const int32_t kLpc10MinOrder = 3;
 const float kMaxCombFeedback = 0.98f;
 const float kWhisperGain = 3.5f;
 
-void Modulator::Init(float sample_rate) {
+void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder) {
   bypass_ = false;
 
   for (int32_t i = 0; i < 2; ++i) {
@@ -81,6 +88,10 @@ void Modulator::Init(float sample_rate) {
   }
   oscillator_.Init(sample_rate);
   swarm_.Init(sample_rate);
+  chords_.Init(sample_rate);
+  channel_vocoder_ = channel_vocoder;
+  channel_vocoder_->Init(sample_rate);
+  formant_follow_ = false;
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
   noise_state_ = 1;
@@ -140,7 +151,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // The internal oscillator's pitch.
   VoiceModel model = parameters_.voice_model;
   float note = parameters_.note;
-  if (model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR) {
+  formant_follow_ = parameters_.variation >
+      0.5f + (formant_follow_ ? -kFollowHysteresis : kFollowHysteresis);
+  if (model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR ||
+      (model == VOICE_MODEL_FORMANT_FILTER && formant_follow_)) {
     float tracked = tracked_note_.load(memory_order_relaxed);
     float snap = model == VOICE_MODEL_PITCH_FOLLOW ? parameters_.variation : 0.0f;
     note = tracked + snap * (roundf(tracked) - tracked) + parameters_.transpose;
@@ -175,6 +189,20 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
           swarm_sum_,
           size);
     }
+    // The chord; the channel vocoder's swarm in place of its saw (Chords'
+    // unison). Both at a saw's level.
+    bool channel_swarm = model == VOICE_MODEL_CHANNEL_VOCODER &&
+        shape == OSCILLATOR_SHAPE_SAW;
+    if (model == VOICE_MODEL_CHORDS || channel_swarm) {
+      chords_.Render(
+          oscillator_.midi_to_increment(note),
+          channel_swarm ? 0.0f : parameters_.variation,
+          aux_output,
+          size);
+      for (size_t i = 0; i < size; ++i) {
+        carrier[i] = aux_output[i] * kInternalCarrierGain;
+      }
+    }
   }
 
   if (parameters_.voice_model == VOICE_MODEL_WHISPER) {
@@ -189,12 +217,17 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.whiten_carrier =
       parameters_.carrier_shape != 1 + OSCILLATOR_SHAPE_NOISE ||
       parameters_.voice_model == VOICE_MODEL_WHISPER;
-  if (parameters_.voice_model == VOICE_MODEL_LPC10) {
-    float fidelity = parameters_.variation;
-    settings.lpc10_order = static_cast<int32_t>(kLpc10MinOrder * powf(
-        static_cast<float>(kLpc10MaxOrder) / kLpc10MinOrder, fidelity) + 0.5f);
-    settings.lpc10_fidelity = fidelity;
+  if (model == VOICE_MODEL_FORMANT_FILTER) {
+    float distance = fabsf(parameters_.variation - 0.5f);
+    settings.formant_filter = true;
+    settings.formant_overtone = max(0.0f, min(1.0f,
+        (distance - kTalkingFilterWidth) / kOvertoneRamp));
+    settings.formant_period = 1.0f / oscillator_.midi_to_increment(note);
   }
+  // The channel vocoder makes its own voice; the LPC vocoder only collects
+  // the hops, for the pitch tracker.
+  const bool channel = model == VOICE_MODEL_CHANNEL_VOCODER && !parameters_.freeze;
+  settings.synthesize = !channel;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
   if (parameters_.voice_model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
@@ -202,6 +235,20 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   if (model == VOICE_MODEL_CHOIR) {
     swarm_.ProcessOutput(swarm_shape, oscillator_, note, main_output, size);
+  }
+  if (channel) {
+    // At stock Warps' carrier level, without kInternalCarrierGain (the
+    // external carrier comes in at the same level as the internal).
+    for (size_t i = 0; i < size; ++i) {
+      carrier[i] *= 1.0f / kInternalCarrierGain;
+    }
+    float release_time = parameters_.variation;
+    channel_vocoder_->set_release_time(release_time * (2.0f - release_time));
+    channel_vocoder_->set_formant_shift(parameters_.formant_shift);
+    channel_vocoder_->Process(modulator, carrier, main_output, size);
+    for (size_t i = 0; i < size; ++i) {
+      main_output[i] *= kChannelVocoderTrim;
+    }
   }
 
   // Convert back to integer and clip.

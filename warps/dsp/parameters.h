@@ -45,18 +45,28 @@ enum VoiceModel {
   // from none (the classic vocoder) through 1/8 to 4 times the note's
   // frequency.
   VOICE_MODEL_VOCODER,
-  // The same, with the internal oscillator at the modulator's own pitch.
-  // Variation: how far that pitch is rounded to the nearest semitone.
+  // Stock Warps' 20-band vocoder, at 32 kHz (see ChannelVocoder), its
+  // internal saw a swarm of eight (Chords' unison). Variation: the release
+  // time, from fast to slow, the bands frozen from 0.93.
+  VOICE_MODEL_CHANNEL_VOCODER,
+  // The LPC vocoder with the internal oscillator at the modulator's own
+  // pitch. Variation: how far that pitch is rounded to the nearest semitone.
   VOICE_MODEL_PITCH_FOLLOW,
   // The internal oscillator at the modulator's own pitch, joined by a swarm
   // of detuned saws. Variation, mirrored about noon (the internal oscillator
   // alone): clockwise the swarm, counter-clockwise none; each side ends in
   // digital effects (see Swarm).
   VOICE_MODEL_CHOIR,
-  // The vocoder resynthesized at 8 kHz, after the Speak & Spell's speech chip
-  // (see LpcVocoder). Variation: from the chip's sound at 3 LPC coefficients
-  // to unquantized at 64.
-  VOICE_MODEL_LPC10,
+  // The LPC vocoder, its internal carrier a chord of small saw swarms at
+  // note (see Chords). Variation: the chord in six steps (unison, fifth,
+  // fifth and octave, major, minor, sus4), and within each the voicing, from
+  // close to open, then an octave below fading in.
+  VOICE_MODEL_CHORDS,
+  // Two resonators at the voice's first two formants in place of its whole
+  // envelope (see LpcVocoder). Variation: below 0.5 the internal oscillator
+  // at note, from 0.5 at the modulator's own pitch; from a talking filter at
+  // noon to overtone singing towards either end.
+  VOICE_MODEL_FORMANT_FILTER,
   // Whispered: noise in place of the carrier (internal or input 1).
   // Variation: from white noise to noise comb-filtered at note, pitched.
   VOICE_MODEL_WHISPER
@@ -71,8 +81,8 @@ struct Parameters {
                         // ring modulation's reference.
   // The voice model's own control, 0..1 (see VoiceModel).
   float variation;
-  // VOICE_MODEL_PITCH_FOLLOW and VOICE_MODEL_CHOIR: the semitones added to
-  // the tracked pitch.
+  // VOICE_MODEL_PITCH_FOLLOW, VOICE_MODEL_CHOIR and the followed half of
+  // VOICE_MODEL_FORMANT_FILTER: the semitones added to the tracked pitch.
   float transpose;
 
   int32_t carrier_shape;  // 0 = external

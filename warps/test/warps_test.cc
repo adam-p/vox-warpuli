@@ -36,6 +36,8 @@ using namespace warps;
 using namespace std;
 using namespace stmlib;
 
+ChannelVocoder channel_vocoder;
+
 const size_t kSampleRate = 32000;
 const size_t kBlockSize = 20;
 
@@ -56,7 +58,7 @@ void TestModulator() {
   fseek(fp_in, 48, SEEK_SET);
   
   Modulator modulator;
-  modulator.Init(kSampleRate);
+  modulator.Init(kSampleRate, &channel_vocoder);
   
   Parameters* p = modulator.mutable_parameters();
   
@@ -98,7 +100,7 @@ void TestOscillators() {
   wav_writer.Open("warps_oscillator.wav");
   
   Modulator modulator;
-  modulator.Init(kSampleRate);
+  modulator.Init(kSampleRate, &channel_vocoder);
   
   Parameters* p = modulator.mutable_parameters();
   
@@ -130,7 +132,7 @@ void TestGain() {
   wav_writer.Open("warps_gain.wav");
   
   Modulator modulator;
-  modulator.Init(kSampleRate);
+  modulator.Init(kSampleRate, &channel_vocoder);
   
   Parameters* p = modulator.mutable_parameters();
   
