@@ -10,10 +10,10 @@
 // {type: 'play', playing}, {type: 'test', index, value} (a variant's test
 // control). To the page: {type: 'ready', tests} (the
 // variant's VARIANT_TESTS), then about 30 times a second
-// {type: 'state', diagnostics, modulatorK, lpc10K, levels, position}:
-// diagnostics by name (see DIAGNOSTICS in warps_web.cc), the current frames'
-// reflection coefficients k[1..order], and the input and output levels since
-// the last state.
+// {type: 'state', diagnostics, modulatorK, levels, position}: diagnostics
+// by name (see DIAGNOSTICS in warps_web.cc), the current frame's reflection
+// coefficients k[1..order], and the input and output levels since the last
+// state.
 
 const kSampleRate = 32000;
 
@@ -153,7 +153,6 @@ class WarpsProcessor extends AudioWorkletProcessor {
         type: 'state',
         diagnostics,
         modulatorK: this.coefficients(this.exports.warps_modulator_k(), diagnostics.modulator_order),
-        lpc10K: this.coefficients(this.exports.warps_lpc10_k(), diagnostics.lpc10_order),
         levels: {
           inputRms: Math.sqrt(l.inputPower / n), inputPeak: l.inputPeak,
           outputRms: Math.sqrt(l.outputPower / n), outputPeak: l.outputPeak, clipped: l.clipped,

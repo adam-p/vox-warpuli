@@ -18,7 +18,7 @@
     --voice: #7fc8f8;
     --carrier: #f2b541;
     --envelope: #e98bd6;
-    --lpc10: #ffffff;
+    --formant: #ffffff;
     --good: #8fd18f;
     --error: #ff8a7a;
     --key-white: #e8e3d6;
@@ -163,7 +163,7 @@
 
   <section aria-label="Algorithm">
     <h2><span class="led" id="main-led"></span>Algorithm <span class="model" id="a-model">–</span></h2>
-    <p class="help">The knob picks the voice model: five equal zones below 0.97, then freeze from 0.98 (your voice held: one pulse of its last loud voiced window, repeated at the Level 1 pitch through that window's vowel). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. Tap a zone above for its centre.</p>
+    <p class="help">The knob picks the voice model: seven equal zones below 0.97, then freeze from 0.98 (your voice held: one pulse of its last loud voiced window, repeated at the Level 1 pitch through that window's vowel). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. Tap a zone above for its centre.</p>
     <dl class="values">
       <dt>zone</dt><dd id="a-zone">–</dd>
       <dt>formant shift</dt><dd id="a-formant">–</dd>
@@ -206,7 +206,7 @@
     <div class="legend">
       <span><i style="background: var(--muted)"></i>output</span>
       <span><i style="background: var(--envelope)"></i>vocoder envelope (order <span id="s-order">–</span>)</span>
-      <span id="s-lpc10-legend" hidden><i style="background: var(--lpc10)"></i>LPC-10 envelope (8 kHz)</span>
+      <span id="s-formant-legend" hidden><i style="background: var(--formant)"></i>formant filter's F1 and F2</span>
     </div>
     <p class="help">Envelopes: the current frame's filter (gain over |A|, de-emphasized), drawn with its peak 6 dB above the output's. Frame: <span id="s-voicing">–</span>.</p>
   </section>
@@ -236,18 +236,23 @@
 
 <script>
 (() => {
-  const kModels = ['vocoder', 'pitch follow', 'choir', 'LPC-10', 'whisper'];
+  // warps::VoiceModel's, in its order (the Algorithm knob's zones).
+  const kModels = ['vocoder', 'channel vocoder', 'pitch follow', 'choir', 'chords', 'formant filter', 'whisper'];
+  // Chords::GetChord's: the name, then the upper notes' ratios close and open.
+  const kChords = [['unison', [], []], ['fifth', [1.5], [3]], ['fifth and octave', [1.5, 2], [2, 3]],
+                   ['major', [1.25, 1.5], [1.5, 2.5]], ['minor', [1.2, 1.5], [1.5, 2.4]],
+                   ['sus4', [4 / 3, 1.5], [1.5, 8 / 3]]];
   const kCarriers = ['external', 'saw', 'pulse', 'noise'];
   const kNoteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   // Display only, for the strips' layout and ticks: cv_scaler.cc's zones
-  // (kFreezeRelease 0.97, five zones, freeze from kFreezeThreshold 0.98),
-  // modulator.cc's ring ratios (kMinRingRatio 1/8 to kMaxRingRatio 4) and
-  // LPC-10 orders (kLpc10MinOrder 3 to kLpc10MaxOrder 64). The values shown
-  // as numbers all come from the firmware.
-  const kZoneWidth = 0.97 / 5;
+  // (kFreezeRelease 0.97, seven zones, freeze from kFreezeThreshold 0.98),
+  // modulator.cc's ring ratios (kMinRingRatio 1/8 to kMaxRingRatio 4), the
+  // formant filter's and the chords' sections. The values shown as numbers
+  // all come from the firmware.
+  const kZoneWidth = 0.97 / 7;
   const kZones = kModels.map((name, i) => ({name, start: i * kZoneWidth, end: (i + 1) * kZoneWidth}))
       .concat([{name: 'freeze', start: 0.98, end: 1}]);
-  const kZoneLabels = {'pitch follow': 'follow', freeze: ''};  // To fit the strip.
+  const kZoneLabels = {'channel vocoder': 'channel', 'pitch follow': 'follow', 'formant filter': 'formant', freeze: ''};  // To fit the strip.
   const kSweep = 270;
   // Display only: the choir's sections of Timbre (Swarm, in the fork's warps/dsp/swarm.h).
   const kSwarmSections = [['digital', 0, 0.45], ['one saw', 0.45, 0.5], ['saws join', 0.5, 0.7],
@@ -257,7 +262,9 @@
     freeze: 'As the vocoder: ring modulation of the frozen voice at a ratio of the note’s frequency.',
     choir: 'Mirrored about noon, one clean saw; each side ends in the digital effect, heaviest at the knob’s end. Counter-clockwise, one saw: plain to 0.45, then the digital effect rises. Clockwise, a swarm of saws on the voice’s own pitch: saws join up to 25 by 0.7, their detune spreading to ±60 cents and each drifting at random by up to 15 cents; four saws an octave up (↑) fade in by 0.74 and four an octave down (↓) by 0.78, each layer as loud as the whole unison; a phaser (ph: six allpass stages swept from 200 Hz to 4 kHz at 0.25 Hz) fades in by 0.79 and its feedback rises to 0.75 by 0.82; then the digital effect rises while the phaser recedes to half its mix and a feedback of 0.25. The digital effect: stutter first (the output in slices of whole carrier periods, from about 100 ms down to one period, repeating more and more often), then from a tenth of the way the carrier’s sample rate (8 kHz down to three times the carrier’s frequency, twice it at the very end), then from halfway the output’s (16 kHz down to 2 kHz, low-passed at half the rate); both rates are whole multiples of the carrier’s frequency, so that aliases land on its harmonics. Level 1 transposes in whole semitones.',
     'pitch follow': 'Snap: how far the carrier’s pitch, the voice’s own, is rounded to the nearest semitone, from 0 (follows exactly) to 1 (fully rounded). Level 1 transposes in whole semitones.',
-    'LPC-10': 'Fidelity: from the speech chip (order 3, its bit depths, 24 ms frames, held 8 kHz output) to full fidelity (order 64, unquantized, 8 ms frames, reconstructed). The order rises exponentially (ticks); extra bits from 0.3; frames shorten at 0.5 and 0.8; held to reconstructed from 0.4 to 0.9.',
+    'channel vocoder': 'Stock Warps’ vocoder: 20 third-octave bands from 87 Hz to 7 kHz, each band’s level from your voice applied to the carrier’s, ported to 32 kHz. Timbre is the release time (stock: the Algorithm knob within its vocoder range, over 6 octaves; here 8, four times as long at the slow end): from fast to slow, and from 0.93 frozen, the bands held. Not stock either: the bands’ envelopes are smoothed at 30 Hz (against a static at fast release); the output is low-passed at 8 kHz (against the top band’s fizz) and 4 dB down above 2 kHz; the saw carrier is a swarm of eight detuned, drifting saws (against a saw’s buzz). The position in the zone is the formant shift, as the other zones’: the bands’ levels move by up to an octave either way, three bands to the octave (stock instead squeezed or stretched the bands’ spacing, by up to 4 either way).',
+    chords: 'The vocoder, its carrier a chord on the Level 1 note: each note a small swarm of eight saws, ±12 cents and drifting; just intonation. Timbre picks the chord in six steps: unison, fifth, fifth and octave, major, minor, sus4. Within each step, the voicing: close in its first third, then open (the upper notes over two octaves), and from 60% an octave below the root fades in (four saws), full at the step’s end. Notes that change pitch fade out and back in. With the external carrier, the plain vocoder.',
+    'formant filter': 'In place of the whole envelope, two resonators at the voice’s first two formants (F1, F2), found every 8 ms and held through silence; consonants go through the filter too. Below 0.5 the carrier is a drone at the Level 1 pitch; from 0.5 it follows your voice’s pitch, as pitch follow, Level 1 transposing. The centre (0.45 to 0.55) is a talking filter; towards either end the overtone amount rises to full by 0.25 and 0.75: F1’s Q rises from 3 to 8 and F2’s from 4 to a band a tenth of the note’s frequency wide, and F2 snaps to a harmonic of the note and rises by up to 9 dB. F2 holds its harmonic until it is 0.8 of a harmonic away. With a low note and Timbre fully counterclockwise, your vowels pick out single harmonics.',
     whisper: 'Noise replaces the carrier. Timbre is the feedback of a comb filter on the noise at the Level 1 pitch, 0 to 0.98: from pure whisper to pitched.',
   };
 
@@ -400,9 +407,14 @@
     } else if (name === 'choir') {
       segments = kSwarmSections.map(([name, start, end]) => ({name, start, end}));
       ticks = [1, 9, 17, 25].map((n) => ({value: 0.5 + (n - 1) / 24 * 0.2, label: String(n)}));
-    } else if (name === 'LPC-10') {
-      segments = [{name: '24 ms', start: 0, end: 0.5}, {name: '16 ms', start: 0.5, end: 0.8}, {name: '8', start: 0.8, end: 1}];
-      ticks = [3, 6, 12, 24, 48].map((o) => ({value: Math.max(0.02, log(o, 3, 64)), label: String(o)}));
+    } else if (name === 'channel vocoder') {
+      segments = [{name: 'release', start: 0, end: 0.929}, {name: 'freeze', start: 0.929, end: 1}];
+      ticks = [{value: 0.02, label: 'fast'}, {value: 0.5, label: '½'}];
+    } else if (name === 'chords') {
+      segments = ['unison', 'fifth', '5th + 8ve', 'major', 'minor', 'sus4'].map((label, i) => ({name: label, start: i / 6, end: (i + 1) / 6}));
+    } else if (name === 'formant filter') {
+      segments = [{name: 'drone', start: 0, end: 0.5}, {name: 'followed', start: 0.5, end: 1}];
+      ticks = [{value: 0.11, label: 'overtone'}, {value: 0.5, label: 'talking filter'}, {value: 0.89, label: 'overtone'}];
     } else {
       segments = [{name, start: 0, end: 1}];
       ticks = [{value: 0.02, label: '0'}, {value: 0.5, label: '0.5'}, {value: 0.98, label: '1'}];
@@ -498,7 +510,8 @@
       keys.push(el);
     }
   }
-  const transposing = () => !!d && (d.voice_model === 1 || d.voice_model === 2);
+  const transposing = () => !!d && (['pitch follow', 'choir'].includes(kModels[d.voice_model]) ||
+      (kModels[d.voice_model] === 'formant filter' && !!d.formant_follow));
   function playKey(n) {
     if (transposing()) setPot(0, 0.5 + (n - 60) / 48);
     else setPot(0, (n - 36) / 60);
@@ -546,6 +559,12 @@
   // Pitch history: about 8 s at the state rate.
   const kHistory = 240;
   const history = [];
+  // The chord's notes as sounding: the sub-octave, the root, the upper notes.
+  function chordNotes() {
+    const [, close, open] = kChords[d.chords_chord];
+    const ratios = [...(d.chords_sub > 0 ? [0.5] : []), 1, ...(d.chords_open ? open : close)];
+    return ratios.map((r) => d.carrier_note + 12 * Math.log2(r));
+  }
   function drawPitch() {
     const {g, w, h} = fitCanvas($('pitch-chart'));
     const notes = [];
@@ -585,7 +604,7 @@
 
   // Spectrum: the output (AnalyserNode) and the current frames' envelopes.
   let analyser = null, spectrumData = null;
-  let frames = {modulator: [], lpc10: []};
+  let frames = {modulator: []};
   const kSpectrumLo = 50, kSpectrumHi = 16000, kDbLo = -110, kDbHi = 0;
   const kEnvelopeFrequencies = [];
   for (let i = 0; i <= 200; ++i) kEnvelopeFrequencies.push(kSpectrumLo * Math.pow(kSpectrumHi / kSpectrumLo, i / 200));
@@ -649,7 +668,13 @@
       g.stroke();
     };
     if (frames.modulator.length) drawEnvelope(frames.modulator, d.modulator_gain, 32000, css('--envelope'));
-    if (frames.lpc10.length) drawEnvelope(frames.lpc10, d.lpc10_gain, 8000, css('--lpc10'));
+    // The formant filter's F1 and F2 (as played).
+    if (kModels[d.voice_model] === 'formant filter' && !d.freeze) {
+      g.strokeStyle = css('--formant'); g.lineWidth = 2;
+      for (const f of [d.formant_f1_hz, d.formant_f2_played_hz]) {
+        g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), h - 14); g.stroke();
+      }
+    }
   }
 
   // Firmware state.
@@ -663,7 +688,7 @@
   let clipped = 0;
   function showState(m) {
     d = m.diagnostics;
-    frames = {modulator: m.modulatorK, lpc10: m.lpc10K};
+    frames = {modulator: m.modulatorK};
     const name = d.freeze ? 'freeze' : kModels[d.voice_model];
     const follows = transposing();
 
@@ -684,7 +709,7 @@
 
     // Algorithm.
     $('a-model').textContent = name;
-    $('a-zone').textContent = d.freeze ? `freeze (knob at 0.98 or more)` : `${d.zone + 1} of 5: ${kModels[d.zone]}`;
+    $('a-zone').textContent = d.freeze ? `freeze (knob at 0.98 or more)` : `${d.zone + 1} of 7: ${kModels[d.zone]}`;
     $('a-formant').textContent = d.freeze
       ? 'none while frozen: the vowel as sung'
       : `${signed(d.formant_octaves, 2)} octave (envelope × ${Math.pow(2, d.formant_octaves).toFixed(3)} in frequency)`;
@@ -704,7 +729,9 @@
     $('timbre-strip').querySelectorAll('.segment').forEach((s, i) => {
       let current = false;
       if (name === 'choir') current = d.variation >= kSwarmSections[i][1] && (d.variation < kSwarmSections[i][2] || i === kSwarmSections.length - 1);
-      else if (name === 'LPC-10') current = s.dataset.name.startsWith(String(Math.round(d.lpc10_frame_ms)));
+      else if (name === 'channel vocoder') current = (d.variation * (2 - d.variation) > 0.995) === (i === 1);
+      else if (name === 'chords') current = i === d.chords_chord;
+      else if (name === 'formant filter') current = !!d.formant_follow === (i === 1);
       else if (name === 'vocoder' || name === 'freeze') current = (i === 0) === (d.ring_depth < 1);
       s.classList.toggle('current', current);
     });
@@ -731,16 +758,23 @@
       rows += row('output rate', d.swarm_output_amount > 0 ? `${d.swarm_output_rate_held_hz.toFixed(0)} Hz, held: ${Math.round(d.swarm_output_rate_held_hz / d.carrier_hz)} × the carrier` : 'off: 32 kHz', d.swarm_output_amount > 0 ? '' : 'off-value');
       rows += row('stutter', d.swarm_stutter > 0 ? `${(100 * d.swarm_stutter * d.swarm_stutter).toFixed(1)}% of slices repeat · slice ${d.swarm_stutter_ms.toFixed(1)} ms${d.swarm_stutter_repeating ? ' · repeating' : ''}` : 'off', d.swarm_stutter > 0 ? '' : 'off-value');
       rows += row('root', `tracked ${noteLabel(d.tracked_note)}, ${signed(d.transpose, 0)} st`);
-    } else if (name === 'LPC-10') {
-      const bits = d.lpc10_extra_bits >= 8 ? 'unquantized'
-          : d.lpc10_extra_bits > 0 ? `chip bits + ${d.lpc10_extra_bits.toFixed(2)}`
-          : 'chip bits (5, 5, 4, 4, 4, 4, 4, 3, 3, 3, then 3)';
-      rows += row('order', `${d.lpc10_order} of 64`);
-      rows += row('frame', `${d.lpc10_frame_ms.toFixed(0)} ms`);
-      rows += row('coefficients', bits);
-      rows += row('output', `${(100 * (1 - d.lpc10_reconstructed)).toFixed(0)}% held 8 kHz, ${(100 * d.lpc10_reconstructed).toFixed(0)}% reconstructed`);
-      rows += row('output gain', `${signed(d.lpc10_output_gain_db, 2)} dB`);
-      rows += row('leveler', `${signed(d.lpc10_level_db, 1)} dB`);
+    } else if (name === 'channel vocoder') {
+      // The followers: the lowest band's decay coefficient is 0.5 f / its
+      // rate, f = 80 Hz 2^(-8 r): a time constant of 2 / f.
+      const r = d.variation * (2 - d.variation);
+      const seconds = 2 / (80 * 2 ** (-8 * r));
+      rows += row('release', r > 0.995 ? 'frozen: the bands held' : `${seconds < 1 ? `${(1000 * seconds).toFixed(0)} ms` : `${seconds.toFixed(2)} s`} in the lowest band, an 80th of that in the highest (f × 1.26 a band)`);
+    } else if (name === 'chords') {
+      rows += row('chord', kChords[d.chords_chord][0]);
+      rows += row('voicing', `${d.chords_open ? 'open' : 'close'}${d.chords_sub > 0 ? `, octave below at ${(100 * d.chords_sub).toFixed(0)}%` : ''}`);
+      rows += row('notes', chordNotes().map(noteName).join(' · '));
+    } else if (name === 'formant filter') {
+      const moved = d.formant_overtone > 0;  // F2 snapping.
+      rows += row('pitch', d.formant_follow ? 'followed' : 'drone at Level 1');
+      rows += row('overtone', `${(100 * d.formant_overtone).toFixed(0)}%`);
+      rows += row('F1', `${d.formant_f1_hz.toFixed(0)} Hz, Q ${d.formant_q1.toFixed(1)}`);
+      rows += row('F2', `${d.formant_f2_hz.toFixed(0)} Hz${moved ? ` → ${d.formant_f2_played_hz.toFixed(0)} Hz (harmonic ${Math.round(d.formant_f2_played_hz / d.formant_note_hz)} of ${d.formant_note_hz.toFixed(1)} Hz)` : ''}, Q ${d.formant_q2.toFixed(1)}, ${signed(d.formant_f2_db, 1)} dB against F1`);
+      rows += row('leveler', `${signed(d.formant_leveler_db, 1)} dB (to the vocoder's power)`);
     } else if (name === 'whisper') {
       const folded = Math.abs(d.comb_hz - d.note_hz) > 0.5;
       rows += row('comb feedback', d.comb_feedback.toFixed(3));
@@ -757,7 +791,7 @@
     const swarmCarriers = () => [0, d.swarm_spread_cents / 100, -d.swarm_spread_cents / 100]
         .concat(d.swarm_octave_up > 0 ? [12] : [], d.swarm_octave_down > 0 ? [-12] : [])
         .map((v) => d.carrier_note + v);
-    const carriers = name === 'choir' ? swarmCarriers() : [d.carrier_note];
+    const carriers = name === 'choir' ? swarmCarriers() : name === 'chords' ? chordNotes() : [d.carrier_note];
     $('p-carrier').textContent = d.carrier_shape === 0 ? 'external (silent)' : carriers.map(noteLabel).join(' · ');
     history.push({
       tracked: d.tracker_frequency > 0 ? 69 + 12 * Math.log2(d.tracker_frequency / 440) : 0,
@@ -768,7 +802,7 @@
 
     // Spectrum and levels.
     $('s-order').textContent = d.modulator_order;
-    $('s-lpc10-legend').hidden = !frames.lpc10.length;
+    $('s-formant-legend').hidden = kModels[d.voice_model] !== 'formant filter' || !!d.freeze;
     $('s-voicing').textContent = `${d.modulator_noise > 0.5 ? 'unvoiced' : 'voiced'} (noise ${d.modulator_noise.toFixed(2)}), RMS ${db(d.modulator_rms).toFixed(1)} dBFS`;
     meter('m-input', m.levels.inputRms, m.levels.inputPeak);
     meter('m-output', m.levels.outputRms, m.levels.outputPeak);

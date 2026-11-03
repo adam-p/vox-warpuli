@@ -67,6 +67,7 @@ const size_t kBlockSize = 20;
 
 CvScaler cv_scaler;
 Modulator modulator;
+ChannelVocoder channel_vocoder;
 Settings settings;
 Ui ui;
 
@@ -113,13 +114,19 @@ ShortFrame output[kBlockSize];
   X(ring_depth, ring_depth) \
   X(ring_ratio, ring_ratio) \
   X(ring_hz, ring_increment * kSampleRate) \
-  X(lpc10_order, lpc10_order) \
-  X(lpc10_frame_ms, 1000.0f * LpcVocoder::Lpc10FrameHops(p.variation) * kHop / kSampleRate) \
-  X(lpc10_extra_bits, lpc10_extra_bits) \
-  X(lpc10_reconstructed, lpc10_reconstructed) \
-  X(lpc10_output_gain_db, 20.0f * log10f(v.lpc10_output_gain_)) \
-  X(lpc10_level_db, 20.0f * log10f(v.lpc10_level_)) \
-  X(lpc10_gain, v.lpc10_current_.gain) \
+  X(chords_chord, modulator.chords_.chord()) \
+  X(chords_open, modulator.chords_.open()) \
+  X(chords_sub, modulator.chords_.sub()) \
+  X(formant_follow, modulator.formant_follow_) \
+  X(formant_overtone, v.formant_overtone_) \
+  X(formant_f1_hz, v.current_.formant_hz[0]) \
+  X(formant_f2_hz, v.current_.formant_hz[1]) \
+  X(formant_f2_db, 20.0f * log10f(v.current_.formant_amplitude[1] / v.current_.formant_amplitude[0])) \
+  X(formant_f2_played_hz, v.formant_played_hz_) \
+  X(formant_note_hz, v.formant_note_hz_) \
+  X(formant_q1, v.formant_q_[0]) \
+  X(formant_q2, v.formant_q_[1]) \
+  X(formant_leveler_db, 20.0f * log10f(v.formant_leveler_)) \
   X(comb_feedback, kMaxCombFeedback * p.variation) \
   X(comb_hz, kSampleRate / comb_period) \
   X(modulator_order, v.modulator_order_) \
@@ -148,7 +155,7 @@ float NoteHz(float note) {
 extern "C" {
 
 EMSCRIPTEN_KEEPALIVE void warps_init() {
-  modulator.Init(kSampleRate);
+  modulator.Init(kSampleRate, &channel_vocoder);
   settings.Init();
   cv_scaler.Init(settings.mutable_calibration_data());
   ui.Init(&settings, &cv_scaler, &modulator);
@@ -201,7 +208,8 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
 
   float tracked = modulator.tracked_note_.load(std::memory_order_relaxed);
   float snap = model == VOICE_MODEL_PITCH_FOLLOW ? p.variation : 0.0f;
-  float carrier_note = model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR
+  float carrier_note = model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR ||
+      (model == VOICE_MODEL_FORMANT_FILTER && modulator.formant_follow_)
       ? tracked + snap * (roundf(tracked) - tracked) + p.transpose
       : p.note;
   const Swarm::Shape swarm = Swarm::GetShape(p.variation);
@@ -212,15 +220,6 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
   float ring_increment = ring
       ? std::min(ring_ratio * modulator.oscillator_.midi_to_increment(p.note), 0.45f)
       : 0.0f;
-
-  int32_t lpc10_order = model == VOICE_MODEL_LPC10
-      ? static_cast<int32_t>(kLpc10MinOrder * powf(
-            static_cast<float>(kLpc10MaxOrder) / kLpc10MinOrder, p.variation) + 0.5f)
-      : 0;
-  // LpcVocoder::QuantizeLpc10(): 8 means unquantized.
-  float lpc10_extra_bits = 8.0f * std::max(0.0f, (p.variation - 0.3f) / 0.7f);
-  // LpcVocoder::Lpc10Voice(): held to reconstructed.
-  float lpc10_reconstructed = std::max(0.0f, std::min(1.0f, (p.variation - 0.4f) / 0.5f));
 
   // Modulator::RenderWhisper().
   float comb_period = 1.0f / modulator.oscillator_.midi_to_increment(p.note);
@@ -235,9 +234,8 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
 }
 
 
-// The current frames' reflection coefficients, k[1..order]: the vocoder's
-// (Diagnostics modulator_order) and LPC-10's (lpc10_order).
+// The current frame's reflection coefficients, k[1..order] (Diagnostics
+// modulator_order).
 EMSCRIPTEN_KEEPALIVE const float* warps_modulator_k() { return modulator.vocoder_.current_.k; }
-EMSCRIPTEN_KEEPALIVE const float* warps_lpc10_k() { return modulator.vocoder_.lpc10_current_.k; }
 
 }  // extern "C"

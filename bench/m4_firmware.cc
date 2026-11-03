@@ -8,11 +8,18 @@
 
 #include "warps/dsp/modulator.h"
 
+// The modulator and the channel vocoder that it is given (the firmware keeps
+// the latter in CCM), in one block of the emulator's memory.
+struct BenchModulator {
+  warps::Modulator modulator;
+  warps::ChannelVocoder channel_vocoder;
+};
+
 extern "C" {
 
 // extern: a namespace-scope const would have internal linkage, and the
 // emulator reads these by symbol.
-extern const unsigned kSizeofModulator = sizeof(warps::Modulator);
+extern const unsigned kSizeofModulator = sizeof(BenchModulator);
 extern const unsigned kModulatorBlockSize = 20;
 
 // carrier_shape: 0 = external carrier (input 1), 1 to 3 = internal saw,
@@ -20,9 +27,11 @@ extern const unsigned kModulatorBlockSize = 20;
 // variation, 0 to 100. Formant shift is on, for its costlier path.
 void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
                         int variation_percent) {
-  warps::Modulator* modulator = new (memory) warps::Modulator();
-  modulator->Init(32000.0f);
-  warps::Parameters* p = modulator->mutable_parameters();
+  // The modulator first, so that the entry points below take this block as
+  // a warps::Modulator.
+  BenchModulator* bench = new (memory) BenchModulator();
+  bench->modulator.Init(32000.0f, &bench->channel_vocoder);
+  warps::Parameters* p = bench->modulator.mutable_parameters();
   p->modulator_drive = 0.615f;  // Amplifier gain about 1.
   p->voice_model = static_cast<warps::VoiceModel>(voice_model);
   p->freeze = false;
