@@ -68,6 +68,7 @@ const size_t kBlockSize = 20;
 CvScaler cv_scaler;
 Modulator modulator;
 ChannelVocoder channel_vocoder;
+Chords chords;
 Settings settings;
 Ui ui;
 
@@ -87,6 +88,7 @@ ShortFrame output[kBlockSize];
   X(note, p.note) \
   X(note_hz, NoteHz(p.note)) \
   X(variation, p.variation) \
+  X(follow, p.follow) \
   X(transpose, p.transpose) \
   X(carrier_shape, p.carrier_shape) \
   X(modulator_drive, p.modulator_drive) \
@@ -94,7 +96,6 @@ ShortFrame output[kBlockSize];
   X(tracker_voiced, modulator.pitch_tracker_.voiced()) \
   X(tracker_aperiodicity, modulator.pitch_tracker_.aperiodicity()) \
   X(tracked_note, tracked) \
-  X(snap, snap) \
   X(carrier_note, carrier_note) \
   X(carrier_hz, NoteHz(carrier_note)) \
   X(swarm_count, swarm.count) \
@@ -114,10 +115,9 @@ ShortFrame output[kBlockSize];
   X(ring_depth, ring_depth) \
   X(ring_ratio, ring_ratio) \
   X(ring_hz, ring_increment * kSampleRate) \
-  X(chords_chord, modulator.chords_.chord()) \
-  X(chords_open, modulator.chords_.open()) \
-  X(chords_sub, modulator.chords_.sub()) \
-  X(formant_follow, modulator.formant_follow_) \
+  X(chords_chord, modulator.chords_->chord()) \
+  X(chords_open, modulator.chords_->open()) \
+  X(chords_sub, modulator.chords_->sub()) \
   X(formant_overtone, v.formant_overtone_) \
   X(formant_f1_hz, v.current_.formant_hz[0]) \
   X(formant_f2_hz, v.current_.formant_hz[1]) \
@@ -155,7 +155,7 @@ float NoteHz(float note) {
 extern "C" {
 
 EMSCRIPTEN_KEEPALIVE void warps_init() {
-  modulator.Init(kSampleRate, &channel_vocoder);
+  modulator.Init(kSampleRate, &channel_vocoder, &chords);
   settings.Init();
   cv_scaler.Init(settings.mutable_calibration_data());
   ui.Init(&settings, &cv_scaler, &modulator);
@@ -207,22 +207,18 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
   const VoiceModel model = p.voice_model;
 
   float tracked = modulator.tracked_note_.load(std::memory_order_relaxed);
-  float snap = model == VOICE_MODEL_PITCH_FOLLOW ? p.variation : 0.0f;
-  float carrier_note = model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR ||
-      (model == VOICE_MODEL_FORMANT_FILTER && modulator.formant_follow_)
-      ? tracked + snap * (roundf(tracked) - tracked) + p.transpose
-      : p.note;
+  float carrier_note = p.follow ? tracked + p.transpose : p.note;
   const Swarm::Shape swarm = Swarm::GetShape(p.variation);
 
   bool ring = model == VOICE_MODEL_VOCODER && p.variation > 0.0f;
   float ring_depth = ring ? std::min(p.variation / kRingFade, 1.0f) : 0.0f;
   float ring_ratio = kMinRingRatio * powf(kMaxRingRatio / kMinRingRatio, p.variation);
   float ring_increment = ring
-      ? std::min(ring_ratio * modulator.oscillator_.midi_to_increment(p.note), 0.45f)
+      ? std::min(ring_ratio * modulator.oscillator_.midi_to_increment(carrier_note), 0.45f)
       : 0.0f;
 
   // Modulator::RenderWhisper().
-  float comb_period = 1.0f / modulator.oscillator_.midi_to_increment(p.note);
+  float comb_period = 1.0f / modulator.oscillator_.midi_to_increment(carrier_note);
   while (comb_period > Modulator::kCombSize - 2) {
     comb_period *= 0.5f;
   }

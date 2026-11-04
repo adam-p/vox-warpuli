@@ -8,11 +8,12 @@
 
 #include "warps/dsp/modulator.h"
 
-// The modulator and the channel vocoder that it is given (the firmware keeps
-// the latter in CCM), in one block of the emulator's memory.
+// The modulator and the channel vocoder and chords that it is given (the
+// firmware keeps those in CCM), in one block of the emulator's memory.
 struct BenchModulator {
   warps::Modulator modulator;
   warps::ChannelVocoder channel_vocoder;
+  warps::Chords chords;
 };
 
 extern "C" {
@@ -22,15 +23,15 @@ extern "C" {
 extern const unsigned kSizeofModulator = sizeof(BenchModulator);
 extern const unsigned kModulatorBlockSize = 20;
 
-// carrier_shape: 0 = external carrier (input 1), 1 to 3 = internal saw,
-// pulse, noise. voice_model: a warps::VoiceModel; variation_percent: its
-// variation, 0 to 100. Formant shift is on, for its costlier path.
+// carrier_shape: a warps::CarrierShape. voice_model: a warps::VoiceModel;
+// variation_percent: its variation, 0 to 100. Formant shift is on, for its
+// costlier path; the pitch is Level 1's (see BenchModulatorFollow()).
 void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
                         int variation_percent) {
   // The modulator first, so that the entry points below take this block as
   // a warps::Modulator.
   BenchModulator* bench = new (memory) BenchModulator();
-  bench->modulator.Init(32000.0f, &bench->channel_vocoder);
+  bench->modulator.Init(32000.0f, &bench->channel_vocoder, &bench->chords);
   warps::Parameters* p = bench->modulator.mutable_parameters();
   p->modulator_drive = 0.615f;  // Amplifier gain about 1.
   p->voice_model = static_cast<warps::VoiceModel>(voice_model);
@@ -38,6 +39,7 @@ void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
   p->formant_shift = 0.75f;
   p->note = 48.0f;
   p->variation = variation_percent / 100.0f;
+  p->follow = false;
   p->transpose = 0.0f;
   p->carrier_shape = carrier_shape;
 }
@@ -45,6 +47,12 @@ void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
 void BenchModulatorProcess(warps::Modulator* modulator, warps::ShortFrame* input,
                            warps::ShortFrame* output) {
   modulator->Process(input, output, kModulatorBlockSize);
+}
+
+// The pitch follows the modulator's (an entry point of its own: the emulator
+// passes at most four arguments).
+void BenchModulatorFollow(warps::Modulator* modulator, int follow) {
+  modulator->mutable_parameters()->follow = follow != 0;
 }
 
 // Freezes the modulator's voice, played at `note`.

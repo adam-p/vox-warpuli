@@ -76,8 +76,9 @@ FIRMWARE = {
                 EURORACK / 'warps' / 'dsp' / 'oscillator.cc', EURORACK / 'stmlib' / 'dsp' / 'units.cc',
                 EURORACK / 'stmlib' / 'utils' / 'random.cc'],
     'includes': [EURORACK],
-    'entry_points': ['BenchModulatorInit', 'BenchModulatorProcess', 'BenchModulatorAnalyze',
-                     'BenchModulatorFreeze', 'kSizeofModulator', 'kModulatorBlockSize'],
+    'entry_points': ['BenchModulatorInit', 'BenchModulatorFollow', 'BenchModulatorProcess',
+                     'BenchModulatorAnalyze', 'BenchModulatorFreeze', 'kSizeofModulator',
+                     'kModulatorBlockSize'],
 }
 
 FLASH, FLASH_SIZE = 0x08000000, 0x100000
@@ -348,7 +349,8 @@ def measure(emulator, name, args, calls):
     return totals
 
 
-def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent, freeze_note=None):
+def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent, follow,
+                 freeze_note=None):
     """Runs the bench input through the firmware's Modulator block by block,
     with the chord on input 1 (left) and the modulator on input 2 (right).
     With freeze_note, freezes at the start of the measured half (in the
@@ -362,6 +364,7 @@ def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent,
     block = emu.word('kModulatorBlockSize')
     modulator = emu.allocate(emu.word('kSizeofModulator'))
     emu.call('BenchModulatorInit', modulator, carrier_shape, voice_model, variation_percent)
+    emu.call('BenchModulatorFollow', modulator, follow)
     data = emu.array(frames, np.int16)
     out = emu.allocate(frames.nbytes)
     blocks = len(frames) // block
@@ -453,27 +456,33 @@ def main():
     ratio = HARDWARE_RATIO['lpc']
     print(f'\nFirmware: the fork\'s Modulator at 32 kHz, {FIRMWARE_BLOCK}-sample blocks, '
           f'formant shift on (model cycles x {ratio})')
-    # (carrier_shape, warps::VoiceModel, variation in percent, name, and for
-    # a freeze, its note)
-    cases = ((0, 0, 0, 'vocoder, external carrier'),
-             (1, 0, 50, 'vocoder (ring modulation), internal saw'),
-             (1, 1, 0, 'channel vocoder (fast release), internal saw (a swarm of 8)'),
-             (0, 1, 50, 'channel vocoder, external carrier'),
-             (1, 2, 50, 'pitch follow, internal saw'),
-             (1, 3, 50, 'choir (one saw), internal saw'),
-             (1, 3, 0, 'choir (one saw, full digital effect), internal saw'),
-             (1, 3, 82, 'choir (full swarm, phaser at full feedback), internal saw'),
-             (1, 3, 100, 'choir (full swarm, phaser, full digital effect), internal saw'),
-             (1, 4, 8, 'chords (unison, close: 8 saws), internal saw'),
-             (1, 4, 66, 'chords (major, open, octave below: 28 saws), internal saw'),
-             (1, 5, 50, 'formant filter (talking filter, drone), internal saw'),
-             (1, 5, 100, 'formant filter (overtone, followed), internal saw'),
-             (1, 6, 100, 'whisper (full comb)'),
-             (1, 0, 0, 'freeze at C3, internal saw', 48),
-             (1, 0, 0, 'freeze at B5 (a grain every 32 samples), internal saw', 83))
-    for carrier_shape, voice_model, variation_percent, name, *freeze_note in cases:
+    # (warps::CarrierShape, warps::VoiceModel, variation in percent, whether the
+    # pitch follows the voice, name, and for a freeze, its note)
+    cases = ((0, 0, 0, 0, 'vocoder, external carrier'),
+             (1, 0, 50, 0, 'vocoder (ring modulation), saw'),
+             (2, 0, 50, 1, 'vocoder (ring modulation), swarm, following'),
+             (3, 0, 0, 0, 'vocoder, noise'),
+             (1, 1, 0, 0, 'channel vocoder (fast release), saw'),
+             (2, 1, 0, 0, 'channel vocoder (fast release), swarm'),
+             (0, 1, 50, 0, 'channel vocoder, external carrier'),
+             (1, 2, 50, 1, 'choir (one saw), saw, following'),
+             (1, 2, 0, 1, 'choir (one saw, full digital effect), saw, following'),
+             (1, 2, 82, 1, 'choir (full swarm, phaser at full feedback), saw, following'),
+             (1, 2, 100, 1, 'choir (full swarm, phaser, full digital effect), saw, following'),
+             (2, 2, 100, 1, 'choir (full swarm, phaser, full digital effect), swarm, following'),
+             (2, 3, 8, 0, 'chords (unison, close: 8 saws), swarm'),
+             (2, 3, 66, 0, 'chords (major, open, octave below: 28 saws), swarm'),
+             (1, 3, 66, 0, 'chords (major, open, octave below: 4 saws), saw'),
+             (3, 3, 66, 0, 'chords (major, open, octave below: 4 combs), noise'),
+             (1, 4, 0, 0, 'formant filter (talking filter), saw'),
+             (2, 4, 100, 1, 'formant filter (overtone), swarm, following'),
+             (1, 5, 100, 0, 'whisper (full comb), saw under it'),
+             (2, 5, 100, 0, 'whisper (full comb), swarm under it'),
+             (1, 0, 0, 0, 'freeze at C3, saw', 48),
+             (1, 0, 0, 0, 'freeze at B5 (a grain every 32 samples), saw', 83))
+    for carrier_shape, voice_model, variation_percent, follow, name, *freeze_note in cases:
         process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape, voice_model,
-                                             variation_percent, *freeze_note)
+                                             variation_percent, follow, *freeze_note)
         interrupt_share = process.mean() * ratio / BLOCK_BUDGET
         cpu = 100 * (process.mean() * BLOCKS_PER_SECOND + analyze.mean() * HOPS_PER_SECOND) * ratio / CPU_HZ
         analysis_ms = 1000 * analyze.max() * ratio / (CPU_HZ * (1 - interrupt_share))
