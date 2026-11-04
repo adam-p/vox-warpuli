@@ -59,6 +59,8 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
   tap_pending_ = false;
+  measure_tone_ = false;
+  measure_boost_ = false;
 
   carrier_shape_ = settings_->state().carrier_shape;
   UpdateCarrierShape();
@@ -149,6 +151,17 @@ void Ui::Poll() {
             carrier_shape_ >= CARRIER_SHAPE_SWARM ? brightness : 0,
             carrier_shape_ == CARRIER_SHAPE_SAW ||
                 carrier_shape_ == CARRIER_SHAPE_SWARM ? brightness : 0);
+        // Input measurement: the main LED blue for the reference tone,
+        // otherwise white with input 2's analog boost, green without; the
+        // small LED off.
+        if (measure_tone_) {
+          leds_.set_main(0, 0, 255);
+        } else if (measure_boost_) {
+          leds_.set_main(255, 255, 255);
+        } else {
+          leds_.set_main(0, 255, 0);
+        }
+        leds_.set_osc(0, 0);
       }
       break;
     
@@ -235,14 +248,13 @@ void Ui::OnSwitchReleased(const Event& e) {
     return;
   }
   tap_pending_ = false;
+  // Input measurement: a tap toggles the reference tone, a hold input 2's
+  // analog boost; neither is saved.
   if (static_cast<uint32_t>(e.data) < kFollowHold) {
-    carrier_shape_ = (carrier_shape_ + 1) & 3;
-    UpdateCarrierShape();
+    measure_tone_ = !measure_tone_;
   } else {
-    follow_ = !follow_;
-    UpdateFollow();
+    measure_boost_ = !measure_boost_;
   }
-  settings_->Save();
 }
 
 void Ui::StartCalibration() {

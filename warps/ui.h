@@ -75,7 +75,12 @@ class Ui {
   }
   
   uint8_t HandleFactoryTestingRequest(uint8_t command);
-  
+
+  // Input measurement: the reference tone on both outputs, and input 2's
+  // analog boost.
+  inline bool measure_tone() const { return measure_tone_; }
+  inline bool measure_boost() const { return measure_boost_; }
+
  private:
   void OnSwitchPressed(const stmlib::Event& e);
   void OnSwitchReleased(const stmlib::Event& e);
@@ -106,6 +111,8 @@ class Ui {
   bool tap_pending_;
   uint8_t carrier_shape_;
   bool follow_;
+  bool measure_tone_;
+  bool measure_boost_;
 
   DISALLOW_COPY_AND_ASSIGN(Ui);
 };
