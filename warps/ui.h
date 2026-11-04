@@ -88,19 +88,24 @@ class Ui {
   void CalibrateHigh();
 
   void UpdateCarrierShape();
+  void UpdateFollow();
 
   stmlib::EventQueue<16> queue_;
-  
+
   Leds leds_;
   Switches switches_;
 
   Settings* settings_;
   CvScaler* cv_scaler_;
   Modulator* modulator_;
-  
+
   UiMode mode_;
   uint32_t press_time_;
+  // The press started in UI_MODE_NORMAL: its release steps the carrier (a
+  // tap) or toggles follow_ (a hold).
+  bool tap_pending_;
   uint8_t carrier_shape_;
+  bool follow_;
 
   DISALLOW_COPY_AND_ASSIGN(Ui);
 };

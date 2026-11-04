@@ -63,24 +63,28 @@ const float kMaxRingRatio = 4.0f;
 const float kRingFade = 0.1f;
 
 // VOICE_MODEL_CHANNEL_VOCODER: the output trim, to the LPC vocoder's
-// loudness at its zone's centre (-2 dB).
+// loudness at its zone's centre (-2 dB); the noise carrier's gain, to the
+// saw's loudness (white noise spreads its power over all the bands, the saw
+// mostly over the low ones, where the voice's power is).
 const float kChannelVocoderTrim = 0.8f;
+const float kChannelNoiseGain = 3.9f;
 
-// VOICE_MODEL_FORMANT_FILTER: the overtone amount is 0 within
-// kTalkingFilterWidth of the variation's centre and rises to 1 over the next
-// kOvertoneRamp either side. From the centre up, the carrier follows the
-// modulator's pitch, switching kFollowHysteresis past it.
-const float kTalkingFilterWidth = 0.05f;
-const float kOvertoneRamp = 0.2f;
-const float kFollowHysteresis = 0.01f;
+// VOICE_MODEL_FORMANT_FILTER: the overtone amount is 0 up to
+// kTalkingFilterWidth of the variation and rises to 1 over the next
+// kOvertoneRamp.
+const float kTalkingFilterWidth = 0.1f;
+const float kOvertoneRamp = 0.8f;
 
-// VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation, and
-// the gain that brings the output to the internal saw's (noise excitations
-// come out about 11 dB lower at the same carrier level).
+// VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation; the
+// gain that brings the output to the internal saw's (noise excitations come
+// out about 11 dB lower at the same carrier level); the internal saw's or
+// swarm's level under the noise.
 const float kMaxCombFeedback = 0.98f;
 const float kWhisperGain = 3.5f;
+const float kWhisperTone = 0.5f;
 
-void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder) {
+void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
+                     Chords* chords) {
   bypass_ = false;
 
   for (int32_t i = 0; i < 2; ++i) {
@@ -88,10 +92,10 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder) {
   }
   oscillator_.Init(sample_rate);
   swarm_.Init(sample_rate);
-  chords_.Init(sample_rate);
+  chords_ = chords;
+  chords_->Init(sample_rate);
   channel_vocoder_ = channel_vocoder;
   channel_vocoder_->Init(sample_rate);
-  formant_follow_ = false;
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
   noise_state_ = 1;
@@ -148,35 +152,45 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       2,
       size);
 
-  // The internal oscillator's pitch.
+  // The pitch: Level 1's, or the modulator's own, transposed.
   VoiceModel model = parameters_.voice_model;
-  float note = parameters_.note;
-  formant_follow_ = parameters_.variation >
-      0.5f + (formant_follow_ ? -kFollowHysteresis : kFollowHysteresis);
-  if (model == VOICE_MODEL_PITCH_FOLLOW || model == VOICE_MODEL_CHOIR ||
-      (model == VOICE_MODEL_FORMANT_FILTER && formant_follow_)) {
-    float tracked = tracked_note_.load(memory_order_relaxed);
-    float snap = model == VOICE_MODEL_PITCH_FOLLOW ? parameters_.variation : 0.0f;
-    note = tracked + snap * (roundf(tracked) - tracked) + parameters_.transpose;
-  }
+  const float note = parameters_.follow
+      ? tracked_note_.load(memory_order_relaxed) + parameters_.transpose
+      : parameters_.note;
   const Swarm::Shape swarm_shape = Swarm::GetShape(parameters_.variation);
+  const CarrierShape shape = static_cast<CarrierShape>(parameters_.carrier_shape);
 
   // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
-  if (parameters_.carrier_shape) {
-    // Scale phase-modulation input.
-    for (size_t i = 0; i < size; ++i) {
-      internal_modulation_[i] = static_cast<float>(input[i].l) / 32768.0f;
-    }
-    OscillatorShape shape = static_cast<OscillatorShape>(
-        parameters_.carrier_shape - 1);
-    float carrier_gain = kInternalCarrierGain * oscillator_.Render(
-        shape,
-        note,
-        internal_modulation_,
-        aux_output,
-        size);
-    for (size_t i = 0; i < size; ++i) {
-      carrier[i] = aux_output[i] * carrier_gain;
+  if (shape != CARRIER_SHAPE_EXTERNAL) {
+    if (shape == CARRIER_SHAPE_SWARM || model == VOICE_MODEL_CHORDS) {
+      // The chords zone's chord, each note voiced as the carrier; otherwise
+      // the swarm, Chords' unison. At a saw's level.
+      ChordVoice voice = shape == CARRIER_SHAPE_SAW ? CHORD_VOICE_SAW
+          : shape == CARRIER_SHAPE_SWARM ? CHORD_VOICE_SWARM
+          : CHORD_VOICE_NOISE;
+      chords_->Render(
+          oscillator_.midi_to_increment(note),
+          model == VOICE_MODEL_CHORDS ? parameters_.variation : 0.0f,
+          voice,
+          aux_output,
+          size);
+      for (size_t i = 0; i < size; ++i) {
+        carrier[i] = aux_output[i] * kInternalCarrierGain;
+      }
+    } else {
+      // Scale phase-modulation input.
+      for (size_t i = 0; i < size; ++i) {
+        internal_modulation_[i] = static_cast<float>(input[i].l) / 32768.0f;
+      }
+      float carrier_gain = kInternalCarrierGain * oscillator_.Render(
+          shape == CARRIER_SHAPE_NOISE ? OSCILLATOR_SHAPE_NOISE : OSCILLATOR_SHAPE_SAW,
+          note,
+          internal_modulation_,
+          aux_output,
+          size);
+      for (size_t i = 0; i < size; ++i) {
+        carrier[i] = aux_output[i] * carrier_gain;
+      }
     }
     if (model == VOICE_MODEL_CHOIR) {
       swarm_.RenderCarrier(
@@ -184,44 +198,33 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
           oscillator_,
           note,
           kInternalCarrierGain,
+          shape != CARRIER_SHAPE_NOISE,
           carrier,
           aux_output,
           swarm_sum_,
           size);
     }
-    // The chord; the channel vocoder's swarm in place of its saw (Chords'
-    // unison). Both at a saw's level.
-    bool channel_swarm = model == VOICE_MODEL_CHANNEL_VOCODER &&
-        shape == OSCILLATOR_SHAPE_SAW;
-    if (model == VOICE_MODEL_CHORDS || channel_swarm) {
-      chords_.Render(
-          oscillator_.midi_to_increment(note),
-          channel_swarm ? 0.0f : parameters_.variation,
-          aux_output,
-          size);
-      for (size_t i = 0; i < size; ++i) {
-        carrier[i] = aux_output[i] * kInternalCarrierGain;
-      }
-    }
   }
 
-  if (parameters_.voice_model == VOICE_MODEL_WHISPER) {
-    RenderWhisper(carrier, aux_output, size);
+  if (model == VOICE_MODEL_WHISPER) {
+    RenderWhisper(note, shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM,
+                  carrier, aux_output, size);
   }
 
   LpcVocoder::Settings settings;
   settings.freeze = parameters_.freeze;
-  settings.freeze_period = 1.0f / oscillator_.midi_to_increment(parameters_.note);
+  settings.freeze_period = 1.0f / oscillator_.midi_to_increment(note);
   // The internal noise is white but for its resonance, which whitening would
-  // flatten. The whisper's noise replaces the carrier and is whitened.
-  settings.whiten_carrier =
-      parameters_.carrier_shape != 1 + OSCILLATOR_SHAPE_NOISE ||
-      parameters_.voice_model == VOICE_MODEL_WHISPER;
+  // flatten. The whisper's noise and the chords' combs replace it and are
+  // whitened; so is the choir's, once the swarm's saws join it (their low
+  // harmonics, unwhitened, would come out about 12 dB louder).
+  settings.whiten_carrier = shape != CARRIER_SHAPE_NOISE ||
+      model == VOICE_MODEL_WHISPER || model == VOICE_MODEL_CHORDS ||
+      (model == VOICE_MODEL_CHOIR && parameters_.variation > 0.5f);
   if (model == VOICE_MODEL_FORMANT_FILTER) {
-    float distance = fabsf(parameters_.variation - 0.5f);
     settings.formant_filter = true;
     settings.formant_overtone = max(0.0f, min(1.0f,
-        (distance - kTalkingFilterWidth) / kOvertoneRamp));
+        (parameters_.variation - kTalkingFilterWidth) / kOvertoneRamp));
     settings.formant_period = 1.0f / oscillator_.midi_to_increment(note);
   }
   // The channel vocoder makes its own voice; the LPC vocoder only collects
@@ -230,8 +233,8 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.synthesize = !channel;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
-  if (parameters_.voice_model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
-    RingModulate(main_output, size);
+  if (model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
+    RingModulate(note, main_output, size);
   }
   if (model == VOICE_MODEL_CHOIR) {
     swarm_.ProcessOutput(swarm_shape, oscillator_, note, main_output, size);
@@ -239,8 +242,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   if (channel) {
     // At stock Warps' carrier level, without kInternalCarrierGain (the
     // external carrier comes in at the same level as the internal).
+    const float carrier_gain = (shape == CARRIER_SHAPE_NOISE ? kChannelNoiseGain : 1.0f) /
+        kInternalCarrierGain;
     for (size_t i = 0; i < size; ++i) {
-      carrier[i] *= 1.0f / kInternalCarrierGain;
+      carrier[i] *= carrier_gain;
     }
     float release_time = parameters_.variation;
     channel_vocoder_->set_release_time(release_time * (2.0f - release_time));
@@ -261,12 +266,14 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
 }
 
-void Modulator::RenderWhisper(float* carrier, float* aux_output, size_t size) {
+void Modulator::RenderWhisper(float note, bool tone, float* carrier,
+                              float* aux_output, size_t size) {
   // Uniform noise through a feedback comb filter at the note's period, with
   // linear interpolation, at the internal oscillators' level: the comb's
-  // power gain for white noise is 1 / (1 - feedback^2).
+  // power gain for white noise is 1 / (1 - feedback^2). With tone, the
+  // internal carrier (in carrier and aux_output) under it, at kWhisperTone.
   float feedback = kMaxCombFeedback * parameters_.variation;
-  float period = 1.0f / oscillator_.midi_to_increment(parameters_.note);
+  float period = 1.0f / oscillator_.midi_to_increment(note);
   while (period > kCombSize - 2) {
     period *= 0.5f;
   }
@@ -274,6 +281,7 @@ void Modulator::RenderWhisper(float* carrier, float* aux_output, size_t size) {
   int32_t delay = static_cast<int32_t>(period);
   float fractional = period - delay;
   float normalization = sqrtf(1.0f - feedback * feedback);
+  const float tone_level = tone ? kWhisperTone : 0.0f;
   for (size_t i = 0; i < size; ++i) {
     noise_state_ = noise_state_ * 1664525u + 1013904223u;
     float noise = (static_cast<float>(noise_state_ >> 8) / 16777216.0f - 0.5f) * 2.0f;
@@ -283,12 +291,13 @@ void Modulator::RenderWhisper(float* carrier, float* aux_output, size_t size) {
     float y = noise + feedback * (a + (b - a) * fractional);
     comb_[comb_write_] = y;
     comb_write_ = (comb_write_ + 1) & (kCombSize - 1);
-    aux_output[i] = y * normalization;
-    carrier[i] = aux_output[i] * kInternalCarrierGain * kWhisperGain;
+    float whisper = y * normalization;
+    carrier[i] = whisper * kInternalCarrierGain * kWhisperGain + carrier[i] * tone_level;
+    aux_output[i] = whisper + aux_output[i] * tone_level;
   }
 }
 
-void Modulator::RingModulate(float* out, size_t size) {
+void Modulator::RingModulate(float note, float* out, size_t size) {
   // out * (dry + wet * cos), at the input's power: the cosine's mean square
   // is 1/2.
   float depth = min(parameters_.variation / kRingFade, 1.0f);
@@ -298,7 +307,7 @@ void Modulator::RingModulate(float* out, size_t size) {
   dry *= normalization;
   wet *= normalization;
   float ratio = kMinRingRatio * powf(kMaxRingRatio / kMinRingRatio, parameters_.variation);
-  float increment = min(ratio * oscillator_.midi_to_increment(parameters_.note), 0.45f);
+  float increment = min(ratio * oscillator_.midi_to_increment(note), 0.45f);
   float angle = 2.0f * M_PI_F * increment;
   float c = cosf(angle);
   float s = sinf(angle);

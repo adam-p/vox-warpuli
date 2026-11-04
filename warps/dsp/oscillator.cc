@@ -39,36 +39,27 @@ using namespace stmlib;
 
 const float kToFloat = 1.0f / 4294967296.0f;
 
-// Corners of the one-pole low-pass filters smoothing the saw and pulse: the
-// coefficients 0.3 and 0.25 of the original 96 kHz oscillator.
+// Corner of the one-pole low-pass filter smoothing the saw: the coefficient
+// 0.3 of the original 96 kHz oscillator.
 const float kSawCornerHz = 5450.0f;
-const float kPulseCornerHz = 4400.0f;
 const float kMaxFrequencyHz = 12000.0f;
-
-// The pulse is an impulse train, so its power is proportional to the
-// frequency; this gain, divided by the square root of the normalized
-// frequency, brings it to the saw's RMS level (0.57), measured at 32 kHz
-// from MIDI note 24 to 84.
-const float kPulseGain = 0.265f;
 
 // The noise is white plus a resonant peak, kNoisePeakBoost above it (+12 dB)
 // with a Q of kNoisePeakQ, two octaves above the note. The vocoder does not
-// whiten it, so that the peak gives it a pitch; kNoiseGain brings its output
-// to the saw's.
+// whiten it, so that the peak gives it a pitch; kNoiseGain brings its RMS
+// level to the saw's (0.57).
 const float kNoisePeakBoost = 2.98f;
 const float kNoisePeakQ = 8.0f;
-const float kNoiseGain = 6.7f;
+const float kNoiseGain = 0.92f;
 
 void Oscillator::Init(float sample_rate) {
   one_hertz_ = 1.0f / sample_rate;
   max_increment_ = kMaxFrequencyHz * one_hertz_;
   saw_lp_coefficient_ = 1.0f - expf(-2.0f * M_PI_F * kSawCornerHz * one_hertz_);
-  pulse_lp_coefficient_ = 1.0f - expf(-2.0f * M_PI_F * kPulseCornerHz * one_hertz_);
 
   next_sample_ = 0.0f;
   phase_ = 0.0f;
   phase_increment_ = 100.0f * one_hertz_;
-  hp_state_ = 0.0f;
   lp_state_ = 0.0f;
   
   external_input_level_ = 0.0f;
@@ -76,17 +67,7 @@ void Oscillator::Init(float sample_rate) {
   filter_.Init();
 }
 
-float Oscillator::Render(
-    OscillatorShape shape,
-    float note,
-    float* modulation,
-    float* out,
-    size_t size) {
-  return (this->*fn_table_[shape])(note, modulation, out, size);
-}
-
-template<OscillatorShape shape>
-float Oscillator::RenderPolyblep(
+float Oscillator::RenderSaw(
     float note,
     float* modulation,
     float* out,
@@ -99,8 +80,7 @@ float Oscillator::RenderPolyblep(
   
   float next_sample = next_sample_;
   float lp_state = lp_state_;
-  float hp_state = hp_state_;
-  
+
   while (size--) {
     float this_sample = next_sample;
     next_sample = 0.0f;
@@ -120,25 +100,15 @@ float Oscillator::RenderPolyblep(
     }
     next_sample += phase;
     
-    if (shape == OSCILLATOR_SHAPE_SAW) {
-      this_sample = this_sample * 2.0f - 1.0f;
-      lp_state += saw_lp_coefficient_ * (this_sample - lp_state);
-      *out++ = lp_state;
-    } else {
-      lp_state += pulse_lp_coefficient_ * ((hp_state - this_sample) - lp_state);
-      *out++ = 4.0f * lp_state;
-      hp_state = this_sample;
-    }
+    this_sample = this_sample * 2.0f - 1.0f;
+    lp_state += saw_lp_coefficient_ * (this_sample - lp_state);
+    *out++ = lp_state;
   }
-  
+
   phase_ = phase;
   next_sample_ = next_sample;
   lp_state_ = lp_state;
-  hp_state_ = hp_state;
-  
-  return shape == OSCILLATOR_SHAPE_PULSE
-      ? kPulseGain / sqrtf(phase_increment_)
-      : 1.0f;
+  return 1.0f;
 }
 
 float Oscillator::Duck(
@@ -179,12 +149,5 @@ float Oscillator::RenderNoise(
   }
   return kNoiseGain;
 }
-
-/* static */
-Oscillator::RenderFn Oscillator::fn_table_[] = {
-  &Oscillator::RenderPolyblep<OSCILLATOR_SHAPE_SAW>,
-  &Oscillator::RenderPolyblep<OSCILLATOR_SHAPE_PULSE>,
-  &Oscillator::RenderNoise,
-};
 
 }  // namespace warps

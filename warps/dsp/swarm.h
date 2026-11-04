@@ -178,15 +178,17 @@ class Swarm {
     stutter_was_repeating_ = stutter_repeating_ = stutter_next_repeating_ = false;
   }
 
-  // carrier and aux_output hold the internal oscillator at note, carrier at
+  // carrier and aux_output hold the internal carrier at note, carrier at
   // carrier_gain: adds the swarm's saws, holds the sum at one voice's level,
-  // then applies the carrier's sample-rate reduction and the phaser to
+  // then applies the carrier's sample-rate reduction (only to a periodic
+  // carrier: held noise is only louder, darker noise) and the phaser to
   // carrier. sum: a scratch buffer of size samples.
   void RenderCarrier(
       const Shape& s,
       const Oscillator& oscillator,
       float note,
       float carrier_gain,
+      bool periodic,
       float* carrier,
       float* aux_output,
       float* sum,
@@ -268,7 +270,7 @@ class Swarm {
     lp_state_ = lp;
 
     carrier_rate_ = sample_rate_;
-    if (s.carrier_amount > 0.0f) {
+    if (periodic && s.carrier_amount > 0.0f) {
       // Down to three times the carrier's frequency, exponentially, then
       // twice it, the most destructive, over the last 12%.
       float carrier_hz = oscillator.midi_to_increment(note) * sample_rate_;

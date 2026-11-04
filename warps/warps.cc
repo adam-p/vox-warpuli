@@ -41,9 +41,10 @@ Codec codec;
 CvScaler cv_scaler;
 DebugPort debug_port;
 Modulator modulator;
-// In CCM: main RAM cannot hold it beside the modulator and leave room for the
-// stack.
+// In CCM: main RAM cannot hold them beside the modulator and leave room for
+// the stack.
 ChannelVocoder channel_vocoder __attribute__ ((section (".ccmdata")));
+Chords chords __attribute__ ((section (".ccmdata")));
 Settings settings;
 Ui ui;
 
@@ -94,7 +95,7 @@ void Init() {
   version.Init();
 
   // Init modulator.
-  modulator.Init(kSampleRate, &channel_vocoder);
+  modulator.Init(kSampleRate, &channel_vocoder, &chords);
   settings.Init();
   cv_scaler.Init(settings.mutable_calibration_data());
   

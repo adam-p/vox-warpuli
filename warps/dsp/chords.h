@@ -22,9 +22,14 @@
 //
 // -----------------------------------------------------------------------------
 //
-// Swarm chords: a chord on a root, each note a small swarm of saws
-// (polyBLEP) spread +-kSpread cents and each drifting at random by up to
-// kDrift cents, towards a new target every 0.1 to 0.4 s. Just intonation.
+// Chords: a chord on a root, in just intonation, each note voiced as one of
+// ChordVoice:
+// - CHORD_VOICE_SAW: one saw (polyBLEP);
+// - CHORD_VOICE_SWARM: a small swarm of saws spread +-kSpread cents and each
+//   drifting at random by up to kDrift cents, towards a new target every 0.1
+//   to 0.4 s;
+// - CHORD_VOICE_NOISE: uniform noise through a feedback comb filter at the
+//   note's period (kCombFeedback), pitched.
 //
 // A value from 0 to 1 picks one of kChords in equal steps, and within its
 // step the voicing: close below kOpenFrom, open (the upper notes spread over
@@ -32,11 +37,11 @@
 // in, to its full level at the step's end. The chord and the voicing change
 // only once the value is kHysteresis past a boundary, so that a noisy pot or
 // CV does not flicker between them. The notes are slots: the root, two upper
-// notes (kSawsPerNote saws each) and the sub-octave (kSubSaws). Levels move
-// with a time constant of kFadeSeconds; a slot whose pitch changes fades out
-// to kSwitchLevel, takes its new pitch, and fades back in. The sum is held at
-// one saw's level (the saws are mostly uncorrelated), then low-passed as
-// Oscillator's saw is.
+// notes (kSawsPerNote saws each in a swarm) and the sub-octave (kSubSaws).
+// Levels move with a time constant of kFadeSeconds; a slot whose pitch
+// changes fades out to kSwitchLevel, takes its new pitch, and fades back in.
+// The sum is held at one saw's level (the notes are mostly uncorrelated);
+// the saws are then low-passed as Oscillator's saw is.
 
 #ifndef WARPS_DSP_CHORDS_H_
 #define WARPS_DSP_CHORDS_H_
@@ -50,12 +55,21 @@
 
 namespace warps {
 
+enum ChordVoice {
+  CHORD_VOICE_SAW,
+  CHORD_VOICE_SWARM,
+  CHORD_VOICE_NOISE
+};
+
 class Chords {
  public:
   static const int kSlots = 4;  // The root, two upper notes, the sub-octave.
   static const int kSawsPerNote = 8;
   static const int kSubSaws = 4;
   static const int kChords = 6;
+  // CHORD_VOICE_NOISE's comb filter delay lines: periods up to this many
+  // samples (31 Hz); longer ones are taken an octave up.
+  static const int kCombSize = 1024;
 
   // The upper notes' ratios to the root, close and open; 0: silent.
   struct Chord {
@@ -91,7 +105,11 @@ class Chords {
         saw.countdown = (n * kSawsPerNote + s) * 97;
         saw.next_sample = 0.0f;
       }
+      std::fill(&comb_[n][0], &comb_[n][kCombSize], 0.0f);
+      comb_live_[n] = false;
     }
+    comb_write_ = 0;
+    noise_state_ = 1;
     fade_ = 1.0f - expf(-1.0f / (kFadeSeconds * sample_rate));
     lp_coefficient_ = 1.0f - expf(-2.0f * 3.14159265f * 5450.0f / sample_rate);
     lp_state_ = 0.0f;
@@ -102,7 +120,8 @@ class Chords {
 
   // out: the chord on a root (its frequency over the sample rate), at about
   // one saw's level (-1 to 1 peaks). value: the chord and its voicing.
-  void Render(float root_increment, float value, float* out, size_t size) {
+  void Render(float root_increment, float value, ChordVoice voice, float* out,
+              size_t size) {
     const float position = value * kChords;
     const float margin = kHysteresis * kChords;
     if (position < chord_ - margin || position > chord_ + 1 + margin) {
@@ -117,7 +136,8 @@ class Chords {
     float target_level[kSlots] = { 1.0f, upper[0] > 0.0f ? 1.0f : 0.0f,
                                    upper[1] > 0.0f ? 1.0f : 0.0f, sub_ };
 
-    // A slot whose pitch changes fades out first, then takes the new pitch.
+    // A slot whose pitch changes fades out first, then takes the new pitch
+    // (a comb starting empty, so that it does not ring at the old one).
     float fade_to[kSlots];
     float power = 0.0f;
     for (int n = 0; n < kSlots; ++n) {
@@ -125,69 +145,42 @@ class Chords {
         if (level_[n] < kSwitchLevel) {
           ratio_[n] = target_ratio[n];
           fade_to[n] = target_level[n];
+          std::fill(&comb_[n][0], &comb_[n][kCombSize], 0.0f);
         } else {
           fade_to[n] = 0.0f;
         }
       } else {
         fade_to[n] = target_level[n];
       }
-      power += target_level[n] * target_level[n] * Saws(n);
+      float voices = voice == CHORD_VOICE_SWARM ? Saws(n) : 1.0f;
+      power += target_level[n] * target_level[n] * voices;
     }
     const float normalization = 1.0f / sqrtf(std::max(1.0f, power));
 
     // Each slot's level moves once a block, reached linearly over it; a slot
-    // silent at both ends is skipped (its phases stand still). Four saws at
-    // a time, in registers (as Swarm's), summed into out.
+    // silent at both ends is skipped (its phases stand still).
     std::fill(&out[0], &out[size], 0.0f);
     const float block_fade = std::min(1.0f, fade_ * size);
+    float start[kSlots], end[kSlots];
+    bool sounding[kSlots];
     for (int n = 0; n < kSlots; ++n) {
-      const float start = level_[n];
-      const float end = start + block_fade * (fade_to[n] - start);
-      level_[n] = end;
-      if (start < kSilent && end < kSilent && fade_to[n] == 0.0f) continue;
-      const float level_step = (end - start) / size;
-      for (int group = 0; group < Saws(n); group += 4) {
-        float phase[4], next_sample[4], increment[4];
-        for (int j = 0; j < 4; ++j) {
-          Saw& saw = saws_[n][group + j];
-          // A new drift target now and then; the drift glides to it, over
-          // about 60 ms at 20-sample blocks at 32 kHz.
-          saw.countdown -= static_cast<int32_t>(size);
-          if (saw.countdown <= 0) {
-            saw.drift_target = kDrift * (2.0f * stmlib::Random::GetFloat() - 1.0f);
-            saw.countdown = static_cast<int32_t>(
-                (0.1f + 0.3f * stmlib::Random::GetFloat()) * sample_rate_);
-          }
-          saw.drift += 0.0005f * size * (saw.drift_target - saw.drift);
-          float cents = kSpread * saw.place + saw.drift;
-          increment[j] = std::min(0.45f,
-              root_increment * ratio_[n] * stmlib::SemitonesToRatio(0.01f * cents));
-          phase[j] = saw.phase;
-          next_sample[j] = saw.next_sample;
-        }
-        float level = start;
-        for (size_t i = 0; i < size; ++i) {
-          level += level_step;
-          float sum = 0.0f;
-          for (int j = 0; j < 4; ++j) {
-            float this_sample = next_sample[j];
-            next_sample[j] = 0.0f;
-            phase[j] += increment[j];
-            if (phase[j] >= 1.0f) {
-              phase[j] -= 1.0f;
-              float t = phase[j] / increment[j];
-              this_sample -= 0.5f * t * t;
-              next_sample[j] += 0.5f * (1.0f - t) * (1.0f - t);
-            }
-            next_sample[j] += phase[j];
-            sum += this_sample * 2.0f - 1.0f;
-          }
-          out[i] += sum * level;
-        }
-        for (int j = 0; j < 4; ++j) {
-          saws_[n][group + j].phase = phase[j];
-          saws_[n][group + j].next_sample = next_sample[j];
-        }
+      start[n] = level_[n];
+      end[n] = start[n] + block_fade * (fade_to[n] - start[n]);
+      level_[n] = end[n];
+      sounding[n] = !(start[n] < kSilent && end[n] < kSilent && fade_to[n] == 0.0f);
+    }
+    if (voice == CHORD_VOICE_NOISE) {
+      RenderCombs(root_increment, start, end, sounding, out, size);
+      for (size_t i = 0; i < size; ++i) out[i] *= normalization;
+      return;
+    }
+    std::fill(&comb_live_[0], &comb_live_[kSlots], false);
+    for (int n = 0; n < kSlots; ++n) {
+      if (!sounding[n]) continue;
+      if (voice == CHORD_VOICE_SWARM) {
+        RenderSwarm(n, root_increment, start[n], end[n], out, size);
+      } else {
+        RenderSaw(n, root_increment, start[n], end[n], out, size);
       }
     }
     // Oscillator's low-pass, once on the sum (it is linear).
@@ -215,6 +208,8 @@ class Chords {
   static constexpr float kOpenFrom = 0.35f;  // Of a chord's step.
   static constexpr float kHysteresis = 0.005f;  // Of the value.
   static constexpr float kSubFrom = 0.6f;
+  static constexpr float kCombFeedback = 0.95f;
+  static constexpr float kCombGain = 1.8f;
 
   struct Saw {
     float phase;
@@ -226,10 +221,139 @@ class Chords {
 
   static int Saws(int slot) { return slot == kSlots - 1 ? kSubSaws : kSawsPerNote; }
 
+  // Slot n's swarm, its level from start to end over the block, summed into
+  // out: four saws at a time, in registers (as Swarm's).
+  void RenderSwarm(int n, float root_increment, float start, float end,
+                   float* out, size_t size) {
+    const float level_step = (end - start) / size;
+    for (int group = 0; group < Saws(n); group += 4) {
+      float phase[4], next_sample[4], increment[4];
+      for (int j = 0; j < 4; ++j) {
+        Saw& saw = saws_[n][group + j];
+        // A new drift target now and then; the drift glides to it, over
+        // about 60 ms at 20-sample blocks at 32 kHz.
+        saw.countdown -= static_cast<int32_t>(size);
+        if (saw.countdown <= 0) {
+          saw.drift_target = kDrift * (2.0f * stmlib::Random::GetFloat() - 1.0f);
+          saw.countdown = static_cast<int32_t>(
+              (0.1f + 0.3f * stmlib::Random::GetFloat()) * sample_rate_);
+        }
+        saw.drift += 0.0005f * size * (saw.drift_target - saw.drift);
+        float cents = kSpread * saw.place + saw.drift;
+        increment[j] = std::min(0.45f,
+            root_increment * ratio_[n] * stmlib::SemitonesToRatio(0.01f * cents));
+        phase[j] = saw.phase;
+        next_sample[j] = saw.next_sample;
+      }
+      float level = start;
+      for (size_t i = 0; i < size; ++i) {
+        level += level_step;
+        float sum = 0.0f;
+        for (int j = 0; j < 4; ++j) {
+          float this_sample = next_sample[j];
+          next_sample[j] = 0.0f;
+          phase[j] += increment[j];
+          if (phase[j] >= 1.0f) {
+            phase[j] -= 1.0f;
+            float t = phase[j] / increment[j];
+            this_sample -= 0.5f * t * t;
+            next_sample[j] += 0.5f * (1.0f - t) * (1.0f - t);
+          }
+          next_sample[j] += phase[j];
+          sum += this_sample * 2.0f - 1.0f;
+        }
+        out[i] += sum * level;
+      }
+      for (int j = 0; j < 4; ++j) {
+        saws_[n][group + j].phase = phase[j];
+        saws_[n][group + j].next_sample = next_sample[j];
+      }
+    }
+  }
+
+  // Slot n's first saw alone, at the note itself, summed into out.
+  void RenderSaw(int n, float root_increment, float start, float end,
+                 float* out, size_t size) {
+    const float level_step = (end - start) / size;
+    const float increment = std::min(0.45f, root_increment * ratio_[n]);
+    Saw& saw = saws_[n][0];
+    float phase = saw.phase;
+    float next_sample = saw.next_sample;
+    float level = start;
+    for (size_t i = 0; i < size; ++i) {
+      level += level_step;
+      float this_sample = next_sample;
+      next_sample = 0.0f;
+      phase += increment;
+      if (phase >= 1.0f) {
+        phase -= 1.0f;
+        float t = phase / increment;
+        this_sample -= 0.5f * t * t;
+        next_sample += 0.5f * (1.0f - t) * (1.0f - t);
+      }
+      next_sample += phase;
+      out[i] += (this_sample * 2.0f - 1.0f) * level;
+    }
+    saw.phase = phase;
+    saw.next_sample = next_sample;
+  }
+
+  // The sounding slots' combs, fed the same noise, each at a saw's level
+  // (a comb's power gain for white noise is 1 / (1 - feedback^2), less what
+  // the delay's interpolation takes: kCombGain), summed into out. A comb
+  // starts empty whenever its slot starts sounding.
+  void RenderCombs(float root_increment, const float* start, const float* end,
+                   const bool* sounding, float* out, size_t size) {
+    const float normalization = kCombGain * sqrtf(1.0f - kCombFeedback * kCombFeedback);
+    int32_t delay[kSlots];
+    float fractional[kSlots], level[kSlots], level_step[kSlots];
+    for (int n = 0; n < kSlots; ++n) {
+      if (sounding[n] && !comb_live_[n]) {
+        std::fill(&comb_[n][0], &comb_[n][kCombSize], 0.0f);
+      }
+      comb_live_[n] = sounding[n];
+      float period = 1.0f / (root_increment * ratio_[n]);
+      while (period > kCombSize - 2) {
+        period *= 0.5f;
+      }
+      period = std::max(period, 2.0f);
+      delay[n] = static_cast<int32_t>(period);
+      fractional[n] = period - delay[n];
+      level[n] = start[n] * normalization;
+      level_step[n] = (end[n] - start[n]) * normalization / size;
+    }
+    int32_t write = comb_write_;
+    uint32_t noise_state = noise_state_;
+    for (size_t i = 0; i < size; ++i) {
+      noise_state = noise_state * 1664525u + 1013904223u;
+      float noise = (static_cast<float>(noise_state >> 8) / 16777216.0f - 0.5f) * 2.0f;
+      float sum = 0.0f;
+      for (int n = 0; n < kSlots; ++n) {
+        if (!sounding[n]) continue;
+        float* comb = comb_[n];
+        int32_t read = write - delay[n];
+        float a = comb[read & (kCombSize - 1)];
+        float b = comb[(read - 1) & (kCombSize - 1)];
+        float y = noise + kCombFeedback * (a + (b - a) * fractional[n]);
+        comb[write] = y;
+        level[n] += level_step[n];
+        sum += y * level[n];
+      }
+      out[i] = sum;
+      write = (write + 1) & (kCombSize - 1);
+    }
+    comb_write_ = write;
+    noise_state_ = noise_state;
+  }
+
   float sample_rate_;
   Saw saws_[kSlots][kSawsPerNote];
   float level_[kSlots];
   float ratio_[kSlots];  // The slot's pitch, kept while it fades out.
+  float comb_[kSlots][kCombSize];
+  bool comb_live_[kSlots];  // The slot's comb was sounding last block.
+  int32_t comb_write_;
+  uint32_t noise_state_;
   float fade_;
   float lp_coefficient_;
   float lp_state_;

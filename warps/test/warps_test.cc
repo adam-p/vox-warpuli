@@ -37,6 +37,7 @@ using namespace std;
 using namespace stmlib;
 
 ChannelVocoder channel_vocoder;
+Chords chords;
 
 const size_t kSampleRate = 32000;
 const size_t kBlockSize = 20;
@@ -58,17 +59,18 @@ void TestModulator() {
   fseek(fp_in, 48, SEEK_SET);
   
   Modulator modulator;
-  modulator.Init(kSampleRate, &channel_vocoder);
+  modulator.Init(kSampleRate, &channel_vocoder, &chords);
   
   Parameters* p = modulator.mutable_parameters();
   
   while (!wav_writer.done()) {
     float triangle = wav_writer.triangle();
     
-    p->carrier_shape = 1;
+    p->carrier_shape = CARRIER_SHAPE_SAW;
     p->modulator_drive = 0.5f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->variation = 0.0f;
+    p->follow = false;
     p->transpose = 0.0f;
     p->freeze = false;
     p->formant_shift = triangle;
@@ -100,14 +102,15 @@ void TestOscillators() {
   wav_writer.Open("warps_oscillator.wav");
   
   Modulator modulator;
-  modulator.Init(kSampleRate, &channel_vocoder);
+  modulator.Init(kSampleRate, &channel_vocoder, &chords);
   
   Parameters* p = modulator.mutable_parameters();
   
-  p->carrier_shape = 2;
+  p->carrier_shape = CARRIER_SHAPE_SWARM;
   p->modulator_drive = 0.0f;
   p->voice_model = VOICE_MODEL_VOCODER;
   p->variation = 0.0f;
+  p->follow = false;
   p->transpose = 0.0f;
   p->freeze = false;
   p->formant_shift = 0.5f;
@@ -132,7 +135,7 @@ void TestGain() {
   wav_writer.Open("warps_gain.wav");
   
   Modulator modulator;
-  modulator.Init(kSampleRate, &channel_vocoder);
+  modulator.Init(kSampleRate, &channel_vocoder, &chords);
   
   Parameters* p = modulator.mutable_parameters();
   
@@ -140,10 +143,11 @@ void TestGain() {
   while (!wav_writer.done()) {
     float triangle = wav_writer.triangle();
     
-    p->carrier_shape = 0;
+    p->carrier_shape = CARRIER_SHAPE_EXTERNAL;
     p->modulator_drive = triangle * 1.0f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->variation = 0.0f;
+    p->follow = false;
     p->transpose = 0.0f;
     p->freeze = false;
     p->formant_shift = 0.5f;

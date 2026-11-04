@@ -118,10 +118,13 @@ class Modulator {
   Modulator() { }
   ~Modulator() { }
 
-  // channel_vocoder: VOICE_MODEL_CHANNEL_VOCODER's, kept outside the
-  // modulator so that the firmware can place it in CCM (main RAM cannot hold
-  // it beside the rest and leave room for the stack).
-  void Init(float sample_rate, ChannelVocoder* channel_vocoder);
+  // channel_vocoder (VOICE_MODEL_CHANNEL_VOCODER's) and chords (the chords
+  // and the swarm carrier) are kept outside the modulator so that the
+  // firmware can place them in CCM (main RAM cannot hold them beside the rest
+  // and leave room for the stack).
+  void Init(float sample_rate, ChannelVocoder* channel_vocoder, Chords* chords);
+  // Whether the pitch tracker hears a pitch in the modulator now.
+  inline bool tracking() const { return pitch_tracker_.voiced(); }
   // Audio interrupt side.
   void Process(ShortFrame* input, ShortFrame* output, size_t size);
   // Main loop side: tracks the pitch of the modulator's last complete hop,
@@ -140,8 +143,9 @@ class Modulator {
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
  private:
-  void RenderWhisper(float* carrier, float* aux_output, size_t size);
-  void RingModulate(float* out, size_t size);
+  void RenderWhisper(float note, bool tone, float* carrier, float* aux_output,
+                     size_t size);
+  void RingModulate(float note, float* out, size_t size);
 
   bool bypass_;
   
@@ -150,18 +154,15 @@ class Modulator {
   SaturatingAmplifier amplifier_[2];
   Oscillator oscillator_;
   Swarm swarm_;  // VOICE_MODEL_CHOIR's.
-  // VOICE_MODEL_CHORDS' chord, and VOICE_MODEL_CHANNEL_VOCODER's swarm (its
-  // unison).
-  Chords chords_;
+  // VOICE_MODEL_CHORDS' chord, and the swarm carrier (its unison). Given to
+  // Init().
+  Chords* chords_;
   ChannelVocoder* channel_vocoder_;  // Given to Init().
   LpcVocoder vocoder_;
   PitchTracker pitch_tracker_;
   // The modulator's tracked pitch as a MIDI note: written by Analyze(), read
   // by Process().
   std::atomic<float> tracked_note_;
-  // VOICE_MODEL_FORMANT_FILTER: whether the carrier follows the modulator's
-  // pitch (the variation's upper half, with hysteresis).
-  bool formant_follow_;
 
   float internal_modulation_[kMaxBlockSize];
   float swarm_sum_[kMaxBlockSize];  // The swarm's saws, before they are scaled.

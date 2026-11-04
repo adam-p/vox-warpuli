@@ -132,7 +132,6 @@ struct LpcFrame {
   float k[kMaxOrder + 1];  // Reflection coefficients, k[1..order].
   float gain;              // RMS of the prediction error.
   float rms;               // RMS of the input.
-  float emphasized_rms;    // RMS of the pre-emphasized input.
   float noise;             // 0 = voiced, 1 = unvoiced.
   float formant_hz[2];        // The formant filter's F1 and F2.
   float formant_amplitude[2]; // The envelope's height at each, 1 / |A|.
@@ -239,7 +238,6 @@ class LpcAnalyzer {
       for (int i = lag; i < window; ++i) acc += windowed[i] * windowed[i - lag];
       r[lag] = acc * lag_window_[lag];
     }
-    frame->emphasized_rms = sqrtf(r[0] / window_power_);
     r[0] *= 1.0001f;  // White noise correction.
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
     float error = Levinson(r, order_, frame->k);
@@ -400,10 +398,12 @@ class LpcVocoder {
 
       // 1. Whiten the carrier into a flat excitation at the carrier's own
       // level, which follows the carrier sample by sample. Without
-      // whitening, the pre-emphasized carrier at its own level. Frozen, the
-      // voice's grain at the carrier's level instead.
+      // whitening, the carrier itself, already flat but for the spectral
+      // shape it keeps (pre-emphasizing it would tilt it, and take away 17
+      // dB from white noise after the de-emphasis). Frozen, the voice's grain
+      // at the carrier's level instead.
       float whitened = s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
-                                        : carrier_pre_emphasized;
+                                        : carrier[n];
       grain_playing_ = grain_playing_ && s.freeze;
       float e = grain_playing_
           ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain
@@ -548,10 +548,10 @@ class LpcVocoder {
       // kWhiteningAverage. A single hop's ratio would do for a steady
       // carrier, but below about 33 Hz some hops hold no edge of a saw or
       // pulse, so their error is near zero and their ratio is huge. Without
-      // whitening, the pre-emphasized carrier stands for the error. Held
-      // while the carrier is silent.
+      // whitening, the carrier stands for the error (a gain of 1). Held while
+      // the carrier is silent.
       const LpcFrame& c = carrier_current_;
-      float error = s.whiten_carrier ? c.gain : c.emphasized_rms;
+      float error = s.whiten_carrier ? c.gain : c.rms;
       carrier_power_ += kWhiteningAverage * (c.rms * c.rms - carrier_power_);
       error_power_ += kWhiteningAverage * (error * error - error_power_);
       if (error_power_ > 1e-10f) {

@@ -40,6 +40,16 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
+// The button, released after a press shorter than kFollowHold, steps the
+// carrier; after a longer one (and before calibration starts), toggles
+// whether the pitch follows the modulator's. In the clock's ticks (see
+// Poll()): 1 s.
+const uint32_t kFollowHold = 1600;
+
+// The small LED's brightness, of 255, while the pitch follows the
+// modulator's but the pitch tracker hears none.
+const uint8_t kUntrackedBrightness = 32;
+
 void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   leds_.Init();
   switches_.Init();
@@ -48,14 +58,22 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   settings_ = settings;
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
+  tap_pending_ = false;
 
   carrier_shape_ = settings_->state().carrier_shape;
   UpdateCarrierShape();
+  follow_ = settings_->state().follow != 0;
+  UpdateFollow();
 }
 
 void Ui::UpdateCarrierShape() {
   modulator_->mutable_parameters()->carrier_shape = carrier_shape_;
   settings_->mutable_state()->carrier_shape = carrier_shape_;
+}
+
+void Ui::UpdateFollow() {
+  modulator_->mutable_parameters()->follow = follow_;
+  settings_->mutable_state()->follow = follow_ ? 1 : 0;
 }
 
 void Ui::Poll() {
@@ -93,10 +111,9 @@ void Ui::Poll() {
       {
         // Main LED: blue when frozen, otherwise the voice model's colour,
         // some with the variation: the vocoder green, dimming as the ring
-        // modulation rises; the channel vocoder lime; pitch follow from
-        // yellow (no snap) to red (full snap); the choir magenta; the chords
-        // violet; the formant filter white; the whisper cyan, brightening as
-        // it becomes pitched.
+        // modulation rises; the channel vocoder lime; the choir magenta; the
+        // chords violet; the formant filter white; the whisper cyan,
+        // brightening as it becomes pitched.
         const Parameters& p = modulator_->parameters();
         uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
         if (p.freeze) {
@@ -108,9 +125,6 @@ void Ui::Poll() {
               break;
             case VOICE_MODEL_CHANNEL_VOCODER:
               leds_.set_main(128, 255, 0);
-              break;
-            case VOICE_MODEL_PITCH_FOLLOW:
-              leds_.set_main(255, 255 - variation, 0);
               break;
             case VOICE_MODEL_CHOIR:
               leds_.set_main(255, 0, 255);
@@ -126,9 +140,15 @@ void Ui::Poll() {
               break;
           }
         }
+        // Small LED: the carrier, off for the external, green for the saw,
+        // yellow for the swarm, red for the noise; dimmed while the pitch
+        // follows the modulator's and the pitch tracker hears none.
+        uint8_t brightness = follow_ && !modulator_->tracking()
+            ? kUntrackedBrightness : 255;
         leds_.set_osc(
-            carrier_shape_ >= 2 ? 255 : 0,
-            carrier_shape_ > 0 && carrier_shape_ <= 2 ? 255 : 0);
+            carrier_shape_ >= CARRIER_SHAPE_SWARM ? brightness : 0,
+            carrier_shape_ == CARRIER_SHAPE_SAW ||
+                carrier_shape_ == CARRIER_SHAPE_SWARM ? brightness : 0);
       }
       break;
     
@@ -189,28 +209,40 @@ void Ui::OnSwitchPressed(const Event& e) {
           CalibrateHigh();
           break;
         default:
-          carrier_shape_ = (carrier_shape_ + 1) & 3;
-          UpdateCarrierShape();
-          settings_->Save();
+          tap_pending_ = true;
           break;
       }
       break;
-    
+
     case 1:
+      tap_pending_ = false;
       StartCalibration();
       break;
-      
+
     case 2:
+      tap_pending_ = false;
       StartNormalizationCalibration();
       break;
-    
+
     default:
       break;
   }
 }
 
 void Ui::OnSwitchReleased(const Event& e) {
-  
+  // e.data: how long the button was held, plus 1.
+  if (!tap_pending_) {
+    return;
+  }
+  tap_pending_ = false;
+  if (static_cast<uint32_t>(e.data) < kFollowHold) {
+    carrier_shape_ = (carrier_shape_ + 1) & 3;
+    UpdateCarrierShape();
+  } else {
+    follow_ = !follow_;
+    UpdateFollow();
+  }
+  settings_->Save();
 }
 
 void Ui::StartCalibration() {

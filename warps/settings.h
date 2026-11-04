@@ -43,9 +43,10 @@ struct CalibrationData {
 
 struct State {
   uint8_t carrier_shape;
-  // Unused; keeps the layout of the stock firmware, so that its saved
-  // calibration still loads.
-  uint8_t reserved;
+  // The pitch follows the modulator's (Parameters::follow). In the stock
+  // firmware's byte for its easter egg mode, keeping its layout so that its
+  // saved calibration still loads.
+  uint8_t follow;
 };
 
 struct SettingsData {

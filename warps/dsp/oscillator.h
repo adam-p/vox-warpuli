@@ -38,6 +38,11 @@
 
 namespace warps {
 
+enum OscillatorShape {
+  OSCILLATOR_SHAPE_SAW,
+  OSCILLATOR_SHAPE_NOISE
+};
+
 class Oscillator {
  public:
   Oscillator() { }
@@ -45,12 +50,17 @@ class Oscillator {
   
   void Init(float sample_rate); 
   
+  // Returns the gain that brings out to the saw's RMS level (0.57).
   float Render(
       OscillatorShape shape,
       float note,
       float* modulation,
       float* out,
-      size_t size);
+      size_t size) {
+    return shape == OSCILLATOR_SHAPE_NOISE
+        ? RenderNoise(note, modulation, out, size)
+        : RenderSaw(note, modulation, out, size);
+  }
 
   // Phase increment per sample, from MIDI note -48 up to 12 kHz.
   inline float midi_to_increment(float midi_pitch) const {
@@ -62,9 +72,6 @@ class Oscillator {
     return increment < max_increment_ ? increment : max_increment_;
   }
 
-  typedef float (Oscillator::*RenderFn)(
-      float note, float* mod, float* out, size_t size);
-
  private:
   float Duck(
       const float* internal,
@@ -72,8 +79,7 @@ class Oscillator {
       float* destination,
       size_t size);
 
-  template<OscillatorShape shape>
-  float RenderPolyblep(float, float*, float*, size_t);
+  float RenderSaw(float, float*, float*, size_t);
   float RenderNoise(float, float*, float*, size_t);
   
   static inline float ThisBlepSample(float t) {
@@ -88,15 +94,12 @@ class Oscillator {
   float phase_increment_;
   float next_sample_;
   float lp_state_;
-  float hp_state_;
 
   float external_input_level_;
   float one_hertz_;
   float max_increment_;
   float saw_lp_coefficient_;
-  float pulse_lp_coefficient_;
-  
-  static RenderFn fn_table_[];
+
   stmlib::Svf filter_;
 
   DISALLOW_COPY_AND_ASSIGN(Oscillator);

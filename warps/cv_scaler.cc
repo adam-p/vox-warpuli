@@ -45,7 +45,7 @@ using namespace stmlib;
 // Algorithm knob: equal zones up to kFreezeRelease, one for each voice model
 // in kVoiceModelZones from fully counterclockwise, then freeze from
 // kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen voice is
-// played at the Level 1 pitch. The position within a zone is the formant
+// played at the pitch. The position within a zone is the formant
 // shift, an octave down at the zone's start to an octave up at its end. Each
 // zone boundary has kHysteresis on either side. The Algorithm CV adds to the
 // formant shift within the zone, with kFormantShiftCvScale: the scale the
@@ -54,7 +54,6 @@ using namespace stmlib;
 const VoiceModel kVoiceModelZones[] = {
   VOICE_MODEL_VOCODER,
   VOICE_MODEL_CHANNEL_VOCODER,
-  VOICE_MODEL_PITCH_FOLLOW,
   VOICE_MODEL_CHOIR,
   VOICE_MODEL_CHORDS,
   VOICE_MODEL_FORMANT_FILTER,
@@ -66,8 +65,8 @@ const float kFreezeRelease = 0.97f;
 const float kHysteresis = 0.01f;
 const float kFormantShiftCvScale = 2.0f;
 
-// Level 1 knob in VOICE_MODEL_PITCH_FOLLOW: transposition in whole
-// semitones, up to kMaxTranspose either side of noon.
+// Level 1 knob when the pitch follows the modulator's (Parameters::follow):
+// transposition in whole semitones, up to kMaxTranspose either side of noon.
 const float kMaxTranspose = 24.0f;
 
 void CvScaler::Init(CalibrationData* calibration_data) {
@@ -203,7 +202,7 @@ void CvScaler::Read(Parameters* p) {
     p->note = note_pot_ + 24.0f;
   }
 
-  // Transposition, for VOICE_MODEL_PITCH_FOLLOW: the knob in whole
+  // Transposition, when the pitch follows the modulator's: the knob in whole
   // semitones, changing only once it is past the next one by a margin, plus
   // the pitch CV (0 at 0 V) when patched.
   float transpose = 2.0f * kMaxTranspose * (lp_state_[ADC_LEVEL_1_POT] - 0.5f);
