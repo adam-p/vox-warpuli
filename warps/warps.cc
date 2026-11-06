@@ -53,6 +53,11 @@ Ui ui;
 const int32_t kSampleRate = 32000;
 const size_t kBlockSize = 20;
 
+// The codec's line input gain registers: +1.5 dB, and for input 2's analog
+// boost +12 dB, the most (Modulator::kInputBoost is the difference).
+const int32_t kLineInputGain = 24;
+const int32_t kBoostedLineInputGain = 31;
+
 // Default interrupt handlers.
 extern "C" {
 
@@ -107,8 +112,8 @@ void Init() {
   if (!codec.Start(kBlockSize, &FillBuffer)) {
     ui.Panic();
   }
-  codec.set_line_input_gain(24);  // Max input level: 16Vpp.
-  
+  codec.set_line_input_gain(kLineInputGain);  // Max input level: 16Vpp.
+
   if (settings.freshly_baked()) {
 #ifdef PROFILE_INTERRUPT
     DebugPin::Init();
@@ -122,6 +127,13 @@ int main(void) {
   Init();
   while (1) {
     ui.DoEvents();
+    // Input 2's analog boost, when Level 2 asks for it: the codec first,
+    // then the modulator, which from then on takes it off the gain.
+    bool boost = modulator.parameters().modulator_boost;
+    if (boost != modulator.input_boost()) {
+      codec.set_line_input_gain(1, boost ? kBoostedLineInputGain : kLineInputGain);
+      modulator.set_input_boost(boost);
+    }
     if (modulator.analysis_pending()) {
       modulator.Analyze();
     }

@@ -49,6 +49,59 @@ const size_t kMaxBlockSize = 96;
 
 typedef struct { short l; short r; } ShortFrame;
 
+// Input 2, the modulator: each sample averaged with the one before, which
+// nulls half the sample rate (the codec's lowest bit flickers there, at about
+// -88 dBFS on Adam's unit; the rest of its noise is at about -96 dBFS) at the
+// cost of 3 dB at 8 kHz; then stock Warps' noise gate, with its threshold
+// lowered from -40 dBFS to kGateThreshold, between that noise and quiet
+// line-level speech (about -66 dBFS from a TE EP-2350 Ting); then the gain.
+class ModulatorInput {
+ public:
+  ModulatorInput() { }
+  ~ModulatorInput() { }
+
+  void Init() {
+    previous_ = 0.0f;
+    level_ = 0.0f;
+    gain_ = 0.0f;
+  }
+
+  // out: the input at gain; aux: the same, added.
+  void Process(float gain, const short* in, float* out, float* aux,
+               size_t in_stride, size_t size) {
+    stmlib::ParameterInterpolator gain_modulation(&gain_, gain, size);
+    float previous = previous_;
+    float level = level_;
+    for (size_t i = 0; i < size; ++i) {
+      float x = static_cast<float>(*in) / 32768.0f;
+      in += in_stride;
+      float s = 0.5f * (x + previous);
+      previous = x;
+      // The gate: the signal's power, rising fast and falling slowly; below
+      // the threshold, the signal is scaled by its power over it.
+      float error = s * s - level;
+      level += error * (error > 0.0f ? 0.1f : 0.0001f);
+      if (level < kGateThreshold) {
+        s *= level / kGateThreshold;
+      }
+      s *= gain_modulation.Next();
+      out[i] = s;
+      aux[i] += s;
+    }
+    previous_ = previous;
+    level_ = level;
+  }
+
+ private:
+  static constexpr float kGateThreshold = 3.16e-9f;  // -85 dBFS, as power.
+
+  float previous_;
+  float level_;
+  float gain_;
+
+  DISALLOW_COPY_AND_ASSIGN(ModulatorInput);
+};
+
 class SaturatingAmplifier {
  public:
   SaturatingAmplifier() { }
@@ -142,6 +195,14 @@ class Modulator {
   inline bool bypass() const { return bypass_; }
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
+  // The codec's analog boost on input 2 (its line input gain from +1.5 dB to
+  // +12 dB), which the main loop applies when Parameters::modulator_boost
+  // asks for it, then reports here: from then on, Process() takes it off
+  // the gain, so that the overall gain does not jump.
+  static constexpr float kInputBoost = 3.3497f;  // +10.5 dB.
+  inline bool input_boost() const { return input_boost_.load(std::memory_order_relaxed); }
+  inline void set_input_boost(bool boost) { input_boost_.store(boost, std::memory_order_relaxed); }
+
  private:
   void RenderWhisper(float note, bool tone, float* carrier, float* aux_output,
                      size_t size);
@@ -151,7 +212,9 @@ class Modulator {
   
   Parameters parameters_;
   
-  SaturatingAmplifier amplifier_[2];
+  SaturatingAmplifier amplifier_;  // Input 1, the external carrier.
+  ModulatorInput modulator_input_;  // Input 2.
+  std::atomic<bool> input_boost_;
   Oscillator oscillator_;
   Swarm swarm_;  // VOICE_MODEL_CHOIR's.
   // VOICE_MODEL_CHORDS' chord, and the swarm carrier (its unison). Given to

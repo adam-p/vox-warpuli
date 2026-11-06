@@ -32,6 +32,7 @@
 #include <cmath>
 
 #include "stmlib/dsp/dsp.h"
+#include "stmlib/dsp/units.h"
 #include "stmlib/system/storage.h"
 #include "stmlib/utils/random.h"
 
@@ -69,6 +70,23 @@ const float kFormantShiftCvScale = 2.0f;
 // transposition in whole semitones, up to kMaxTranspose either side of noon.
 const float kMaxTranspose = 24.0f;
 
+// Level 2 knob: input 2's gain, evenly in dB from kLevel2MinDb fully
+// counter-clockwise to kLevel2MaxDb fully clockwise (noon +10 dB), fading to
+// silence over the first kLevel2Fade of its travel. The vocoder is tuned for
+// voices at about -32 dBFS RMS: a 10 Vpp Eurorack voice (about -20 dBFS RMS)
+// sits around 8:15, quiet line-level speech (about -66 dBFS) around 4:00,
+// with 16 dB to spare. With a cable in its
+// CV jack, a VCA: the CV opens it, with kLevel2CvScale, up to the knob's gain.
+// The knob's gain above kBoostOnDb asks for the codec's analog boost (see
+// Modulator::kInputBoost), and below kBoostOffDb lets it go: quiet sources
+// get it, losing headroom they do not need.
+const float kLevel2MinDb = -30.0f;
+const float kLevel2MaxDb = 50.0f;
+const float kLevel2Fade = 0.02f;
+const float kLevel2CvScale = 1.6f;
+const float kBoostOnDb = 20.0f;
+const float kBoostOffDb = 18.0f;
+
 void CvScaler::Init(CalibrationData* calibration_data) {
   calibration_data_ = calibration_data;
 
@@ -76,6 +94,7 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   normalization_probe_.Init();
   freeze_ = false;
   zone_ = 0;
+  boost_ = false;
   transpose_pot_ = 0.0f;
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
@@ -154,7 +173,7 @@ void CvScaler::Read(Parameters* p) {
   // The Level 1 knob and CV are the internal oscillator's pitch (below); the
   // external carrier has a fixed gain.
   FILTER(LEVEL_1, 0.08f);
-  BIND(p->modulator_drive, LEVEL_2, 1.6f, 0.08f, true);
+  FILTER(LEVEL_2, 0.08f);
   BIND(p->variation, PARAMETER, 2.0f, 0.08f, false);
 
   // Algorithm: the knob alone chooses the voice model (or freeze); the CV
@@ -194,10 +213,22 @@ void CvScaler::Read(Parameters* p) {
   
   DetectNormalization();
   
-  if (normalization_detector_[1].normalized()) {
-    float pot = lp_state_[ADC_LEVEL_2_POT];
-    p->modulator_drive = pot * pot;
+  // Input 2's gain (see kLevel2MinDb).
+  float level_2 = lp_state_[ADC_LEVEL_2_POT];
+  float level_2_db = kLevel2MinDb + (kLevel2MaxDb - kLevel2MinDb) * level_2;
+  // dB as semitones: a doubling is 6.0206 dB and 12 semitones.
+  float knob_gain = SemitonesToRatio(level_2_db * (12.0f / 6.0206f)) *
+      min(1.0f, level_2 / kLevel2Fade);
+  float vca = 1.0f;
+  if (!normalization_detector_[1].normalized()) {
+    vca = kLevel2CvScale *
+        (calibration_data_->offset[ADC_LEVEL_2_CV] - lp_state_[ADC_LEVEL_2_CV]);
+    CONSTRAIN(vca, 0.0f, 1.0f);
   }
+  p->modulator_gain = knob_gain * vca;
+  boost_ = level_2_db > (boost_ ? kBoostOffDb : kBoostOnDb);
+  p->modulator_boost = boost_;
+
   if (normalization_detector_[0].normalized()) {
     p->note = note_pot_ + 24.0f;
   }

@@ -87,9 +87,9 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
                      Chords* chords) {
   bypass_ = false;
 
-  for (int32_t i = 0; i < 2; ++i) {
-    amplifier_[i].Init();
-  }
+  amplifier_.Init();
+  modulator_input_.Init();
+  input_boost_.store(false, memory_order_relaxed);
   oscillator_.Init(sample_rate);
   swarm_.Init(sample_rate);
   chords_ = chords;
@@ -134,7 +134,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // vocoder soft-clips its own output.
   short* input_samples = &input->l;
   if (!parameters_.carrier_shape) {
-    amplifier_[0].Process(
+    amplifier_.Process(
         kExternalCarrierDrive,
         0.0f,
         input_samples,
@@ -143,9 +143,8 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         2,
         size);
   }
-  amplifier_[1].Process(
-      parameters_.modulator_drive,
-      0.0f,
+  modulator_input_.Process(
+      parameters_.modulator_gain / (input_boost() ? kInputBoost : 1.0f),
       input_samples + 1,
       buffer_[1],
       aux_output,

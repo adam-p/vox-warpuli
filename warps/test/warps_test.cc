@@ -67,9 +67,10 @@ void TestModulator() {
     float triangle = wav_writer.triangle();
     
     p->carrier_shape = CARRIER_SHAPE_SAW;
-    p->modulator_drive = 0.5f;
+    p->modulator_gain = 0.375f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->variation = 0.0f;
+    p->modulator_boost = false;
     p->follow = false;
     p->transpose = 0.0f;
     p->freeze = false;
@@ -107,9 +108,10 @@ void TestOscillators() {
   Parameters* p = modulator.mutable_parameters();
   
   p->carrier_shape = CARRIER_SHAPE_SWARM;
-  p->modulator_drive = 0.0f;
+  p->modulator_gain = 0.0f;
   p->voice_model = VOICE_MODEL_VOCODER;
   p->variation = 0.0f;
+  p->modulator_boost = false;
   p->follow = false;
   p->transpose = 0.0f;
   p->freeze = false;
@@ -144,9 +146,10 @@ void TestGain() {
     float triangle = wav_writer.triangle();
     
     p->carrier_shape = CARRIER_SHAPE_EXTERNAL;
-    p->modulator_drive = triangle * 1.0f;
+    p->modulator_gain = triangle * 2.0f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->variation = 0.0f;
+    p->modulator_boost = false;
     p->follow = false;
     p->transpose = 0.0f;
     p->freeze = false;

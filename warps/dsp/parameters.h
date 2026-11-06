@@ -72,7 +72,10 @@ enum VoiceModel {
 };
 
 struct Parameters {
-  float modulator_drive;  // Input 2's amplifier drive, from Level 2.
+  float modulator_gain;   // Input 2's gain, from Level 2 (linear).
+  // Input 2 should have the codec's analog boost (Modulator::kInputBoost),
+  // which the main loop applies; see Modulator::set_input_boost().
+  bool modulator_boost;
   VoiceModel voice_model;
   bool freeze;          // Hold the modulator's voice, played at note.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
