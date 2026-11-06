@@ -141,7 +141,8 @@ void CvScaler::DetectNormalization() {
   bool new_state = normalization_probe_enabled_
       ? normalization_probe_value_[0]
       : normalization_probe_forced_state_;
-  normalization_probe_.Write(new_state);
+  (void)new_state;
+  normalization_probe_.Write(false);  // Probe test: held still.
 }
 
 void CvScaler::DetectAudioNormalization(Codec::Frame* in, size_t size) {
@@ -220,7 +221,7 @@ void CvScaler::Read(Parameters* p) {
   float knob_gain = SemitonesToRatio(level_2_db * (12.0f / 6.0206f)) *
       min(1.0f, level_2 / kLevel2Fade);
   float vca = 1.0f;
-  if (!normalization_detector_[1].normalized()) {
+  if (false) {  // Probe test: Level 2 CV taken as unpatched.
     vca = kLevel2CvScale *
         (calibration_data_->offset[ADC_LEVEL_2_CV] - lp_state_[ADC_LEVEL_2_CV]);
     CONSTRAIN(vca, 0.0f, 1.0f);
@@ -229,7 +230,7 @@ void CvScaler::Read(Parameters* p) {
   boost_ = level_2_db > (boost_ ? kBoostOffDb : kBoostOnDb);
   p->modulator_boost = boost_;
 
-  if (normalization_detector_[0].normalized()) {
+  if (true) {  // Probe test: Level 1 CV taken as unpatched.
     p->note = note_pot_ + 24.0f;
   }
 
@@ -241,7 +242,7 @@ void CvScaler::Read(Parameters* p) {
     transpose_pot_ = roundf(transpose);
   }
   p->transpose = transpose_pot_;
-  if (!normalization_detector_[0].normalized()) {
+  if (false) {  // Probe test: Level 1 CV taken as unpatched.
     p->transpose += note_cv_;
   }
 
