@@ -33,7 +33,8 @@ void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
   BenchModulator* bench = new (memory) BenchModulator();
   bench->modulator.Init(32000.0f, &bench->channel_vocoder, &bench->chords);
   warps::Parameters* p = bench->modulator.mutable_parameters();
-  p->modulator_drive = 0.615f;  // Amplifier gain about 1.
+  p->modulator_gain = 1.0f;
+  p->modulator_boost = false;
   p->voice_model = static_cast<warps::VoiceModel>(voice_model);
   p->freeze = false;
   p->formant_shift = 0.75f;
