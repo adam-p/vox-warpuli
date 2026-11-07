@@ -69,6 +69,7 @@ CvScaler cv_scaler;
 Modulator modulator;
 ChannelVocoder channel_vocoder;
 Chords chords;
+bool codec_boost = false;  // The codec's line input gain on input 2.
 Settings settings;
 Ui ui;
 
@@ -170,7 +171,7 @@ EMSCRIPTEN_KEEPALIVE int warps_block_size() { return kBlockSize; }
 // loop, which on the module runs between interrupts.
 EMSCRIPTEN_KEEPALIVE void warps_process() {
   // The codec's analog boost on input 2, as the converter would see it.
-  if (modulator.input_boost()) {
+  if (codec_boost) {
     for (size_t i = 0; i < kBlockSize; ++i) {
       input[i].r = stmlib::Clip16(static_cast<int32_t>(input[i].r * Modulator::kInputBoost));
     }
@@ -179,8 +180,9 @@ cv_scaler.Read(modulator.mutable_parameters());
   modulator.Process(input, output, kBlockSize);
   ui.Poll();
   ui.DoEvents();
-  // The main loop's part in warps.cc: the boost, as Level 2 asks for it.
-  modulator.set_input_boost(modulator.parameters().modulator_boost);
+  // The main loop's part in warps.cc: the boost, as the modulator asks.
+  codec_boost = modulator.codec_boost();
+  modulator.set_codec_boost_applied(codec_boost);
   if (modulator.analysis_pending()) {
     modulator.Analyze();
   }
