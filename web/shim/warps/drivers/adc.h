@@ -1,12 +1,11 @@
 // Browser build: the ADC. Convert() latches the knob positions the page set
-// with set_pot(), and reads the CV inputs as unpatched jacks.
+// with set_pot(), and reads the CV inputs as unpatched jacks: 0 V by
+// settings.cc's default calibration.
 
 #ifndef WARPS_DRIVERS_ADC_H_
 #define WARPS_DRIVERS_ADC_H_
 
 #include "stmlib/stmlib.h"
-
-#include "warps/drivers/normalization_probe.h"
 
 namespace warps {
 
@@ -29,25 +28,22 @@ class Adc {
 
   void Init() {
     for (int i = 0; i < ADC_LAST; ++i) values_[i] = 0;
-    probe_ = false;
     Convert();
   }
   void DeInit() { }
 
-  // Unpatched Level CV jacks carry the normalization probe, through the
-  // input stage: 0.91 with the probe low, 0.79 high (settings.cc). They read
-  // the probe written two CvScaler::Read() calls ago, the delay
-  // CvScaler::DetectNormalization() expects. Unpatched Algorithm and Timbre
-  // CV jacks read settings.cc's default offsets: no CV.
+  // Unpatched Level CV jacks carry the normalization probe, held low: 0 V,
+  // where settings.cc's default pitch calibration (offset 100, scale -110)
+  // gives no pitch. Unpatched Algorithm and Timbre CV jacks read its default
+  // offsets.
   void Convert() {
-    values_[ADC_LEVEL_1_CV] = ToValue(probe_ ? 0.79f : 0.91f);
-    values_[ADC_LEVEL_2_CV] = ToValue(probe_ ? 0.79f : 0.91f);
+    values_[ADC_LEVEL_1_CV] = ToValue(100.0f / 110.0f);
+    values_[ADC_LEVEL_2_CV] = ToValue(0.909f);
     values_[ADC_ALGORITHM_CV] = ToValue(0.495f);
     values_[ADC_PARAMETER_CV] = ToValue(0.505f);
     for (int i = 0; i < 4; ++i) {
       values_[ADC_LEVEL_1_POT + i] = ToValue(pots_[i]);
     }
-    probe_ = NormalizationProbe::state();
   }
 
   inline uint16_t value(uint8_t channel) const { return values_[channel]; }
@@ -65,8 +61,7 @@ class Adc {
   }
 
   uint16_t values_[ADC_LAST];
-  bool probe_;
-  static float pots_[4];
+static float pots_[4];
 
   DISALLOW_COPY_AND_ASSIGN(Adc);
 };

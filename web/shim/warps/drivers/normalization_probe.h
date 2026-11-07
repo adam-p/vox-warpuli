@@ -1,4 +1,4 @@
-// Browser build: the normalization probe, read back by the fake Adc.
+// Browser build: the normalization probe, which CvScaler holds low.
 
 #ifndef WARPS_DRIVERS_NORMALIZATION_PROBE_H_
 #define WARPS_DRIVERS_NORMALIZATION_PROBE_H_

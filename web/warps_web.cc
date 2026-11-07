@@ -175,8 +175,7 @@ EMSCRIPTEN_KEEPALIVE void warps_process() {
       input[i].r = stmlib::Clip16(static_cast<int32_t>(input[i].r * Modulator::kInputBoost));
     }
   }
-  cv_scaler.DetectAudioNormalization((Codec::Frame*)input, kBlockSize);
-  cv_scaler.Read(modulator.mutable_parameters());
+cv_scaler.Read(modulator.mutable_parameters());
   modulator.Process(input, output, kBlockSize);
   ui.Poll();
   ui.DoEvents();
