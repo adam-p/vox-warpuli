@@ -61,11 +61,9 @@ typedef struct { short l; short r; } ShortFrame;
 // under the threshold for kGateHold samples, the gate closes to silence
 // with a time constant of about 20 ms; it reopens within about a
 // millisecond. Otherwise the vocoder plays the carrier shaped by the
-// converter's noise whenever there is no voice. The threshold is
-// kGateThreshold, 11 dB above that noise; with the codec's analog boost
-// (which raises the voice but not the noise) kBoostedGateThreshold, 24 dB
-// under quiet line-level speech (about -66 dBFS from a TE EP-2350 Ting,
-// before the boost). At 32 kHz.
+// converter's noise whenever there is no voice. The threshold,
+// kGateThreshold, is 11 dB above that noise and 19 dB under quiet
+// line-level speech (about -66 dBFS from a TE EP-2350 Ting). At 32 kHz.
 class ModulatorInput {
  public:
   ModulatorInput() { }
@@ -77,36 +75,24 @@ class ModulatorInput {
     gate_ = 0.0f;
     hold_ = 0;
     gain_ = 0.0f;
-    fade_ = 1.0f;
   }
 
-  // The codec's gain on the input changed by power_ratio: the gate's level
-  // follows, so that it does not open on the old level against a new
-  // threshold.
-  void RescaleLevel(float power_ratio) {
-    level_ *= power_ratio;
-  }
-
-  // out: the input at gain; aux: the same, added. boost: the codec's analog
-  // boost is on. fade: the input's level before the gate, 0 to 1, reached
-  // linearly over the block.
-  void Process(float gain, bool boost, float fade, const short* in, float* out,
-               float* aux, size_t in_stride, size_t size) {
+  // out: the input at gain; aux: the same, added.
+  void Process(float gain, const short* in, float* out, float* aux,
+               size_t in_stride, size_t size) {
     stmlib::ParameterInterpolator gain_modulation(&gain_, gain, size);
-    stmlib::ParameterInterpolator fade_modulation(&fade_, fade, size);
-    const float threshold = boost ? kBoostedGateThreshold : kGateThreshold;
     float previous = previous_;
     float level = level_;
     float gate = gate_;
     int32_t hold = hold_;
     for (size_t i = 0; i < size; ++i) {
-      float x = fade_modulation.Next() * static_cast<float>(*in) / 32768.0f;
+      float x = static_cast<float>(*in) / 32768.0f;
       in += in_stride;
       float s = 0.5f * (x + previous);
       previous = x;
       float error = s * s - level;
       level += error * (error > 0.0f ? kLevelAttack : kLevelRelease);
-      if (level >= threshold) {
+      if (level >= kGateThreshold) {
         hold = kGateHold;
         gate += kGateOpen * (1.0f - gate);
       } else if (hold > 0) {
@@ -126,7 +112,6 @@ class ModulatorInput {
 
  private:
   static constexpr float kGateThreshold = 3.16e-9f;  // -85 dBFS, as power.
-  static constexpr float kBoostedGateThreshold = 1.12e-8f;  // -79.5 dBFS.
   static constexpr float kLevelAttack = 0.01f;  // About 3 ms.
   static constexpr float kLevelRelease = 0.001f;  // About 30 ms.
   static const int32_t kGateHold = 1600;  // 50 ms.
@@ -138,7 +123,6 @@ class ModulatorInput {
   float gate_;  // 0: closed, 1: open.
   int32_t hold_;  // Samples left before the gate starts closing.
   float gain_;
-  float fade_;
 
   DISALLOW_COPY_AND_ASSIGN(ModulatorInput);
 };
@@ -236,22 +220,6 @@ class Modulator {
   inline bool bypass() const { return bypass_; }
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
-  // The codec's analog boost on input 2 (its line input gain from +1.5 dB to
-  // +12 dB), as Parameters::modulator_boost asks for it. The codec's gain and
-  // the samples already converted cannot change together, so Process()
-  // fades input 2 out over a block, then asks for the codec's gain
-  // (codec_boost()); the main loop sets it and reports it
-  // (set_codec_boost_applied()); after kBoostSettleBlocks more blocks, for
-  // the converter's pipeline, Process() takes the boost off the gain (or
-  // stops), moves the gate's threshold (input_boost()), and fades input 2
-  // back in. A dip of a few milliseconds, only as the knob crosses over.
-  static constexpr float kInputBoost = 3.3497f;  // +10.5 dB.
-  inline bool codec_boost() const { return codec_boost_.load(std::memory_order_relaxed); }
-  inline void set_codec_boost_applied(bool boost) {
-    codec_boost_applied_.store(boost, std::memory_order_relaxed);
-  }
-  inline bool input_boost() const { return input_boost_; }
-
  private:
   void RenderWhisper(float note, bool tone, float* carrier, float* aux_output,
                      size_t size);
@@ -263,22 +231,6 @@ class Modulator {
   
   SaturatingAmplifier amplifier_;  // Input 1, the external carrier.
   ModulatorInput modulator_input_;  // Input 2.
-  // The boost's switch (see kInputBoost).
-  enum BoostSwitch {
-    BOOST_STEADY,
-    BOOST_FADING_OUT,
-    BOOST_WAITING,  // For the main loop to set the codec's gain.
-    BOOST_SETTLING,
-    BOOST_FADING_IN
-  };
-  static const int32_t kBoostSettleBlocks = 4;
-  void SwitchBoost();
-  BoostSwitch boost_switch_;
-  int32_t boost_settle_;
-  bool input_boost_;  // The boost is taken off the gain.
-  float input_fade_;  // Input 2's level, 0 to 1, for the switch.
-  std::atomic<bool> codec_boost_;
-  std::atomic<bool> codec_boost_applied_;
   Oscillator oscillator_;
   Swarm swarm_;  // VOICE_MODEL_CHOIR's.
   // VOICE_MODEL_CHORDS' chord, and the swarm carrier (its unison). Given to

@@ -86,17 +86,12 @@ const float kLevel1Range = 60.0f;
 // counter-clockwise an envelope fades the voice in from nothing. CV inputs
 // read kCvVoltsPerUnit volts for each unit of the ADC away from their 0 V
 // offset.
-// The knob's gain above kBoostOnDb asks for the codec's analog boost (see
-// Modulator::kInputBoost), and below kBoostOffDb lets it go: quiet sources
-// get it, losing headroom they do not need.
 const float kLevel2MinDb = -30.0f;
 const float kLevel2MaxDb = 50.0f;
 const float kLevel2Fade = 0.02f;
 const float kLevel2CvDbPerVolt = 10.0f;
 const float kLevel2SilentDb = -60.0f;
 const float kCvVoltsPerUnit = 9.1667f;
-const float kBoostOnDb = 20.0f;
-const float kBoostOffDb = 18.0f;
 
 void CvScaler::Init(CalibrationData* calibration_data) {
   calibration_data_ = calibration_data;
@@ -106,7 +101,6 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   normalization_probe_.Write(false);
   freeze_ = false;
   zone_ = 0;
-  boost_ = false;
   transpose_pot_ = 0.0f;
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
@@ -172,8 +166,7 @@ void CvScaler::Read(Parameters* p) {
   note_pot_ += 0.1f * (note - note_pot_);
   p->note = note_pot_ + note_cv_;
 
-  // Input 2's gain (see kLevel2MinDb). The analog boost goes by the knob
-  // alone, so that the CV does not switch it.
+  // Input 2's gain (see kLevel2MinDb).
   float level_2 = lp_state_[ADC_LEVEL_2_POT];
   float level_2_db = kLevel2MinDb + (kLevel2MaxDb - kLevel2MinDb) * level_2;
   if (level_2 < kLevel2Fade) {
@@ -186,8 +179,6 @@ void CvScaler::Read(Parameters* p) {
   // dB as semitones: a doubling is 6.0206 dB and 12 semitones.
   p->modulator_gain = gain_db <= kLevel2SilentDb ? 0.0f
       : SemitonesToRatio(gain_db * (12.0f / 6.0206f));
-  boost_ = level_2_db > (boost_ ? kBoostOffDb : kBoostOnDb);
-  p->modulator_boost = boost_;
 
   // Transposition, when the pitch follows the modulator's: the knob in whole
   // semitones, changing only once it is past the next one by a margin, plus
