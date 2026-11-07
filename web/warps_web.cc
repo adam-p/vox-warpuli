@@ -69,7 +69,6 @@ CvScaler cv_scaler;
 Modulator modulator;
 ChannelVocoder channel_vocoder;
 Chords chords;
-bool codec_boost = false;  // The codec's line input gain on input 2.
 Settings settings;
 Ui ui;
 
@@ -93,7 +92,6 @@ ShortFrame output[kBlockSize];
   X(transpose, p.transpose) \
   X(carrier_shape, p.carrier_shape) \
   X(modulator_gain_db, 20.0f * log10f(std::max(p.modulator_gain, 1e-6f))) \
-  X(input_boost, modulator.input_boost()) \
   X(tracker_frequency, modulator.pitch_tracker_.frequency()) \
   X(tracker_voiced, modulator.pitch_tracker_.voiced()) \
   X(tracker_aperiodicity, modulator.pitch_tracker_.aperiodicity()) \
@@ -170,19 +168,10 @@ EMSCRIPTEN_KEEPALIVE int warps_block_size() { return kBlockSize; }
 // One block: the audio interrupt's FillBuffer(), then one pass of the main
 // loop, which on the module runs between interrupts.
 EMSCRIPTEN_KEEPALIVE void warps_process() {
-  // The codec's analog boost on input 2, as the converter would see it.
-  if (codec_boost) {
-    for (size_t i = 0; i < kBlockSize; ++i) {
-      input[i].r = stmlib::Clip16(static_cast<int32_t>(input[i].r * Modulator::kInputBoost));
-    }
-  }
 cv_scaler.Read(modulator.mutable_parameters());
   modulator.Process(input, output, kBlockSize);
   ui.Poll();
   ui.DoEvents();
-  // The main loop's part in warps.cc: the boost, as the modulator asks.
-  codec_boost = modulator.codec_boost();
-  modulator.set_codec_boost_applied(codec_boost);
   if (modulator.analysis_pending()) {
     modulator.Analyze();
   }
