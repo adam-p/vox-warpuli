@@ -70,6 +70,7 @@ void TestModulator() {
     p->modulator_gain = 0.375f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->variation = 0.0f;
+    p->modulator_boost = false;
     p->follow = false;
     p->transpose = 0.0f;
     p->freeze = false;
@@ -110,6 +111,7 @@ void TestOscillators() {
   p->modulator_gain = 0.0f;
   p->voice_model = VOICE_MODEL_VOCODER;
   p->variation = 0.0f;
+  p->modulator_boost = false;
   p->follow = false;
   p->transpose = 0.0f;
   p->freeze = false;
@@ -147,6 +149,7 @@ void TestGain() {
     p->modulator_gain = triangle * 2.0f;
     p->voice_model = VOICE_MODEL_VOCODER;
     p->variation = 0.0f;
+    p->modulator_boost = false;
     p->follow = false;
     p->transpose = 0.0f;
     p->freeze = false;
