@@ -700,7 +700,7 @@
     $('carrier').textContent = kCarriers[d.carrier_shape];
     $('pitch-source').textContent = follows ? 'follows your voice' : 'Level 1';
     knobs[0].value.textContent = follows ? `${signed(d.transpose, 0)} st` : noteName(d.note);
-    knobs[1].value.textContent = `${signed(d.modulator_gain_db, 1)} dB`;
+    knobs[1].value.textContent = `${signed(d.modulator_gain_db, 1)} dB${d.input_boost ? ' (boost)' : ''}`;
     knobs[2].value.textContent = `${signed(d.formant_octaves, 2)} oct`;
     knobs[3].value.textContent = d.variation.toFixed(3);
     $('zones').querySelectorAll('.segment').forEach((s) => s.classList.toggle('current', s.dataset.name === name));
