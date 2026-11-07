@@ -76,7 +76,6 @@ void FillBuffer(Codec::Frame* input, Codec::Frame* output, size_t n) {
 #ifdef PROFILE_INTERRUPT
   TIC
 #endif  // PROFILE_INTERRUPT
-  cv_scaler.DetectAudioNormalization(input, n);  // 0.8% CPU
   cv_scaler.Read(modulator.mutable_parameters());
   modulator.Process((ShortFrame*)input, (ShortFrame*)output, n);
   ui.Poll();

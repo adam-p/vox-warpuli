@@ -47,9 +47,7 @@ enum UiMode {
   UI_MODE_NORMAL,
   UI_MODE_CALIBRATION_C1,
   UI_MODE_CALIBRATION_C3,
-  UI_MODE_CALIBRATION_LOW,
-  UI_MODE_CALIBRATION_HIGH,
-  UI_MODE_CALIBRATION_ERROR,
+UI_MODE_CALIBRATION_ERROR,
   UI_MODE_PANIC
 };
 
@@ -58,8 +56,7 @@ enum FactoryTestingCommand {
   FACTORY_TESTING_READ_CV,
   FACTORY_TESTING_READ_GATE,
   FACTORY_TESTING_SET_BYPASS,
-  FACTORY_TESTING_CALIBRATE,
-  FACTORY_TESTING_READ_NORMALIZATION
+  FACTORY_TESTING_CALIBRATE
 };
 
 class Ui {
@@ -83,9 +80,6 @@ class Ui {
   void StartCalibration();
   void CalibrateC1();
   void CalibrateC3();
-  void StartNormalizationCalibration();
-  void CalibrateLow();
-  void CalibrateHigh();
 
   void UpdateCarrierShape();
   void UpdateFollow();

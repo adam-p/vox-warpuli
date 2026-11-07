@@ -43,22 +43,10 @@ void Settings::Init() {
     data_.calibration_data.offset[1] = 0.909f;
     data_.calibration_data.offset[2] = 0.495f;
     data_.calibration_data.offset[3] = 0.505f;
-    // normalization probe = LOW ->
-    //   ADC = 1 / 3.3 * (-36/120.0 * -10 + -36/300.0 * 0.0) = 0.91
-    // normalization probe = HIGH ->
-    //   ADC = 1 / 3.3 * (-36/120.0 * -10 + -36/300.0 * 3.3) = 0.79
-    data_.calibration_data.normalization_detection_threshold[0] = 0.85f;
-    data_.calibration_data.normalization_detection_threshold[1] = 0.85f;
     data_.state.carrier_shape = 1;
     data_.state.follow = 0;
     freshly_baked_ = true;
     Save();
-  }
-  for (int i = 0; i < 2; ++i) {
-    if (data_.calibration_data.normalization_detection_threshold[i] > 0.9f ||
-        data_.calibration_data.normalization_detection_threshold[i] < 0.8f) {
-      data_.calibration_data.normalization_detection_threshold[i] = 0.85f;
-    }
   }
 }
 

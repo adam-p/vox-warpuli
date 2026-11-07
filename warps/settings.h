@@ -37,6 +37,8 @@ struct CalibrationData {
   float pitch_offset;
   float pitch_scale;
   float offset[4];
+  // Unused since the normalization probe is held low (see CvScaler); kept
+  // so that the stock firmware's saved calibration keeps its layout.
   float normalization_detection_threshold[2];
   uint8_t padding[28];
 };

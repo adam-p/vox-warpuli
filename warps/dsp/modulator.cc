@@ -143,8 +143,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         2,
         size);
   }
+  const bool boost = input_boost();
   modulator_input_.Process(
-      parameters_.modulator_gain / (input_boost() ? kInputBoost : 1.0f),
+      parameters_.modulator_gain / (boost ? kInputBoost : 1.0f),
+      boost,
       input_samples + 1,
       buffer_[1],
       aux_output,

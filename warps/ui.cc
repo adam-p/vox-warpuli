@@ -91,9 +91,6 @@ void Ui::Poll() {
     if (cv_scaler_->ready_for_calibration() && (system_clock.milliseconds() - press_time_) >= 4800) {
       queue_.AddEvent(CONTROL_SWITCH, 1, 0);
       press_time_ = 0;
-    } else if ((system_clock.milliseconds() - press_time_) >= 9600) {
-      queue_.AddEvent(CONTROL_SWITCH, 2, 0);
-      press_time_ = 0;
     }
   }
   
@@ -105,7 +102,6 @@ void Ui::Poll() {
   }
   
   bool blink = (system_clock.milliseconds() & 127) > 64;
-  bool slow_blink = (system_clock.milliseconds() & 255) > 128;
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
@@ -162,17 +158,7 @@ void Ui::Poll() {
       leds_.set_osc(blink ? 255 : 0, 0);
       break;
 
-    case UI_MODE_CALIBRATION_LOW:
-      leds_.set_main(slow_blink ? 255 : 0, 0, 0);
-      leds_.set_osc(slow_blink ? 255 : 0, 0);
-      break;
-
-    case UI_MODE_CALIBRATION_HIGH:
-      leds_.set_main(0, slow_blink ? 255 : 0, 0);
-      leds_.set_osc(0, slow_blink ? 255 : 0);
-      break;
-    
-    case UI_MODE_PANIC:
+case UI_MODE_PANIC:
     case UI_MODE_CALIBRATION_ERROR:
       leds_.set_osc(blink ? 255 : 0, 0);
       leds_.set_main(blink ? 255 : 0, 0, 0);
@@ -202,13 +188,7 @@ void Ui::OnSwitchPressed(const Event& e) {
         case UI_MODE_CALIBRATION_C3:
           CalibrateC3();
           break;
-        case UI_MODE_CALIBRATION_LOW:
-          CalibrateLow();
-          break;
-        case UI_MODE_CALIBRATION_HIGH:
-          CalibrateHigh();
-          break;
-        default:
+default:
           tap_pending_ = true;
           break;
       }
@@ -219,12 +199,7 @@ void Ui::OnSwitchPressed(const Event& e) {
       StartCalibration();
       break;
 
-    case 2:
-      tap_pending_ = false;
-      StartNormalizationCalibration();
-      break;
-
-    default:
+default:
       break;
   }
 }
@@ -246,7 +221,6 @@ void Ui::OnSwitchReleased(const Event& e) {
 }
 
 void Ui::StartCalibration() {
-  cv_scaler_->StartCalibration();
   mode_ = UI_MODE_CALIBRATION_C1;
 }
 
@@ -263,26 +237,6 @@ void Ui::CalibrateC3() {
   } else {
     mode_ = UI_MODE_CALIBRATION_ERROR;
   }
-}
-
-void Ui::StartNormalizationCalibration() {
-  cv_scaler_->StartNormalizationCalibration();
-  mode_ = UI_MODE_CALIBRATION_LOW;
-}
-
-void Ui::CalibrateLow() {
-  cv_scaler_->CalibrateLow();
-  mode_ = UI_MODE_CALIBRATION_HIGH;
-}
-
-void Ui::CalibrateHigh() {
-  if (cv_scaler_->CalibrateHigh()) {
-    settings_->Save();
-    mode_ = UI_MODE_NORMAL;
-  } else {
-    mode_ = UI_MODE_CALIBRATION_ERROR;
-  }
-  
 }
 
 void Ui::DoEvents() {
@@ -317,11 +271,7 @@ uint8_t Ui::HandleFactoryTestingRequest(uint8_t command) {
       reply = cv_scaler_->adc_value(argument);
       break;
       
-    case FACTORY_TESTING_READ_NORMALIZATION:
-      reply = cv_scaler_->normalization(argument);
-      break;
-      
-    case FACTORY_TESTING_READ_GATE:
+case FACTORY_TESTING_READ_GATE:
       return switches_.pressed(argument);
       break;
       
@@ -344,16 +294,9 @@ uint8_t Ui::HandleFactoryTestingRequest(uint8_t command) {
             CalibrateC3();
             break;
             
-          case 3:
-            StartNormalizationCalibration();
-            break;
-
-          case 4:
-            CalibrateLow();
-            break;
-            
           case 5:
-            CalibrateHigh();
+            // The end of the factory procedure: the carrier back to the
+            // external one.
             carrier_shape_ = 0;
             UpdateCarrierShape();
             break;

@@ -52,9 +52,20 @@ typedef struct { short l; short r; } ShortFrame;
 // Input 2, the modulator: each sample averaged with the one before, which
 // nulls half the sample rate (the codec's lowest bit flickers there, at about
 // -88 dBFS on Adam's unit; the rest of its noise is at about -96 dBFS) at the
-// cost of 3 dB at 8 kHz; then stock Warps' noise gate, with its threshold
-// lowered from -40 dBFS to kGateThreshold, between that noise and quiet
-// line-level speech (about -66 dBFS from a TE EP-2350 Ting); then the gain.
+// cost of 3 dB at 8 kHz; then a gate; then the gain.
+//
+// The gate follows the signal's power, rising with a time constant of about
+// 3 ms and falling with one of about 30 ms (on noise, it then sits about 5
+// dB over the noise's mean power; stock Warps' faster rise sat about 8 dB
+// over it). Once the power has been
+// under the threshold for kGateHold samples, the gate closes to silence
+// with a time constant of about 20 ms; it reopens within about a
+// millisecond. Otherwise the vocoder plays the carrier shaped by the
+// converter's noise whenever there is no voice. The threshold is
+// kGateThreshold, 11 dB above that noise; with the codec's analog boost
+// (which raises the voice but not the noise) kBoostedGateThreshold, 24 dB
+// under quiet line-level speech (about -66 dBFS from a TE EP-2350 Ting,
+// before the boost). At 32 kHz.
 class ModulatorInput {
  public:
   ModulatorInput() { }
@@ -63,40 +74,59 @@ class ModulatorInput {
   void Init() {
     previous_ = 0.0f;
     level_ = 0.0f;
+    gate_ = 0.0f;
+    hold_ = 0;
     gain_ = 0.0f;
   }
 
-  // out: the input at gain; aux: the same, added.
-  void Process(float gain, const short* in, float* out, float* aux,
+  // out: the input at gain; aux: the same, added. boost: the codec's analog
+  // boost is on.
+  void Process(float gain, bool boost, const short* in, float* out, float* aux,
                size_t in_stride, size_t size) {
     stmlib::ParameterInterpolator gain_modulation(&gain_, gain, size);
+    const float threshold = boost ? kBoostedGateThreshold : kGateThreshold;
     float previous = previous_;
     float level = level_;
+    float gate = gate_;
+    int32_t hold = hold_;
     for (size_t i = 0; i < size; ++i) {
       float x = static_cast<float>(*in) / 32768.0f;
       in += in_stride;
       float s = 0.5f * (x + previous);
       previous = x;
-      // The gate: the signal's power, rising fast and falling slowly; below
-      // the threshold, the signal is scaled by its power over it.
       float error = s * s - level;
-      level += error * (error > 0.0f ? 0.1f : 0.0001f);
-      if (level < kGateThreshold) {
-        s *= level / kGateThreshold;
+      level += error * (error > 0.0f ? kLevelAttack : kLevelRelease);
+      if (level >= threshold) {
+        hold = kGateHold;
+        gate += kGateOpen * (1.0f - gate);
+      } else if (hold > 0) {
+        --hold;
+      } else {
+        gate -= kGateClose * gate;
       }
-      s *= gain_modulation.Next();
+      s *= gate * gain_modulation.Next();
       out[i] = s;
       aux[i] += s;
     }
     previous_ = previous;
     level_ = level;
+    gate_ = gate;
+    hold_ = hold;
   }
 
  private:
   static constexpr float kGateThreshold = 3.16e-9f;  // -85 dBFS, as power.
+  static constexpr float kBoostedGateThreshold = 1.12e-8f;  // -79.5 dBFS.
+  static constexpr float kLevelAttack = 0.01f;  // About 3 ms.
+  static constexpr float kLevelRelease = 0.001f;  // About 30 ms.
+  static const int32_t kGateHold = 1600;  // 50 ms.
+  static constexpr float kGateOpen = 0.03f;  // About 1 ms.
+  static constexpr float kGateClose = 0.0016f;  // About 20 ms.
 
   float previous_;
   float level_;
+  float gate_;  // 0: closed, 1: open.
+  int32_t hold_;  // Samples left before the gate starts closing.
   float gain_;
 
   DISALLOW_COPY_AND_ASSIGN(ModulatorInput);

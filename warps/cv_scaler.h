@@ -32,46 +32,12 @@
 #include "stmlib/stmlib.h"
 
 #include "warps/drivers/adc.h"
-#include "warps/drivers/codec.h"
 #include "warps/drivers/normalization_probe.h"
 
 #include "warps/dsp/parameters.h"
 #include "warps/settings.h"
 
 namespace warps {
-
-class NormalizationDetector {
- public:
-  NormalizationDetector() { }
-  ~NormalizationDetector() { } 
-
-  void Init(float lp_coefficient, float threshold) {
-    score_ = 0.0f;
-    state_ = false;
-    threshold_ = threshold;
-    lp_coefficient_ = lp_coefficient;
-  }
-  
-  void Process(float x, float y) {
-    // x is supposed to be centered!
-    score_ += lp_coefficient_ * (x * y - score_);
-    
-    float hysteresis = state_ ? -0.05f * threshold_ : 0.0f;
-    state_ = score_ >= (threshold_ + hysteresis);
-  }
-  
-  inline bool normalized() const { return state_; }
-  inline float score() const { return score_; }
-
- private:
-  float score_;
-  float lp_coefficient_;
-  float threshold_;
-  
-  bool state_;
-
-  DISALLOW_COPY_AND_ASSIGN(NormalizationDetector);
-};
 
 class CvScaler {
  public:
@@ -80,14 +46,7 @@ class CvScaler {
   
   void Init(CalibrationData* calibration_data);
   void Read(Parameters* parameters);
-  
-  void DetectAudioNormalization(Codec::Frame* in, size_t size);
-  
-  void StartCalibration() {
-    normalization_probe_enabled_ = false;
-    normalization_probe_forced_state_ = false;
-  }
-  
+
   void CalibrateC1() {
     cv_c1_ = adc_.float_value(ADC_LEVEL_1_CV);
   }
@@ -109,36 +68,9 @@ class CvScaler {
           calibration_data_->pitch_scale * c1;
       calibration_data_->offset[0] = c1 + 0.5f * (c1 - c3);
     }
-    normalization_probe_enabled_ = true;
     return success;
   }
-  
-  void StartNormalizationCalibration() {
-    normalization_probe_enabled_ = false;
-    normalization_probe_forced_state_ = false;
-  }
-  
-  void CalibrateLow() {
-    cv_low_[0] = adc_.float_value(ADC_LEVEL_1_CV);
-    cv_low_[1] = adc_.float_value(ADC_LEVEL_2_CV);
-    normalization_probe_forced_state_ = true;
-  }
-  
-  bool CalibrateHigh() {
-    bool success = true;
-    for (int i = 0; i < 2; ++i) {
-      float high = adc_.float_value(ADC_LEVEL_1_CV + i);
-      float threshold = (cv_low_[i] + high) * 0.5f;
-      bool within_range = threshold >= 0.8f && threshold <= 0.9f;
-      if (within_range) {
-        calibration_data_->normalization_detection_threshold[i] = threshold;
-      }
-      success = success && within_range;
-    }
-    normalization_probe_enabled_ = true;
-    return success;
-  }
-  
+
   inline bool ready_for_calibration() const {
     return adc_.float_value(ADC_LEVEL_2_CV) > 0.8f && \
          adc_.float_value(ADC_LEVEL_1_CV) > 0.7f;
@@ -148,21 +80,13 @@ class CvScaler {
     return adc_.value(index) >> 8;
   }
 
-  inline uint8_t normalization(size_t index) const {
-    return normalization_detector_[index].normalized() ? 255 : 0;
-  }
-
  private:
-  void DetectNormalization();
-  
   Adc adc_;
   CalibrationData* calibration_data_;
+  // Held low: the unpatched Level CV jacks, normalled to it, then read 0 V.
+  // Stock Warps toggled it every block to detect cables, and its switching
+  // was audible as static on input 2 at high gain.
   NormalizationProbe normalization_probe_;
-  NormalizationDetector normalization_detector_[4];
-
-  bool normalization_probe_value_[2];
-  bool normalization_probe_enabled_;
-  bool normalization_probe_forced_state_;
   
   float lp_state_[ADC_LAST];
   bool freeze_;
@@ -173,8 +97,7 @@ class CvScaler {
   float note_pot_;
   float note_pot_quantized_;
   float cv_c1_;
-  float cv_low_[2];
-  
+
   DISALLOW_COPY_AND_ASSIGN(CvScaler);
 };
 
