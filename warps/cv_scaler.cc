@@ -75,14 +75,17 @@ const float kMaxTranspose = 24.0f;
 const float kLevel1Bottom = 36.0f;
 const float kLevel1Range = 60.0f;
 
-// Level 2 knob: input 2's gain, evenly in dB from kLevel2MinDb fully
-// counter-clockwise to kLevel2MaxDb fully clockwise (noon +10 dB), fading to
-// silence over the first kLevel2Fade of its travel. The vocoder is tuned for
-// voices at about -32 dBFS RMS: a 10 Vpp Eurorack voice (about -20 dBFS RMS)
-// sits around 8:15, quiet line-level speech (about -66 dBFS) around 4:00,
-// with 16 dB to spare. Its CV adds kLevel2CvDbPerVolt to it, down to
-// silence at kLevel2SilentDb. CV inputs read kCvVoltsPerUnit volts for each
-// unit of the ADC away from their 0 V offset.
+// Level 2 knob: input 2's gain, evenly in dB from kLevel2MinDb to
+// kLevel2MaxDb fully clockwise (noon +10 dB), and over the first
+// kLevel2Fade of its travel from silence (kLevel2SilentDb) fully
+// counter-clockwise. The vocoder is tuned for voices at about -32 dBFS RMS:
+// a 10 Vpp Eurorack voice (about -20 dBFS RMS) sits around 8:15, quiet
+// line-level speech (about -66 dBFS) around 4:00, with 16 dB to spare. Its
+// CV adds kLevel2CvDbPerVolt to the knob's dB, up to kLevel2MaxDb; at or
+// below kLevel2SilentDb the voice is silent, so with the knob fully
+// counter-clockwise an envelope fades the voice in from nothing. CV inputs
+// read kCvVoltsPerUnit volts for each unit of the ADC away from their 0 V
+// offset.
 // The knob's gain above kBoostOnDb asks for the codec's analog boost (see
 // Modulator::kInputBoost), and below kBoostOffDb lets it go: quiet sources
 // get it, losing headroom they do not need.
@@ -173,13 +176,16 @@ void CvScaler::Read(Parameters* p) {
   // alone, so that the CV does not switch it.
   float level_2 = lp_state_[ADC_LEVEL_2_POT];
   float level_2_db = kLevel2MinDb + (kLevel2MaxDb - kLevel2MinDb) * level_2;
+  if (level_2 < kLevel2Fade) {
+    level_2_db -= (kLevel2MinDb - kLevel2SilentDb) * (1.0f - level_2 / kLevel2Fade);
+  }
   float level_2_volts = kCvVoltsPerUnit *
       (calibration_data_->offset[ADC_LEVEL_2_CV] - lp_state_[ADC_LEVEL_2_CV]);
   float gain_db = level_2_db + kLevel2CvDbPerVolt * level_2_volts;
   CONSTRAIN(gain_db, kLevel2SilentDb, kLevel2MaxDb);
   // dB as semitones: a doubling is 6.0206 dB and 12 semitones.
   p->modulator_gain = gain_db <= kLevel2SilentDb ? 0.0f
-      : SemitonesToRatio(gain_db * (12.0f / 6.0206f)) * min(1.0f, level_2 / kLevel2Fade);
+      : SemitonesToRatio(gain_db * (12.0f / 6.0206f));
   boost_ = level_2_db > (boost_ ? kBoostOffDb : kBoostOnDb);
   p->modulator_boost = boost_;
 

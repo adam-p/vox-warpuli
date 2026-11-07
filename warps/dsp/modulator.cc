@@ -89,7 +89,12 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
 
   amplifier_.Init();
   modulator_input_.Init();
-  input_boost_.store(false, memory_order_relaxed);
+  boost_switch_ = BOOST_STEADY;
+  boost_settle_ = 0;
+  input_boost_ = false;
+  input_fade_ = 1.0f;
+  codec_boost_.store(false, memory_order_relaxed);
+  codec_boost_applied_.store(false, memory_order_relaxed);
   oscillator_.Init(sample_rate);
   swarm_.Init(sample_rate);
   chords_ = chords;
@@ -143,10 +148,11 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         2,
         size);
   }
-  const bool boost = input_boost();
+  SwitchBoost();
   modulator_input_.Process(
-      parameters_.modulator_gain / (boost ? kInputBoost : 1.0f),
-      boost,
+      parameters_.modulator_gain / (input_boost_ ? kInputBoost : 1.0f),
+      input_boost_,
+      input_fade_,
       input_samples + 1,
       buffer_[1],
       aux_output,
@@ -264,6 +270,42 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     ++main_output;
     ++aux_output;
     ++output;
+  }
+}
+
+void Modulator::SwitchBoost() {
+  // A step a block (see kInputBoost); input_fade_ is reached over the block.
+  switch (boost_switch_) {
+    case BOOST_STEADY:
+      if (parameters_.modulator_boost != input_boost_) {
+        boost_switch_ = BOOST_FADING_OUT;
+        input_fade_ = 0.0f;
+      }
+      break;
+    case BOOST_FADING_OUT:
+      codec_boost_.store(!input_boost_, memory_order_relaxed);
+      boost_switch_ = BOOST_WAITING;
+      break;
+    case BOOST_WAITING:
+      if (codec_boost_applied_.load(memory_order_relaxed) ==
+          codec_boost_.load(memory_order_relaxed)) {
+        boost_settle_ = kBoostSettleBlocks;
+        boost_switch_ = BOOST_SETTLING;
+      }
+      break;
+    case BOOST_SETTLING:
+      if (--boost_settle_ <= 0) {
+        input_boost_ = codec_boost_.load(memory_order_relaxed);
+        modulator_input_.RescaleLevel(input_boost_
+            ? kInputBoost * kInputBoost
+            : 1.0f / (kInputBoost * kInputBoost));
+        input_fade_ = 1.0f;
+        boost_switch_ = BOOST_FADING_IN;
+      }
+      break;
+    case BOOST_FADING_IN:
+      boost_switch_ = BOOST_STEADY;
+      break;
   }
 }
 

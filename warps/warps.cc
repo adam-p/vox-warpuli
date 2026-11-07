@@ -124,14 +124,16 @@ void Init() {
 
 int main(void) {
   Init();
+  bool codec_boost = false;
   while (1) {
     ui.DoEvents();
-    // Input 2's analog boost, when Level 2 asks for it: the codec first,
-    // then the modulator, which from then on takes it off the gain.
-    bool boost = modulator.parameters().modulator_boost;
-    if (boost != modulator.input_boost()) {
+    // Input 2's analog boost, when the modulator asks for it (see
+    // Modulator::kInputBoost).
+    bool boost = modulator.codec_boost();
+    if (boost != codec_boost) {
       codec.set_line_input_gain(1, boost ? kBoostedLineInputGain : kLineInputGain);
-      modulator.set_input_boost(boost);
+      codec_boost = boost;
+      modulator.set_codec_boost_applied(boost);
     }
     if (modulator.analysis_pending()) {
       modulator.Analyze();
