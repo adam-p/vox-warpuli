@@ -152,6 +152,22 @@ void Ui::Poll() {
               break;
           }
         }
+        // The Algorithm reading's distance from the nearer end of its range.
+        {
+          const float x = cv_scaler_->algorithm_pot();
+          const float d = x < 0.5f ? x : 1.0f - x;
+          if (d < 0.001f) {
+            leds_.set_main(0, 0, 255);
+          } else if (d < 0.0025f) {
+            leds_.set_main(0, 255, 0);
+          } else if (d < 0.005f) {
+            leds_.set_main(255, 200, 0);
+          } else if (d < 0.01f) {
+            leds_.set_main(255, 0, 0);
+          } else {
+            leds_.set_main(255, 255, 255);
+          }
+        }
         // Small LED: the carrier, off for the external, green for the saw,
         // yellow for the swarm, red for the noise; dimmed while the pitch
         // follows the modulator's and the pitch tracker hears none.

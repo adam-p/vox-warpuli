@@ -71,6 +71,8 @@ class CvScaler {
     return success;
   }
 
+  inline float algorithm_pot() const { return lp_state_[ADC_ALGORITHM_POT]; }
+
   inline bool ready_for_calibration() const {
     return adc_.float_value(ADC_LEVEL_2_CV) > 0.8f && \
          adc_.float_value(ADC_LEVEL_1_CV) > 0.7f;
