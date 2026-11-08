@@ -296,6 +296,15 @@ class Modulator {
   float comb_[kCombSize];
   int32_t comb_write_;
   uint32_t noise_state_;
+  float sample_rate_;
+  // The freeze switch's wander (see kWanderSeconds).
+  float wander_reference_;  // The position when it last moved.
+  int32_t wander_idle_;     // Samples since.
+  float wander_amount_;     // 0 to 1.
+  float wander_phase_;
+  // The channel vocoder's formant shift: held while the freeze switch is on.
+  float channel_formant_shift_;
+
   // The voice model and knob freeze playing, which follow Parameters' once the
   // main output has faded out (see kModelChangeHold).
   VoiceModel active_model_;

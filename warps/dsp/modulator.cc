@@ -86,6 +86,18 @@ const float kOvertoneRamp = 0.8f;
 const int32_t kModelChangeHold = 1280;  // 40 ms.
 const float kModelChangeFade = 160.0f;  // 5 ms.
 
+// The freeze switch's wander: the position in the voice held moves by
+// +-kWanderSeconds of voice at kWanderHz, fading in (time constant about 0.8 s)
+// once the position has moved by no more than kWanderMoved for kWanderIdle
+// samples and the Algorithm CV has not taken it over, and out (about 64 ms) as
+// soon as either happens.
+const float kWanderSeconds = 0.03125f;
+const float kWanderHz = 0.1f;
+const float kWanderMoved = 0.005f;
+const int32_t kWanderIdle = 64000;  // 2 s.
+const float kWanderReturn = 0.01f / 256.0f;  // Per sample.
+const float kWanderLeave = 0.12f / 256.0f;
+
 // From kLowNote down to kLowestTrimmedNote, the excitation of a pitched internal
 // carrier falls by 3 dB: at the same power, each octave down packs twice the
 // energy into each pulse, which raises the peaks by 3 dB, and C1 clipped. Further
@@ -127,6 +139,12 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   noise_state_ = 1;
   ring_cos_ = 1.0f;
   ring_sin_ = 0.0f;
+  sample_rate_ = sample_rate;
+  wander_reference_ = 0.0f;
+  wander_idle_ = 0;
+  wander_amount_ = 0.0f;
+  wander_phase_ = 0.0f;
+  channel_formant_shift_ = 0.5f;
   active_model_ = VOICE_MODEL_VOCODER;
   active_freeze_ = false;
   model_change_countdown_ = 0;
@@ -250,11 +268,28 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
 
   LpcVocoder::Settings settings;
+  // The freeze switch's wander (see kWanderSeconds).
+  if (!parameters_.freeze_switch || parameters_.freeze_cv ||
+      fabsf(parameters_.freeze_position - wander_reference_) > kWanderMoved) {
+    wander_reference_ = parameters_.freeze_position;
+    wander_idle_ = 0;
+  } else if (wander_idle_ < kWanderIdle) {
+    wander_idle_ += static_cast<int32_t>(size);
+  }
+  const float wander_target = wander_idle_ >= kWanderIdle ? 1.0f : 0.0f;
+  const float wander_rate = wander_target > wander_amount_ ? kWanderReturn : kWanderLeave;
+  wander_amount_ += min(1.0f, wander_rate * size) * (wander_target - wander_amount_);
+  wander_phase_ += kWanderHz * size / sample_rate_;
+  if (wander_phase_ >= 1.0f) {
+    wander_phase_ -= 1.0f;
+  }
+  const float wander_seconds = wander_amount_ * kWanderSeconds * sinf(2.0f * M_PI_F * wander_phase_);
+
   // The knob's freeze goes first: it is the vocoder's, with the grain.
   settings.freeze = active_freeze_ || parameters_.freeze_switch;
   settings.freeze_scan = !active_freeze_ && parameters_.freeze_switch;
   settings.freeze_position = parameters_.freeze_position;
-  settings.freeze_wander = !parameters_.freeze_cv;
+  settings.freeze_offset_seconds = wander_seconds;
   settings.carrier_changing = model_change_countdown_ > 0;
   if (note < kLowNote && model != VOICE_MODEL_WHISPER &&
       (shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM)) {
@@ -278,6 +313,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // The channel vocoder makes its own voice; the LPC vocoder only collects
   // the hops, for the pitch tracker.
   const bool channel = model == VOICE_MODEL_CHANNEL_VOCODER && !active_freeze_;
+  if (!parameters_.freeze_switch) {
+    channel_formant_shift_ = parameters_.formant_shift;
+  }
   settings.synthesize = !channel;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
@@ -295,10 +333,14 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     for (size_t i = 0; i < size; ++i) {
       carrier[i] *= carrier_gain;
     }
-    // The switch holds the bands: this zone has no frames to scan.
-    float release_time = parameters_.freeze_switch ? 1.0f : parameters_.variation;
+    // With the freeze switch, the bands scan their own ring, Timbre the glide,
+    // at the formant shift set before it: the position in the zone is the place
+    // in the voice now.
+    float release_time = parameters_.variation;
     channel_vocoder_->set_release_time(release_time * (2.0f - release_time));
-    channel_vocoder_->set_formant_shift(parameters_.formant_shift);
+    channel_vocoder_->set_formant_shift(channel_formant_shift_);
+    channel_vocoder_->set_scan(parameters_.freeze_switch, parameters_.freeze_position,
+                               wander_seconds, parameters_.variation);
     channel_vocoder_->Process(modulator, carrier, main_output, size);
     for (size_t i = 0; i < size; ++i) {
       main_output[i] *= kChannelVocoderTrim;

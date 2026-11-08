@@ -28,8 +28,16 @@
 //
 // Stock Warps' Vocoder (warps/dsp/vocoder.h and .cc), header-only, on the 32 kHz
 // filter bank; the formant shift moves the bands' levels by up to an octave
-// either way, held to the bands' own power (see Process()). Unchanged
-// otherwise.
+// either way, held to the bands' own power (see Process()).
+//
+// Not stock either, scan (set_scan()): every kScanHop samples whose input is
+// louder than kScanMinRms, the bands' levels join a ring of kScanFrames, so that
+// pauses do not. Scanning, the ring stops being written and the bands take their
+// levels from it at the position, 0 the oldest frame and 1 the newest, moved by
+// the offset in seconds of voice, adjacent frames interpolated; they glide there
+// with a time constant from kScanGlideShortest to kScanGlideLongest over the
+// glide amount. The bands crossfade between their own levels and the held ones
+// over kScanMixSamples. Until kScanMinFrames are held, the bands stay live.
 
 #ifndef WARPS_DSP_CHANNEL_VOCODER_H_
 #define WARPS_DSP_CHANNEL_VOCODER_H_
@@ -105,6 +113,7 @@ class EnvelopeFollower {
   }
 
   inline float peak() const { return peak_; }
+  inline float level() const { return smoothed_[1]; }  // The last sample's.
 
  private:
   float attack_;
@@ -150,13 +159,54 @@ class ChannelVocoder {
     for (int32_t i = 0; i < kNumBands; ++i) {
       follower_[i].Init();
     }
+
+    sample_rate_ = sample_rate;
+    scan_ = false;
+    scan_position_ = scan_offset_seconds_ = scan_glide_ = 0.0f;
+    scan_write_ = scan_count_ = scan_samples_ = 0;
+    scan_power_ = 0.0f;
+    scan_mix_ = 0.0f;
+    scan_played_ = 0.0f;
+    holding_ = false;
+    std::fill(&held_[0], &held_[kNumBands], 0.0f);
+    std::fill(&held_previous_[0], &held_previous_[kNumBands], 0.0f);
   }
+
+  // scan: whether to scan the ring (the freeze switch); position: 0 to 1;
+  // offset_seconds: seconds of voice added to it; glide: 0 to 1.
+  void set_scan(bool scan, float position, float offset_seconds, float glide) {
+    scan_ = scan;
+    scan_position_ = position;
+    scan_offset_seconds_ = offset_seconds;
+    scan_glide_ = glide;
+  }
+
+  // Diagnostics: the frames held, whether they are played, and where.
+  inline int32_t scan_count() const { return scan_count_; }
+  inline bool holding() const { return holding_; }
+  inline float scan_played() const { return scan_played_; }
 
   void Process(
       const float* modulator,
       const float* carrier,
       float* out,
       size_t size) {
+    // Scan (see the top): the held levels, and how much of them is heard.
+    const bool was_holding = holding_;
+    holding_ = scan_ && scan_count_ >= kScanMinFrames;
+    if (holding_) {
+      ScanLevels(!was_holding, size);
+    }
+    const float mix_start = scan_mix_;
+    const float mix_step = static_cast<float>(size) / kScanMixSamples;
+    scan_mix_ = holding_ ? std::min(1.0f, scan_mix_ + mix_step) : std::max(0.0f, scan_mix_ - mix_step);
+    const float mix_end = scan_mix_;
+    if (!holding_) {
+      for (size_t j = 0; j < size; ++j) {
+        scan_power_ += modulator[j] * modulator[j];
+      }
+    }
+
     // Run through filter banks.
     modulator_filter_bank_.Analyze(modulator, size);
     carrier_filter_bank_.Analyze(carrier, size);
@@ -199,15 +249,15 @@ class ChannelVocoder {
       float source_band = source;
       CONSTRAIN(source_band, 0.0f, kLastBand);
       MAKE_INTEGRAL_FRACTIONAL(source_band);
-      float a = follower_[source_band_integral].peak();
-      float b = follower_[source_band_integral + 1].peak();
+      float a = BandLevel(source_band_integral, mix_end);
+      float b = BandLevel(source_band_integral + 1, mix_end);
       float band_gain = (a + (b - a) * source_band_fractional);
       if (outside > 0.0f) {
         band_gain *= 1.0f / (1.0f + outside);
       }
       gain_[i].carrier = band_gain;
       gain_[i].vocoder = 1.0f - formant_shift_amount;
-      float peak = follower_[i].peak();
+      float peak = BandLevel(i, mix_end);
       own_power += peak * peak;
       moved_power += band_gain * band_gain;
     }
@@ -225,6 +275,19 @@ class ChannelVocoder {
       float* envelope = tmp_;
 
       follower_[i].Process(modulator, envelope, band_size);
+      if (mix_start > 0.0f || mix_end > 0.0f) {
+        // Toward the held level, both ramped over the block.
+        const float held_step = (held_[i] - held_previous_[i]) * step;
+        const float mix_band_step = (mix_end - mix_start) * step;
+        float held = held_previous_[i];
+        float mix = mix_start;
+        for (size_t j = 0; j < band_size; ++j) {
+          held += held_step;
+          mix += mix_band_step;
+          envelope[j] += mix * (held - envelope[j]);
+        }
+      }
+      held_previous_[i] = held_[i];
 
       float vocoder_gain = previous_gain_[i].vocoder;
       float vocoder_gain_increment = (gain_[i].vocoder - vocoder_gain) * step;
@@ -237,6 +300,10 @@ class ChannelVocoder {
       }
 
       previous_gain_[i] = gain_[i];
+    }
+
+    if (!holding_) {
+      KeepScanFrame(size);
     }
 
     carrier_filter_bank_.Synthesize(out, size);
@@ -262,6 +329,60 @@ class ChannelVocoder {
   }
 
  private:
+  static const int32_t kScanFrames = 250;    // 2 s of kScanHop.
+  static const int32_t kScanHop = 256;       // 8 ms, as LpcVocoder's.
+  static const int32_t kScanMinFrames = 25;  // 200 ms.
+  static constexpr float kScanMinRms = 0.01f;  // -40 dBFS, as LpcVocoder's.
+  static constexpr float kScanLevelScale = 8192.0f;  // Levels to 16 bits, up to 8.
+  static constexpr float kScanGlideShortest = 0.005f;  // Seconds.
+  static constexpr float kScanGlideLongest = 2.0f;
+  static constexpr float kScanMixSamples = 640.0f;  // 20 ms.
+
+  // A band's level for the gains: the follower's peak, toward the held level.
+  inline float BandLevel(int32_t band, float mix) const {
+    const float live = follower_[band].peak();
+    return live + mix * (held_[band] - live);
+  }
+
+  // Not holding: every kScanHop samples, the bands' levels join the ring if the
+  // input was louder than kScanMinRms.
+  void KeepScanFrame(size_t size) {
+    scan_samples_ += static_cast<int32_t>(size);
+    if (scan_samples_ < kScanHop) return;
+    if (scan_power_ > kScanMinRms * kScanMinRms * scan_samples_) {
+      uint16_t* frame = scan_frames_[scan_write_];
+      for (int32_t i = 0; i < kNumBands; ++i) {
+        float level = follower_[i].level() * kScanLevelScale;
+        frame[i] = static_cast<uint16_t>(std::min(65535.0f, std::max(0.0f, level)));
+      }
+      scan_write_ = (scan_write_ + 1) % kScanFrames;
+      scan_count_ = std::min(scan_count_ + 1, kScanFrames);
+    }
+    scan_samples_ -= kScanHop;
+    scan_power_ = 0.0f;
+  }
+
+  // Holding: the held levels glide toward the ring's at the position; at once
+  // when holding starts.
+  void ScanLevels(bool start, size_t size) {
+    const float last = static_cast<float>(scan_count_ - 1);
+    float place = scan_position_ * last + scan_offset_seconds_ * sample_rate_ / kScanHop;
+    place = std::max(0.0f, std::min(place, last));
+    scan_played_ = place / last;
+    const int32_t index = static_cast<int32_t>(place);
+    const float t = place - index;
+    const int32_t oldest = (scan_write_ - scan_count_ + kScanFrames) % kScanFrames;
+    const uint16_t* a = scan_frames_[(oldest + index) % kScanFrames];
+    const uint16_t* b = scan_frames_[(oldest + std::min(index + 1, scan_count_ - 1)) % kScanFrames];
+    const float glide_seconds = kScanGlideShortest *
+        powf(kScanGlideLongest / kScanGlideShortest, scan_glide_);
+    const float coefficient = start ? 1.0f : 1.0f - expf(-static_cast<float>(size) / (glide_seconds * sample_rate_));
+    for (int32_t i = 0; i < kNumBands; ++i) {
+      const float target = (a[i] + (b[i] - a[i]) * t) / kScanLevelScale;
+      held_[i] += coefficient * (target - held_[i]);
+    }
+  }
+
   static constexpr float kOutputLowPassHz = 8000.0f;
   // The envelopes' smoothing, below the voice's pitch (see
   // EnvelopeFollower::Process()).
@@ -284,6 +405,22 @@ class ChannelVocoder {
   FilterBank carrier_filter_bank_;
   Limiter limiter_;
   EnvelopeFollower follower_[kNumBands];
+
+  float sample_rate_;
+  bool scan_;
+  float scan_position_;
+  float scan_offset_seconds_;
+  float scan_glide_;
+  uint16_t scan_frames_[kScanFrames][kNumBands];
+  int32_t scan_write_;
+  int32_t scan_count_;
+  int32_t scan_samples_;  // Since the last frame.
+  float scan_power_;      // The input's, since the last frame.
+  bool holding_;
+  float scan_mix_;        // 0 the bands' own levels, 1 the held.
+  float scan_played_;     // The place played, 0 to 1.
+  float held_[kNumBands];
+  float held_previous_[kNumBands];  // At the start of the block.
 
   DISALLOW_COPY_AND_ASSIGN(ChannelVocoder);
 };

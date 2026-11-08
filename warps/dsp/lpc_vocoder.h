@@ -42,11 +42,9 @@
 // than kFreezeMinRms joins a ring of kScanFrames, so that pauses do not. Frozen,
 // the ring stops being written and the frames are played from it, with the
 // carrier as the excitation, at Settings::freeze_position, 0 the oldest and 1
-// the newest, reflection coefficients and levels interpolated. The position
-// wanders by +-kScanWanderFrames at kScanWanderHz, fading out when
-// Settings::freeze_position moves by more than kScanMoved or
-// Settings::freeze_wander is off, and back in kScanIdleHops after either last
-// happened. Either kind of freeze stays live until it has
+// the newest, moved by Settings::freeze_offset_seconds of voice (Modulator's
+// wander), reflection coefficients and levels interpolated. Either kind of
+// freeze stays live until it has
 // something to hold: a voiced window, or kScanMinFrames frames. A frame's
 // formants are those found while it was analyzed: only the formant filter finds
 // them, and other frames hold the last found.
@@ -286,7 +284,7 @@ class LpcVocoder {
     bool freeze_scan = false;     // Frozen: scan the ring of frames, rather
                                   // than repeat the last voiced window's grain.
     float freeze_position = 0.0f; // Scan: 0 the oldest frame, 1 the newest.
-    bool freeze_wander = true;    // Scan: the position may wander.
+    float freeze_offset_seconds = 0.0f;  // Scan: seconds of voice added.
     bool carrier_changing = false;  // The carrier is changing kind: the
                                   // whitening gain takes each frame as it comes.
     float excitation_trim = 1.0f;  // On the carrier's excitation, not on
@@ -332,12 +330,11 @@ class LpcVocoder {
     grain_energy_ = 0.0f;
     grain_built_ = false;
     grain_playing_ = false;
-    scan_write_ = scan_count_ = scan_idle_hops_ = 0;
-    scan_wander_phase_ = scan_wander_amount_ = 0.0f;
-    scan_reference_ = scan_position_ = 0.0f;
+    scan_write_ = scan_count_ = 0;
+    scan_position_ = 0.0f;
     analysis_freeze_scan_ = false;
     analysis_freeze_position_ = 0.0f;
-    analysis_freeze_wander_ = true;
+    analysis_freeze_offset_seconds_ = 0.0f;
     std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
     grain_output_position_ = 0;
     grain_countdown_ = 0.0f;
@@ -603,7 +600,7 @@ class LpcVocoder {
     analysis_freeze_ = s.freeze;
     analysis_freeze_scan_ = s.freeze_scan;
     analysis_freeze_position_ = s.freeze_position;
-    analysis_freeze_wander_ = s.freeze_wander;
+    analysis_freeze_offset_seconds_ = s.freeze_offset_seconds;
     analysis_synthesize_ = s.synthesize;
     analysis_formants_ = s.formant_filter;
     analysis_slot_ = collecting_;
@@ -724,23 +721,9 @@ class LpcVocoder {
 
   // Analyze() side, holding: the frame at the position in the ring.
   void ScanFrames() {
-    const float position = analysis_freeze_position_;
-    if (fabsf(position - scan_reference_) > kScanMoved || !analysis_freeze_wander_) {
-      scan_reference_ = position;
-      scan_idle_hops_ = 0;
-    } else if (scan_idle_hops_ < kScanIdleHops) {
-      ++scan_idle_hops_;
-    }
-    if (scan_idle_hops_ >= kScanIdleHops) {
-      scan_wander_amount_ += kScanWanderReturn * (1.0f - scan_wander_amount_);
-    } else {
-      scan_wander_amount_ -= kScanWanderLeave * scan_wander_amount_;
-    }
-    scan_wander_phase_ += kScanWanderHz * kHop / sample_rate_;
-    if (scan_wander_phase_ >= 1.0f) scan_wander_phase_ -= 1.0f;
     const float last = static_cast<float>(scan_count_ - 1);
-    float place = position * last + scan_wander_amount_ * kScanWanderFrames *
-        sinf(2.0f * float(M_PI) * scan_wander_phase_);
+    float place = analysis_freeze_position_ * last +
+        analysis_freeze_offset_seconds_ * sample_rate_ / kHop;
     place = std::max(0.0f, std::min(place, last));
     scan_position_ = place / last;
     const int index = static_cast<int>(place);
@@ -966,12 +949,6 @@ class LpcVocoder {
   static const int kScanFrames = 250;  // 2 s of 8 ms hops.
   static const int kScanOrder = 40;    // Reflection coefficients kept.
   static const int kScanMinFrames = 25;  // 200 ms.
-  static const int kScanIdleHops = 250;  // 2 s.
-  static constexpr float kScanMoved = 0.005f;
-  static constexpr float kScanWanderFrames = 3.90625f;  // 31.25 ms.
-  static constexpr float kScanWanderHz = 0.1f;
-  static constexpr float kScanWanderReturn = 0.01f;  // Per hop: about 0.8 s.
-  static constexpr float kScanWanderLeave = 0.12f;   // Per hop: about 64 ms.
   struct ScanFrame {
     int16_t k[kScanOrder];  // k[1..], at full scale 1.
     float gain, rms, noise;
@@ -981,14 +958,10 @@ class LpcVocoder {
   ScanFrame scan_frames_[kScanFrames];
   int scan_write_;
   int scan_count_;
-  int scan_idle_hops_;
-  float scan_wander_phase_;
-  float scan_wander_amount_;  // 0 to 1.
-  float scan_reference_;      // The position when it last moved.
   float scan_position_;       // In the ring, as played.
   bool analysis_freeze_scan_;      // Settings::freeze_scan for Analyze().
   float analysis_freeze_position_;  // Settings::freeze_position for Analyze().
-  bool analysis_freeze_wander_;     // Settings::freeze_wander for Analyze().
+  float analysis_freeze_offset_seconds_;  // Settings' for Analyze().
 
   LpcFrame current_, previous_;
   LpcFrame carrier_current_, carrier_previous_;
