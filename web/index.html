@@ -173,7 +173,7 @@
 
   <section aria-label="Algorithm">
     <h2><span class="led" id="main-led"></span>Algorithm <span class="model" id="a-model">–</span></h2>
-    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV past 0.2 V takes over from the knob and stops the wandering for the rest of that freeze: 0 V is the middle of the voice held and about ±5 V its ends. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, which has no frames, the switch holds the bands, and the position stays the formant shift.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
+    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV past 0.2 V takes over from the knob and stops the wandering for the rest of that freeze: 0 V is the middle of the voice held and about ±5 V its ends. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, the switch holds the last 2 s of the bands' own levels instead, at the formant shift set before it, and Timbre is how slowly the bands glide to each new place, 5 ms to 2 s.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
     <dl class="values">
       <dt>zone</dt><dd id="a-zone">–</dd>
       <dt>formant shift</dt><dd id="a-formant">–</dd>
@@ -748,9 +748,11 @@
     knobs[1].value.textContent = `${signed(d.modulator_gain_db, 1)} dB${d.input_boost ? ' (boost)' : ''}`;
     // What the position in the zone is, with the freeze switch.
     const channelZone = kModels[d.voice_model] === 'channel vocoder';
-    const scanning = d.freeze_switch && !d.freeze && !channelZone;
-    const holding = scanning && d.scan_frames >= d.scan_frames_least;
-    knobs[2].value.textContent = d.freeze ? 'freeze' : holding ? `at ${d.scan_position.toFixed(2)}` : `${signed(d.formant_octaves, 2)} oct`;
+    const scanning = d.freeze_switch && !d.freeze;
+    const scanFrames = channelZone ? d.channel_scan_frames : d.scan_frames;
+    const scanPosition = channelZone ? d.channel_scan_position : d.scan_position;
+    const holding = scanning && scanFrames >= d.scan_frames_least;
+    knobs[2].value.textContent = d.freeze ? 'freeze' : holding ? `at ${scanPosition.toFixed(2)}` : `${signed(d.formant_octaves, 2)} oct`;
     knobs[3].value.textContent = d.variation.toFixed(3);
     $('zones').querySelectorAll('.segment').forEach((s) => s.classList.toggle('current', s.dataset.name === name));
     $('keyboard-mode').textContent = follows ? 'keys transpose from C4' : 'keys set Level 1';
@@ -770,9 +772,8 @@
     fb.style.left = `${50 + Math.min(0, fo) * 50}%`;
     fb.style.width = `${Math.max(0.6, Math.abs(fo) * 50)}%`;
     $('a-freeze').innerHTML = d.freeze_switch && !d.freeze
-      ? (channelZone ? `<span class="on-value">switch on</span> · the bands held`
-        : !holding ? `<span class="on-value">switch on</span> · not enough voice heard yet: live`
-        : `<span class="on-value">switch on</span> · at ${d.scan_position.toFixed(3)} of ${(d.scan_frames * 0.008).toFixed(1)} s of voice${d.freeze_cv ? ', from the CV' : ''} · wander ${d.scan_wander_amount.toFixed(2)}`)
+      ? (!holding ? `<span class="on-value">switch on</span> · not enough voice heard yet${channelZone ? ' in this zone' : ''}: live`
+        : `<span class="on-value">switch on</span> · at ${scanPosition.toFixed(3)} of ${(scanFrames * 0.008).toFixed(1)} s of ${channelZone ? 'band levels' : 'voice'}${d.freeze_cv ? ', from the CV' : ''} · wander ${d.scan_wander_amount.toFixed(2)}`)
       : !d.freeze ? `<span class="off-value">off</span>`
       : d.freeze_grain_playing
       ? `<span class="on-value">holding your voice</span> · a pulse of its ${d.freeze_grain_hz.toFixed(0)} Hz period, repeated at ${noteLabel(d.carrier_note)} (${d.carrier_hz.toFixed(1)} Hz) · recent voiced peak RMS ${db(d.freeze_peak_rms).toFixed(1)} dBFS`

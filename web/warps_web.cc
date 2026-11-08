@@ -145,7 +145,10 @@ ShortFrame output[kBlockSize];
   X(scan_frames, v.scan_count_) \
   X(scan_frames_most, LpcVocoder::kScanFrames) \
   X(scan_frames_least, LpcVocoder::kScanMinFrames) \
-  X(scan_wander_amount, v.scan_wander_amount_) \
+  X(scan_wander_amount, modulator.wander_amount_) \
+  X(channel_scan_frames, modulator.channel_vocoder_->scan_count()) \
+  X(channel_scan_holding, modulator.channel_vocoder_->holding()) \
+  X(channel_scan_position, modulator.channel_vocoder_->scan_played()) \
   X(freeze_cv, p.freeze_cv) \
   X(main_led, Leds::main()) \
   X(osc_led, Leds::osc()) \
