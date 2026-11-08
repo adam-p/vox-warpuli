@@ -59,6 +59,15 @@ def emcc():
     sys.exit('emcc not found: install Emscripten (scoop install emscripten; emsdk install latest)')
 
 
+def replacement(source, variant):
+    """The variant's copy of a compiled fork source, if it has one."""
+    if variant and source.is_relative_to(EURORACK):
+        candidate = variant / source.relative_to(EURORACK)
+        if candidate.exists():
+            return candidate
+    return source
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--variant', type=Path, help="a prototype's variant directory")
@@ -70,9 +79,10 @@ def main():
     # -I order: the variant, then the fake drivers in web/shim, before the
     # fork's real files.
     variant = [f'-I{args.variant}'] if args.variant else []
+    sources = [replacement(source, args.variant) for source in SOURCES]
     subprocess.run(
         [emcc(), '-O2', '-std=c++14', '-DTEST', '-fno-exceptions', '-fno-rtti',
-         *variant, f'-I{WEB / "shim"}', f'-I{EURORACK}', *map(str, SOURCES),
+         *variant, f'-I{WEB / "shim"}', f'-I{EURORACK}', *map(str, sources),
          '-sSTANDALONE_WASM', '--no-entry', '-sINITIAL_MEMORY=2MB', '-sSTACK_SIZE=256KB',
          '-o', str(out / 'warps.wasm')],
         check=True)

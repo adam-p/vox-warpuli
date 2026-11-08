@@ -10,9 +10,9 @@
 // A prototype's variant tree (tools/build_web.py --variant), first on the
 // include path, replaces fork files and may add, with web_variant.h,
 // diagnostics (VARIANT_DIAGNOSTICS) and test controls for its page
-// (VARIANT_TESTS: names separated by ";", each either a value from 0 to 1 or,
-// as "name:option,option,...", the index of an option), whose values its
-// code reads from web_tests[].
+// (VARIANT_TESTS: names separated by ";", each either a value from 0 to 1,
+// optionally "name=default", or, as "name:option,option,...", the index of an
+// option), whose values its code reads from web_tests[].
 
 #include <algorithm>
 #include <atomic>
@@ -176,7 +176,7 @@ EMSCRIPTEN_KEEPALIVE void warps_process() {
       input[i].r = stmlib::Clip16(static_cast<int32_t>(input[i].r * Modulator::kInputBoost));
     }
   }
-cv_scaler.Read(modulator.mutable_parameters());
+  cv_scaler.Read(modulator.mutable_parameters());
   modulator.Process(input, output, kBlockSize);
   ui.Poll();
   ui.DoEvents();
@@ -195,6 +195,18 @@ EMSCRIPTEN_KEEPALIVE void warps_set_pot(int index, float value) {
 
 EMSCRIPTEN_KEEPALIVE void warps_set_button(int pressed) {
   Switches::set_pressed(pressed != 0);
+}
+
+// The page's own controls for what the button does: the carrier (CarrierShape)
+// and whether the pitch follows the modulator's.
+EMSCRIPTEN_KEEPALIVE void warps_set_carrier(int shape) {
+  ui.carrier_shape_ = shape;
+  ui.UpdateCarrierShape();
+}
+
+EMSCRIPTEN_KEEPALIVE void warps_set_follow(int follow) {
+  ui.follow_ = follow != 0;
+  ui.UpdateFollow();
 }
 
 // The variant's test controls (VARIANT_TESTS), and setting their values.

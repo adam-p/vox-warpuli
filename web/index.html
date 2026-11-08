@@ -91,8 +91,10 @@
   .off-value { color: var(--faint); }
   #test-controls { display: grid; grid-template-columns: auto 1fr auto; gap: 10px 12px; align-items: center; }
   #test-controls input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
-  #test-controls .options { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 2 / 4; }
-  #test-controls .options button[aria-pressed=true] { color: var(--ground); background: var(--accent); border-color: var(--accent); }
+  .options { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  #test-controls .options { grid-column: 2 / 4; }
+  .options button[aria-pressed=true] { color: var(--ground); background: var(--accent); border-color: var(--accent); }
+  .direct { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 0.72rem; color: var(--muted); }
   .bar { position: relative; height: 8px; background: var(--edge); border-radius: 4px; }
   .bar div { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--accent); border-radius: 4px; }
 
@@ -152,6 +154,10 @@
     <div class="row">
       <button id="button" aria-label="Button: next carrier shape"><span class="led" id="osc-led"></span></button>
       <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the next carrier, saw → swarm → noise → external (silent: input 1 unpatched); hold 1 s and let go: the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 3 s: calibration</span></div>
+    </div>
+    <div class="direct" id="direct" aria-label="What the button does, as separate controls">
+      <span>carrier</span><div class="options" id="carrier-options"></div>
+      <span>pitch</span><div class="options" id="pitch-options"></div>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -435,10 +441,12 @@
     $('tests').hidden = !tests.length;
     testSettings = tests.map((test) => {
       const [name, options] = test.split(':');
-      return {name, value: options ? options.split(',')[0] : '0.000'};
+      const [sliderName, initial] = name.split('=');
+      return {name: sliderName, value: options ? options.split(',')[0] : Number(initial || 0).toFixed(3)};
     });
     tests.forEach((test, index) => {
-      const [name, options] = test.split(':');
+      const [fullName, options] = test.split(':');
+      const [name, initial] = fullName.split('=');
       const label = document.createElement('span');
       label.textContent = name;
       box.appendChild(label);
@@ -463,10 +471,11 @@
         input.min = 0;
         input.max = 1;
         input.step = 0.001;
-        input.value = 0;
+        input.value = initial || 0;
         input.setAttribute('aria-label', name);
         const value = document.createElement('span');
-        value.textContent = '0.000';
+        value.textContent = Number(input.value).toFixed(3);
+        send({type: 'test', index, value: Number(input.value)});
         input.addEventListener('input', () => {
           value.textContent = Number(input.value).toFixed(3);
           testSettings[index].value = value.textContent;
@@ -484,6 +493,23 @@
   button.addEventListener('pointerup', () => press(false));
   button.addEventListener('pointercancel', () => press(false));
   button.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Separate controls for what the button does, in the order it steps through
+  // them: one button per value, the current one lit from the diagnostics.
+  const choiceRows = [];
+  function choices(id, items, type, current) {
+    const row = $(id);
+    const buttons = items.map(([text, value]) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.addEventListener('click', () => send({type, value}));
+      row.appendChild(b);
+      return {b, value};
+    });
+    choiceRows.push(() => buttons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(Number(current()) === value))));
+  }
+  choices('carrier-options', [['saw', 1], ['swarm', 2], ['noise', 3], ['external', 0]], 'carrier', () => d.carrier_shape);
+  choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
 
   // Keyboard: two octaves from `base`. When the pitch follows the voice,
   // Level 1 transposes the tracked pitch (whole semitones, ±24 around noon), and a
@@ -697,6 +723,7 @@
       $(id).style.background = hex(led);
       $(id).style.boxShadow = led ? `0 0 8px 1px ${hex(led)}` : '';
     }
+    choiceRows.forEach((update) => update());
     $('carrier').textContent = kCarriers[d.carrier_shape];
     $('pitch-source').textContent = follows ? 'follows your voice' : 'Level 1';
     knobs[0].value.textContent = follows ? `${signed(d.transpose, 0)} st` : noteName(d.note);
