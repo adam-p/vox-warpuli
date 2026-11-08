@@ -173,7 +173,7 @@
 
   <section aria-label="Algorithm">
     <h2><span class="led" id="main-led"></span>Algorithm <span class="model" id="a-model">–</span></h2>
-    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV beyond 0.2 V takes over from the knob and stops the wandering: 0 V is the middle of the voice held and about ±5 V its ends, until 2 s after it last went beyond 0.2 V. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, which has no frames, the switch holds the bands, and the position stays the formant shift.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
+    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV past 0.2 V takes over from the knob and stops the wandering for the rest of that freeze: 0 V is the middle of the voice held and about ±5 V its ends. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, which has no frames, the switch holds the bands, and the position stays the formant shift.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
     <dl class="values">
       <dt>zone</dt><dd id="a-zone">–</dd>
       <dt>formant shift</dt><dd id="a-formant">–</dd>
@@ -311,7 +311,7 @@
   // Level 2 at -15 dB: the built-in voices, at -1 dBFS peaks like a hot
   // Eurorack source, at the level the vocoder is tuned for. (Stored as
   // 'knobs': 'pots' held Level 2 positions on its old curve.)
-  const pots = store.get('knobs', [0.7, 0.1875, kFreezeRelease + kZoneWidth / 2, 0]);
+  const pots = store.get('knobs', [0.5, 0.1875, kFreezeRelease + kZoneWidth / 2, 0]);
   const knobs = [];
   const angle = (v) => (-kSweep / 2 + v * kSweep) * Math.PI / 180;
   const polar = (r, a) => [50 + r * Math.sin(a), 50 - r * Math.cos(a)];
@@ -532,7 +532,7 @@
   // Keyboard: two octaves from `base`. When the pitch follows the voice,
   // Level 1 transposes the tracked pitch (whole semitones, ±24 around noon), and a
   // key sets the transposition from C4; elsewhere a key sets Level 1 to that
-  // note (cv_scaler.cc, unpatched: note = 60 × Level 1 + 12).
+  // note (cv_scaler.cc, unpatched: note = 60 × Level 1 + 24).
   let base = store.get('base', 48);
   const keyboard = $('keyboard');
   const keys = [];
@@ -558,7 +558,7 @@
   const transposing = () => !!d && !!d.follow;
   function playKey(n) {
     if (transposing()) setPot(0, 0.5 + (n - 60) / 48);
-    else setPot(0, (n - 12) / 60);
+    else setPot(0, (n - 24) / 60);
   }
   let keyPointer = null;
   const keyAt = (e) => {
@@ -578,8 +578,8 @@
   });
   keyboard.addEventListener('pointerup', () => { keyPointer = null; });
   keyboard.addEventListener('pointercancel', () => { keyPointer = null; });
-  $('octave-down').addEventListener('click', () => { base = Math.max(12, base - 12); store.set('base', base); buildKeyboard(); });
-  $('octave-up').addEventListener('click', () => { base = Math.min(48, base + 12); store.set('base', base); buildKeyboard(); });
+  $('octave-down').addEventListener('click', () => { base = Math.max(24, base - 12); store.set('base', base); buildKeyboard(); });
+  $('octave-up').addEventListener('click', () => { base = Math.min(60, base + 12); store.set('base', base); buildKeyboard(); });
   buildKeyboard();
 
   // Canvases.
