@@ -80,9 +80,10 @@ struct Parameters {
   bool freeze;          // The Algorithm knob's: hold the modulator's voice, played
                         // at note.
   // The button's: hold the modulator's recent frames, in any zone, the zone
-  // keeping its carrier and its variation; formant_shift is then the position
-  // in them.
+  // keeping its carrier and its variation.
   bool freeze_switch;
+  float freeze_position;  // The position in them, 0 the oldest to 1 the newest.
+  bool freeze_cv;         // The Algorithm CV is setting freeze_position.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
   float note;           // The pitch from Level 1, as a MIDI note.
   // The voice model's own control, 0..1 (see VoiceModel).

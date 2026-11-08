@@ -75,16 +75,24 @@ const float kChannelNoiseGain = 3.9f;
 const float kTalkingFilterWidth = 0.1f;
 const float kOvertoneRamp = 0.8f;
 
-// Crossing into or out of VOICE_MODEL_WHISPER, whose noise replaces the
-// carrier, the carrier's whitening is still the old carrier's until a whole
-// analysis window of the new one has been adopted (up to five hops), and without
-// this noise plays through a saw's whitening up to 20 dB too loud, then a saw
-// through the noise's up to 15 dB too quiet. The main output fades out over
-// kCarrierChangeFadeOut samples, stays out for kCarrierChangeSamples, and fades
-// back in over kCarrierChangeFadeIn.
-const int32_t kCarrierChangeSamples = 1280;  // 40 ms.
-const float kCarrierChangeFadeOut = 1.0f / 32.0f;
-const float kCarrierChangeFadeIn = 1.0f / 256.0f;
+// A change of voice model (or to or from the knob's freeze): one engine or
+// carrier cannot take over from another without a click, and the new one needs
+// time: the carrier's whitening is the old carrier's until a whole analysis
+// window of the new one has been adopted (up to five hops), which made noise
+// through a saw's whitening up to 20 dB too loud, and a channel vocoder or LPC
+// vocoder starting up holds stale states. So the main output fades out over
+// kModelChangeFade samples with the old model still playing, the model changes
+// in the silence, and after kModelChangeHold samples it fades back in.
+const int32_t kModelChangeHold = 1280;  // 40 ms.
+const float kModelChangeFade = 160.0f;  // 5 ms.
+
+// From kLowNote down to kLowestTrimmedNote, the excitation of a pitched internal
+// carrier falls by 3 dB: at the same power, each octave down packs twice the
+// energy into each pulse, which raises the peaks by 3 dB, and C1 clipped. Further
+// down it stays there: the level falls by itself.
+const float kLowNote = 36.0f;  // C2.
+const float kLowestTrimmedNote = 24.0f;  // C1.
+const float kLowNoteSemitonesPerSemitone = 0.5f;
 
 // VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation; the
 // gain that brings the output to the internal saw's (noise excitations come
@@ -93,6 +101,8 @@ const float kCarrierChangeFadeIn = 1.0f / 256.0f;
 const float kMaxCombFeedback = 0.98f;
 const float kWhisperGain = 3.5f;
 const float kWhisperTone = 0.5f;
+// The output, to the other zones' loudness (it was 3 to 5 dB louder on speech).
+const float kWhisperTrim = 0.7f;
 
 void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
                      Chords* chords) {
@@ -117,9 +127,10 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   noise_state_ = 1;
   ring_cos_ = 1.0f;
   ring_sin_ = 0.0f;
-  whisper_carrier_ = false;
-  carrier_change_countdown_ = 0;
-  carrier_change_fade_ = 1.0f;
+  active_model_ = VOICE_MODEL_VOCODER;
+  active_freeze_ = false;
+  model_change_countdown_ = 0;
+  model_change_fade_ = 1.0f;
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
   pitch_tracker_.Init(sample_rate);
   tracked_note_.store(48.0f, memory_order_relaxed);
@@ -174,7 +185,13 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       size);
 
   // The pitch: Level 1's, or the modulator's own, transposed.
-  VoiceModel model = parameters_.voice_model;
+  if (model_change_fade_ <= 0.0f && (parameters_.voice_model != active_model_ ||
+                                     parameters_.freeze != active_freeze_)) {
+    active_model_ = parameters_.voice_model;
+    active_freeze_ = parameters_.freeze;
+    model_change_countdown_ = kModelChangeHold;
+  }
+  const VoiceModel model = active_model_;
   const float note = parameters_.follow
       ? tracked_note_.load(memory_order_relaxed) + parameters_.transpose
       : parameters_.note;
@@ -227,22 +244,23 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
   }
 
-  const bool whisper = model == VOICE_MODEL_WHISPER;
-  if (whisper != whisper_carrier_) {
-    whisper_carrier_ = whisper;
-    carrier_change_countdown_ = kCarrierChangeSamples;
-  }
-  if (whisper) {
+  if (model == VOICE_MODEL_WHISPER) {
     RenderWhisper(note, shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM,
                   carrier, aux_output, size);
   }
 
   LpcVocoder::Settings settings;
   // The knob's freeze goes first: it is the vocoder's, with the grain.
-  settings.freeze = parameters_.freeze || parameters_.freeze_switch;
-  settings.freeze_scan = !parameters_.freeze && parameters_.freeze_switch;
-  settings.freeze_position = parameters_.formant_shift;
-  settings.carrier_changing = carrier_change_countdown_ > 0;
+  settings.freeze = active_freeze_ || parameters_.freeze_switch;
+  settings.freeze_scan = !active_freeze_ && parameters_.freeze_switch;
+  settings.freeze_position = parameters_.freeze_position;
+  settings.freeze_wander = !parameters_.freeze_cv;
+  settings.carrier_changing = model_change_countdown_ > 0;
+  if (note < kLowNote && model != VOICE_MODEL_WHISPER &&
+      (shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM)) {
+    settings.excitation_trim = SemitonesToRatio(
+        kLowNoteSemitonesPerSemitone * (max(note, kLowestTrimmedNote) - kLowNote));
+  }
   settings.freeze_period = 1.0f / oscillator_.midi_to_increment(note);
   // The internal noise is white but for its resonance, which whitening would
   // flatten. The whisper's noise and the chords' combs replace it and are
@@ -259,7 +277,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   // The channel vocoder makes its own voice; the LPC vocoder only collects
   // the hops, for the pitch tracker.
-  const bool channel = model == VOICE_MODEL_CHANNEL_VOCODER && !parameters_.freeze;
+  const bool channel = model == VOICE_MODEL_CHANNEL_VOCODER && !active_freeze_;
   settings.synthesize = !channel;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
@@ -287,13 +305,21 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
   }
 
-  const float fade_step = carrier_change_countdown_ > 0
-      ? -kCarrierChangeFadeOut : kCarrierChangeFadeIn;
-  for (size_t i = 0; i < size; ++i) {
-    carrier_change_fade_ = max(0.0f, min(1.0f, carrier_change_fade_ + fade_step));
-    main_output[i] *= carrier_change_fade_;
+  if (model == VOICE_MODEL_WHISPER) {
+    for (size_t i = 0; i < size; ++i) {
+      main_output[i] *= kWhisperTrim;
+    }
   }
-  carrier_change_countdown_ = max<int32_t>(0, carrier_change_countdown_ - static_cast<int32_t>(size));
+
+  // See kModelChangeHold. The fade is an S curve.
+  const bool silent = model_change_countdown_ > 0 ||
+      parameters_.voice_model != active_model_ || parameters_.freeze != active_freeze_;
+  const float fade_step = (silent ? -1.0f : 1.0f) / kModelChangeFade;
+  for (size_t i = 0; i < size; ++i) {
+    model_change_fade_ = max(0.0f, min(1.0f, model_change_fade_ + fade_step));
+    main_output[i] *= model_change_fade_ * model_change_fade_ * (3.0f - 2.0f * model_change_fade_);
+  }
+  model_change_countdown_ = max<int32_t>(0, model_change_countdown_ - static_cast<int32_t>(size));
 
   // Convert back to integer and clip.
   while (size--) {

@@ -119,7 +119,7 @@ void Ui::Poll() {
       {
         // Main LED: blue when the knob freezes, otherwise the voice model's
         // colour, some with the variation: the vocoder green, dimming as the
-        // ring modulation rises; the channel vocoder lime; the choir magenta;
+        // ring modulation rises; the channel vocoder orange; the choir magenta;
         // the chords violet; the formant filter white; the whisper cyan,
         // brightening as it becomes pitched. The freeze switch pulses it.
         const Parameters& p = modulator_->parameters();
@@ -136,7 +136,7 @@ void Ui::Poll() {
               set_main(0, 255 - variation * 3 / 4, 0);
               break;
             case VOICE_MODEL_CHANNEL_VOCODER:
-              set_main(128, 255, 0);
+              set_main(255, 80, 0);
               break;
             case VOICE_MODEL_CHOIR:
               set_main(255, 0, 255);

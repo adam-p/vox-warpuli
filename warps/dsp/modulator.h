@@ -296,10 +296,12 @@ class Modulator {
   float comb_[kCombSize];
   int32_t comb_write_;
   uint32_t noise_state_;
-  // The main output's fade as the carrier crosses into or out of the whisper's.
-  bool whisper_carrier_;
-  int32_t carrier_change_countdown_;
-  float carrier_change_fade_;
+  // The voice model and knob freeze playing, which follow Parameters' once the
+  // main output has faded out (see kModelChangeHold).
+  VoiceModel active_model_;
+  bool active_freeze_;
+  int32_t model_change_countdown_;
+  float model_change_fade_;
 
   // VOICE_MODEL_VOCODER's ring modulator: a sine as a rotating phasor.
   float ring_cos_;

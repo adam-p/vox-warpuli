@@ -92,6 +92,7 @@ class CvScaler {
   bool freeze_;
   int32_t zone_;  // Index in the Algorithm knob's voice model zones.
   bool boost_;  // Parameters::modulator_boost, with its hysteresis.
+  int32_t freeze_cv_reads_;  // Reads left of the Algorithm CV counting as present.
   float transpose_pot_;
   float note_cv_;
   float note_pot_;

@@ -44,8 +44,9 @@
 // carrier as the excitation, at Settings::freeze_position, 0 the oldest and 1
 // the newest, reflection coefficients and levels interpolated. The position
 // wanders by +-kScanWanderFrames at kScanWanderHz, fading out when
-// Settings::freeze_position moves by more than kScanMoved, and back in
-// kScanIdleHops after it last did. Either kind of freeze stays live until it has
+// Settings::freeze_position moves by more than kScanMoved or
+// Settings::freeze_wander is off, and back in kScanIdleHops after either last
+// happened. Either kind of freeze stays live until it has
 // something to hold: a voiced window, or kScanMinFrames frames. A frame's
 // formants are those found while it was analyzed: only the formant filter finds
 // them, and other frames hold the last found.
@@ -285,8 +286,11 @@ class LpcVocoder {
     bool freeze_scan = false;     // Frozen: scan the ring of frames, rather
                                   // than repeat the last voiced window's grain.
     float freeze_position = 0.0f; // Scan: 0 the oldest frame, 1 the newest.
+    bool freeze_wander = true;    // Scan: the position may wander.
     bool carrier_changing = false;  // The carrier is changing kind: the
                                   // whitening gain takes each frame as it comes.
+    float excitation_trim = 1.0f;  // On the carrier's excitation, not on
+                                  // the noise for unvoiced frames.
     float freeze_period = 160.0f; // Freeze: the held voice's period, in
                                   // samples.
     bool whiten_carrier = true;   // False for a carrier made white, whose
@@ -333,6 +337,7 @@ class LpcVocoder {
     scan_reference_ = scan_position_ = 0.0f;
     analysis_freeze_scan_ = false;
     analysis_freeze_position_ = 0.0f;
+    analysis_freeze_wander_ = true;
     std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
     grain_output_position_ = 0;
     grain_countdown_ = 0.0f;
@@ -428,8 +433,8 @@ class LpcVocoder {
                                         : carrier[n];
       grain_playing_ = grain_playing_ && s.freeze && !s.freeze_scan;
       float e = grain_playing_
-          ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain
-          : whitened * whitening_gain * kExcitationGain;
+          ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain * s.excitation_trim
+          : whitened * whitening_gain * kExcitationGain * s.excitation_trim;
 
       // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
       // frames, at constant power: the two are uncorrelated.
@@ -598,6 +603,7 @@ class LpcVocoder {
     analysis_freeze_ = s.freeze;
     analysis_freeze_scan_ = s.freeze_scan;
     analysis_freeze_position_ = s.freeze_position;
+    analysis_freeze_wander_ = s.freeze_wander;
     analysis_synthesize_ = s.synthesize;
     analysis_formants_ = s.formant_filter;
     analysis_slot_ = collecting_;
@@ -719,7 +725,7 @@ class LpcVocoder {
   // Analyze() side, holding: the frame at the position in the ring.
   void ScanFrames() {
     const float position = analysis_freeze_position_;
-    if (fabsf(position - scan_reference_) > kScanMoved) {
+    if (fabsf(position - scan_reference_) > kScanMoved || !analysis_freeze_wander_) {
       scan_reference_ = position;
       scan_idle_hops_ = 0;
     } else if (scan_idle_hops_ < kScanIdleHops) {
@@ -982,6 +988,7 @@ class LpcVocoder {
   float scan_position_;       // In the ring, as played.
   bool analysis_freeze_scan_;      // Settings::freeze_scan for Analyze().
   float analysis_freeze_position_;  // Settings::freeze_position for Analyze().
+  bool analysis_freeze_wander_;     // Settings::freeze_wander for Analyze().
 
   LpcFrame current_, previous_;
   LpcFrame carrier_current_, carrier_previous_;

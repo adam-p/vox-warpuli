@@ -75,6 +75,8 @@ void TestModulator() {
     p->transpose = 0.0f;
     p->freeze = false;
     p->freeze_switch = false;
+    p->freeze_position = 0.0f;
+    p->freeze_cv = false;
     p->formant_shift = triangle;
     p->note = 48.0f;
 
@@ -117,6 +119,8 @@ void TestOscillators() {
   p->transpose = 0.0f;
   p->freeze = false;
   p->freeze_switch = false;
+  p->freeze_position = 0.0f;
+  p->freeze_cv = false;
   p->formant_shift = 0.5f;
 
   ShortFrame input[kBlockSize];
@@ -156,6 +160,8 @@ void TestGain() {
     p->transpose = 0.0f;
     p->freeze = false;
     p->freeze_switch = false;
+    p->freeze_position = 0.0f;
+    p->freeze_cv = false;
     p->formant_shift = 0.5f;
     p->note = 36.0f;
 
