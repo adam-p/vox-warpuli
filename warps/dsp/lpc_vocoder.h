@@ -968,7 +968,7 @@ class LpcVocoder {
   static const int kScanMinFrames = 25;  // 200 ms.
   static const int kScanIdleHops = 250;  // 2 s.
   static constexpr float kScanMoved = 0.005f;
-  static constexpr float kScanWanderFrames = 7.8125f;  // 62.5 ms.
+  static constexpr float kScanWanderFrames = 3.90625f;  // 31.25 ms.
   static constexpr float kScanWanderHz = 0.2f;
   static constexpr float kScanWanderReturn = 0.01f;  // Per hop: about 0.8 s.
   static constexpr float kScanWanderLeave = 0.12f;   // Per hop: about 64 ms.

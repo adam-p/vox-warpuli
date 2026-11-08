@@ -67,21 +67,20 @@ const float kFreezeRelease = 0.004f;
 const float kHysteresis = 0.01f;
 const float kFormantShiftCvScale = 2.0f;
 
-// The Algorithm CV with the freeze switch: beyond kFreezeCvPresent (about 0.2 V),
-// and for kFreezeCvHoldReads after (2 s at 1.6 kHz), it stands for the knob: 0 V
-// is the middle of the voice held, and the ends of the ADC's range, about +-5 V,
-// its ends. No jack is sensed, so a cable held near 0 V is taken for none.
+// The Algorithm CV with the freeze switch: once past kFreezeCvPresent (about
+// 0.2 V), it stands for the knob until the switch is let go: 0 V is the middle of
+// the voice held, and the ends of the ADC's range, about +-5 V, its ends. No jack
+// is sensed, so a cable held near 0 V is taken for none.
 const float kFreezeCvPresent = 0.02f;
-const int32_t kFreezeCvHoldReads = 3200;
 
 // Level 1 knob when the pitch follows the modulator's (Parameters::follow):
 // transposition in whole semitones, up to kMaxTranspose either side of noon.
 const float kMaxTranspose = 24.0f;
 
 // Level 1 knob: the pitch, from MIDI note kLevel1Bottom fully
-// counter-clockwise (C0) over kLevel1Range semitones (to C5); its CV adds
+// counter-clockwise (C1) over kLevel1Range semitones (to C6); its CV adds
 // to it at 1 V an octave.
-const float kLevel1Bottom = 12.0f;
+const float kLevel1Bottom = 24.0f;
 const float kLevel1Range = 60.0f;
 
 // Level 2 knob: input 2's gain, evenly in dB from kLevel2MinDb to
@@ -115,7 +114,7 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   normalization_probe_.Write(false);
   freeze_ = false;
   zone_ = 0;
-  freeze_cv_reads_ = 0;
+  freeze_cv_ = false;
   boost_ = false;
   transpose_pot_ = 0.0f;
   note_cv_ = 0.0f;
@@ -169,12 +168,8 @@ void CvScaler::Read(Parameters* p) {
   CONSTRAIN(p->formant_shift, 0.0f, 1.0f);
 
   // The freeze switch's position in the voice held.
-  if (fabsf(algorithm_cv) > kFreezeCvPresent) {
-    freeze_cv_reads_ = kFreezeCvHoldReads;
-  } else if (freeze_cv_reads_ > 0) {
-    --freeze_cv_reads_;
-  }
-  p->freeze_cv = freeze_cv_reads_ > 0;
+  freeze_cv_ = p->freeze_switch && (freeze_cv_ || fabsf(algorithm_cv) > kFreezeCvPresent);
+  p->freeze_cv = freeze_cv_;
   p->freeze_position = p->freeze_cv
       ? 0.5f + algorithm_cv
       : zone_position;
