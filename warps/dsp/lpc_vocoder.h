@@ -38,6 +38,18 @@
 // their centre) become a grain, which is overlap-added every
 // Settings::freeze_period samples as the excitation, at the carrier's level.
 //
+// Scan (Settings::freeze with Settings::freeze_scan): every hop's frame louder
+// than kFreezeMinRms joins a ring of kScanFrames, so that pauses do not. Frozen,
+// the ring stops being written and the frames are played from it, with the
+// carrier as the excitation, at Settings::freeze_position, 0 the oldest and 1
+// the newest, reflection coefficients and levels interpolated. The position
+// wanders by +-kScanWanderFrames at kScanWanderHz, fading out when
+// Settings::freeze_position moves by more than kScanMoved, and back in
+// kScanIdleHops after it last did. Either kind of freeze stays live until it has
+// something to hold: a voiced window, or kScanMinFrames frames. A frame's
+// formants are those found while it was analyzed: only the formant filter finds
+// them, and other frames hold the last found.
+//
 // The formant filter (Settings::formant_filter): in place of the whole
 // envelope, two resonators at the voice's first two formants. Every hop,
 // Analyze() finds F1 and F2 from the roots of an order-kFormantOrder model
@@ -269,7 +281,12 @@ class LpcAnalyzer {
 class LpcVocoder {
  public:
   struct Settings {
-    bool freeze = false;          // Hold the modulator's last voiced window.
+    bool freeze = false;          // Hold the modulator's voice.
+    bool freeze_scan = false;     // Frozen: scan the ring of frames, rather
+                                  // than repeat the last voiced window's grain.
+    float freeze_position = 0.0f; // Scan: 0 the oldest frame, 1 the newest.
+    bool carrier_changing = false;  // The carrier is changing kind: the
+                                  // whitening gain takes each frame as it comes.
     float freeze_period = 160.0f; // Freeze: the held voice's period, in
                                   // samples.
     bool whiten_carrier = true;   // False for a carrier made white, whose
@@ -311,6 +328,11 @@ class LpcVocoder {
     grain_energy_ = 0.0f;
     grain_built_ = false;
     grain_playing_ = false;
+    scan_write_ = scan_count_ = scan_idle_hops_ = 0;
+    scan_wander_phase_ = scan_wander_amount_ = 0.0f;
+    scan_reference_ = scan_position_ = 0.0f;
+    analysis_freeze_scan_ = false;
+    analysis_freeze_position_ = 0.0f;
     std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
     grain_output_position_ = 0;
     grain_countdown_ = 0.0f;
@@ -404,7 +426,7 @@ class LpcVocoder {
       // at the carrier's level instead.
       float whitened = s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
                                         : carrier[n];
-      grain_playing_ = grain_playing_ && s.freeze;
+      grain_playing_ = grain_playing_ && s.freeze && !s.freeze_scan;
       float e = grain_playing_
           ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain
           : whitened * whitening_gain * kExcitationGain;
@@ -459,10 +481,16 @@ class LpcVocoder {
       analysis_pending_.store(false, std::memory_order_release);
       return;
     }
-    if (analysis_freeze_) {
+    const bool holding = analysis_freeze_ &&
+        (analysis_freeze_scan_ ? scan_count_ >= kScanMinFrames : frozen_period_ > 0.0f);
+    if (holding) {
       modulator_analyzer_.Push(hop_modulator_[slot]);
-      modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
-      if (!grain_built_) grain_built_ = BuildGrain();
+      if (analysis_freeze_scan_) {
+        ScanFrames();
+      } else {
+        modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
+        if (!grain_built_) grain_built_ = BuildGrain();
+      }
     } else {
       grain_built_ = false;
       modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
@@ -484,13 +512,14 @@ class LpcVocoder {
       float x = formant_input_low_pass_.Process(hop_modulator_[slot][i]);
       if (i % kFormantDecimation == kFormantDecimation - 1) decimated[i / kFormantDecimation] = x;
     }
-    if (analysis_formants_) {
+    if (analysis_formants_ && !holding) {
       // Unshifted, for the formants' ranges; FindFormants() shifts them.
       formant_analyzer_.Analyze(decimated, 1.0f, &formant_model_);
       FindFormants(formant_model_, &analyzed_);
     } else {
       formant_analyzer_.Push(decimated);
     }
+    if (!holding && analyzed_.rms > kFreezeMinRms) KeepScanFrame();
     analysis_pending_.store(false, std::memory_order_release);
   }
 
@@ -552,13 +581,14 @@ class LpcVocoder {
       // the carrier is silent.
       const LpcFrame& c = carrier_current_;
       float error = s.whiten_carrier ? c.gain : c.rms;
-      carrier_power_ += kWhiteningAverage * (c.rms * c.rms - carrier_power_);
-      error_power_ += kWhiteningAverage * (error * error - error_power_);
+      const float average = s.carrier_changing ? 1.0f : kWhiteningAverage;
+      carrier_power_ += average * (c.rms * c.rms - carrier_power_);
+      error_power_ += average * (error * error - error_power_);
       if (error_power_ > 1e-10f) {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
       }
       // Frozen: the grain that the analysis built starts playing.
-      if (s.freeze && grain_built_ && !grain_playing_) {
+      if (s.freeze && !s.freeze_scan && grain_built_ && !grain_playing_) {
         std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
         grain_countdown_ = 0.0f;
         grain_playing_ = true;
@@ -566,6 +596,8 @@ class LpcVocoder {
     }
     analysis_formant_shift_ = s.formant_shift;
     analysis_freeze_ = s.freeze;
+    analysis_freeze_scan_ = s.freeze_scan;
+    analysis_freeze_position_ = s.freeze_position;
     analysis_synthesize_ = s.synthesize;
     analysis_formants_ = s.formant_filter;
     analysis_slot_ = collecting_;
@@ -666,6 +698,62 @@ class LpcVocoder {
     grain_output_[grain_output_position_] = 0.0f;
     grain_output_position_ = (grain_output_position_ + 1) & (kGrainOutputSize - 1);
     return x;
+  }
+
+  // Analyze() side, not holding: the frame just analyzed joins the ring.
+  void KeepScanFrame() {
+    ScanFrame& f = scan_frames_[scan_write_];
+    const int order = std::min(modulator_order_, kScanOrder);
+    for (int i = 0; i < order; ++i) {
+      f.k[i] = static_cast<int16_t>(analyzed_.k[i + 1] * 32767.0f);
+    }
+    f.gain = analyzed_.gain;
+    f.rms = analyzed_.rms;
+    f.noise = analyzed_.noise;
+    std::copy(analyzed_.formant_hz, analyzed_.formant_hz + 2, f.formant_hz);
+    std::copy(analyzed_.formant_amplitude, analyzed_.formant_amplitude + 2, f.formant_amplitude);
+    scan_write_ = (scan_write_ + 1) % kScanFrames;
+    scan_count_ = std::min(scan_count_ + 1, kScanFrames);
+  }
+
+  // Analyze() side, holding: the frame at the position in the ring.
+  void ScanFrames() {
+    const float position = analysis_freeze_position_;
+    if (fabsf(position - scan_reference_) > kScanMoved) {
+      scan_reference_ = position;
+      scan_idle_hops_ = 0;
+    } else if (scan_idle_hops_ < kScanIdleHops) {
+      ++scan_idle_hops_;
+    }
+    if (scan_idle_hops_ >= kScanIdleHops) {
+      scan_wander_amount_ += kScanWanderReturn * (1.0f - scan_wander_amount_);
+    } else {
+      scan_wander_amount_ -= kScanWanderLeave * scan_wander_amount_;
+    }
+    scan_wander_phase_ += kScanWanderHz * kHop / sample_rate_;
+    if (scan_wander_phase_ >= 1.0f) scan_wander_phase_ -= 1.0f;
+    const float last = static_cast<float>(scan_count_ - 1);
+    float place = position * last + scan_wander_amount_ * kScanWanderFrames *
+        sinf(2.0f * float(M_PI) * scan_wander_phase_);
+    place = std::max(0.0f, std::min(place, last));
+    scan_position_ = place / last;
+    const int index = static_cast<int>(place);
+    const float t = place - index;
+    const int oldest = (scan_write_ - scan_count_ + kScanFrames) % kScanFrames;
+    const ScanFrame& a = scan_frames_[(oldest + index) % kScanFrames];
+    const ScanFrame& b = scan_frames_[(oldest + std::min(index + 1, scan_count_ - 1)) % kScanFrames];
+    std::fill(analyzed_.k, analyzed_.k + kMaxOrder + 1, 0.0f);
+    const int order = std::min(modulator_order_, kScanOrder);
+    for (int i = 0; i < order; ++i) {
+      analyzed_.k[i + 1] = Lerp(a.k[i], b.k[i], t) / 32767.0f;
+    }
+    analyzed_.gain = Lerp(a.gain, b.gain, t);
+    analyzed_.rms = Lerp(a.rms, b.rms, t);
+    analyzed_.noise = Lerp(a.noise, b.noise, t);
+    for (int i = 0; i < 2; ++i) {
+      analyzed_.formant_hz[i] = Lerp(a.formant_hz[i], b.formant_hz[i], t);
+      analyzed_.formant_amplitude[i] = Lerp(a.formant_amplitude[i], b.formant_amplitude[i], t);
+    }
   }
 
   // The roots' starting points: a circle of radius 0.9, turned off the axis.
@@ -867,6 +955,33 @@ class LpcVocoder {
   float grain_output_[kGrainOutputSize];
   int grain_output_position_;
   float grain_countdown_;  // Samples until the next grain starts.
+
+  // Scan's ring of frames, written and read by Analyze().
+  static const int kScanFrames = 250;  // 2 s of 8 ms hops.
+  static const int kScanOrder = 40;    // Reflection coefficients kept.
+  static const int kScanMinFrames = 25;  // 200 ms.
+  static const int kScanIdleHops = 250;  // 2 s.
+  static constexpr float kScanMoved = 0.005f;
+  static constexpr float kScanWanderFrames = 7.8125f;  // 62.5 ms.
+  static constexpr float kScanWanderHz = 0.2f;
+  static constexpr float kScanWanderReturn = 0.01f;  // Per hop: about 0.8 s.
+  static constexpr float kScanWanderLeave = 0.12f;   // Per hop: about 64 ms.
+  struct ScanFrame {
+    int16_t k[kScanOrder];  // k[1..], at full scale 1.
+    float gain, rms, noise;
+    float formant_hz[2];
+    float formant_amplitude[2];
+  };
+  ScanFrame scan_frames_[kScanFrames];
+  int scan_write_;
+  int scan_count_;
+  int scan_idle_hops_;
+  float scan_wander_phase_;
+  float scan_wander_amount_;  // 0 to 1.
+  float scan_reference_;      // The position when it last moved.
+  float scan_position_;       // In the ring, as played.
+  bool analysis_freeze_scan_;      // Settings::freeze_scan for Analyze().
+  float analysis_freeze_position_;  // Settings::freeze_position for Analyze().
 
   LpcFrame current_, previous_;
   LpcFrame carrier_current_, carrier_previous_;

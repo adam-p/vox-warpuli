@@ -40,11 +40,15 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-// The button, released after a press shorter than kFollowHold, steps the
-// carrier; after a longer one (and before calibration starts), toggles
-// whether the pitch follows the modulator's. In the clock's ticks (see
-// Poll()): 1 s.
-const uint32_t kFollowHold = 1600;
+// The button: a press toggles the freeze switch at once, for playing it in time.
+// A second press within kDoubleTap puts the switch back and toggles whether the
+// pitch follows the modulator's. Held for kCarrierHold, it puts the switch back
+// and steps the carrier; held for kCalibrationHold (with both Level CV jacks
+// unpatched), starts calibration. In the clock's ticks (see Poll()): 250 ms, 1 s
+// and 10 s.
+const uint32_t kDoubleTap = 400;
+const uint32_t kCarrierHold = 1600;
+const uint32_t kCalibrationHold = 16000;
 
 // The small LED's brightness, of 255, while the pitch follows the
 // modulator's but the pitch tracker hears none.
@@ -59,6 +63,10 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
   tap_pending_ = false;
+  tap_recent_ = false;
+  last_tap_ = 0;
+  freeze_before_tap_ = false;
+  modulator_->mutable_parameters()->freeze_switch = false;
 
   carrier_shape_ = settings_->state().carrier_shape;
   UpdateCarrierShape();
@@ -88,7 +96,11 @@ void Ui::Poll() {
   }
   
   if (switches_.pressed(0) && press_time_) {
-    if (cv_scaler_->ready_for_calibration() && (system_clock.milliseconds() - press_time_) >= 4800) {
+    if (tap_pending_ && (system_clock.milliseconds() - press_time_) >= kCarrierHold) {
+      queue_.AddEvent(CONTROL_SWITCH, 2, 0);
+      tap_pending_ = false;
+    }
+    if (cv_scaler_->ready_for_calibration() && (system_clock.milliseconds() - press_time_) >= kCalibrationHold) {
       queue_.AddEvent(CONTROL_SWITCH, 1, 0);
       press_time_ = 0;
     }
@@ -105,34 +117,38 @@ void Ui::Poll() {
   switch (mode_) {
     case UI_MODE_NORMAL:
       {
-        // Main LED: blue when frozen, otherwise the voice model's colour,
-        // some with the variation: the vocoder green, dimming as the ring
-        // modulation rises; the channel vocoder lime; the choir magenta; the
-        // chords violet; the formant filter white; the whisper cyan,
-        // brightening as it becomes pitched.
+        // Main LED: blue when the knob freezes, otherwise the voice model's
+        // colour, some with the variation: the vocoder green, dimming as the
+        // ring modulation rises; the channel vocoder lime; the choir magenta;
+        // the chords violet; the formant filter white; the whisper cyan,
+        // brightening as it becomes pitched. The freeze switch pulses it.
         const Parameters& p = modulator_->parameters();
         uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
+        const uint8_t shift = p.freeze_switch && (system_clock.milliseconds() & 1023) < 512 ? 2 : 0;
+        auto set_main = [&](uint8_t r, uint8_t g, uint8_t b) {
+          leds_.set_main(r >> shift, g >> shift, b >> shift);
+        };
         if (p.freeze) {
-          leds_.set_main(0, 0, 255);
+          set_main(0, 0, 255);
         } else {
           switch (p.voice_model) {
             case VOICE_MODEL_VOCODER:
-              leds_.set_main(0, 255 - variation * 3 / 4, 0);
+              set_main(0, 255 - variation * 3 / 4, 0);
               break;
             case VOICE_MODEL_CHANNEL_VOCODER:
-              leds_.set_main(128, 255, 0);
+              set_main(128, 255, 0);
               break;
             case VOICE_MODEL_CHOIR:
-              leds_.set_main(255, 0, 255);
+              set_main(255, 0, 255);
               break;
             case VOICE_MODEL_CHORDS:
-              leds_.set_main(128, 0, 255);
+              set_main(128, 0, 255);
               break;
             case VOICE_MODEL_FORMANT_FILTER:
-              leds_.set_main(255, 255, 255);
+              set_main(255, 255, 255);
               break;
             case VOICE_MODEL_WHISPER:
-              leds_.set_main(0, 64 + variation * 3 / 4, 64 + variation * 3 / 4);
+              set_main(0, 64 + variation * 3 / 4, 64 + variation * 3 / 4);
               break;
           }
         }
@@ -189,9 +205,34 @@ void Ui::OnSwitchPressed(const Event& e) {
           CalibrateC3();
           break;
 default:
-          tap_pending_ = true;
+          {
+            Parameters* p = modulator_->mutable_parameters();
+            const uint32_t now = system_clock.milliseconds();
+            if (tap_recent_ && now - last_tap_ < kDoubleTap) {
+              p->freeze_switch = freeze_before_tap_;
+              follow_ = !follow_;
+              UpdateFollow();
+              settings_->Save();
+              tap_recent_ = false;
+              tap_pending_ = false;
+            } else {
+              freeze_before_tap_ = p->freeze_switch;
+              p->freeze_switch = !p->freeze_switch;
+              last_tap_ = now;
+              tap_recent_ = true;
+              tap_pending_ = true;
+            }
+          }
           break;
       }
+      break;
+
+    case 2:
+      modulator_->mutable_parameters()->freeze_switch = freeze_before_tap_;
+      tap_recent_ = false;
+      carrier_shape_ = (carrier_shape_ + 1) & 3;
+      UpdateCarrierShape();
+      settings_->Save();
       break;
 
     case 1:
@@ -205,19 +246,7 @@ default:
 }
 
 void Ui::OnSwitchReleased(const Event& e) {
-  // e.data: how long the button was held, plus 1.
-  if (!tap_pending_) {
-    return;
-  }
   tap_pending_ = false;
-  if (static_cast<uint32_t>(e.data) < kFollowHold) {
-    carrier_shape_ = (carrier_shape_ + 1) & 3;
-    UpdateCarrierShape();
-  } else {
-    follow_ = !follow_;
-    UpdateFollow();
-  }
-  settings_->Save();
 }
 
 void Ui::StartCalibration() {

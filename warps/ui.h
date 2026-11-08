@@ -95,9 +95,13 @@ class Ui {
 
   UiMode mode_;
   uint32_t press_time_;
-  // The press started in UI_MODE_NORMAL: its release steps the carrier (a
-  // tap) or toggles follow_ (a hold).
+  // The press started in UI_MODE_NORMAL as a tap, and may yet be a hold.
   bool tap_pending_;
+  // A tap's time, for a second one within kDoubleTap, and the freeze switch
+  // before it, which a double tap or a hold puts back.
+  bool tap_recent_;
+  uint32_t last_tap_;
+  bool freeze_before_tap_;
   uint8_t carrier_shape_;
   bool follow_;
 

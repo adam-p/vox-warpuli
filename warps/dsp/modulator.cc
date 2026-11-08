@@ -75,6 +75,17 @@ const float kChannelNoiseGain = 3.9f;
 const float kTalkingFilterWidth = 0.1f;
 const float kOvertoneRamp = 0.8f;
 
+// Crossing into or out of VOICE_MODEL_WHISPER, whose noise replaces the
+// carrier, the carrier's whitening is still the old carrier's until a whole
+// analysis window of the new one has been adopted (up to five hops), and without
+// this noise plays through a saw's whitening up to 20 dB too loud, then a saw
+// through the noise's up to 15 dB too quiet. The main output fades out over
+// kCarrierChangeFadeOut samples, stays out for kCarrierChangeSamples, and fades
+// back in over kCarrierChangeFadeIn.
+const int32_t kCarrierChangeSamples = 1280;  // 40 ms.
+const float kCarrierChangeFadeOut = 1.0f / 32.0f;
+const float kCarrierChangeFadeIn = 1.0f / 256.0f;
+
 // VOICE_MODEL_WHISPER: the comb filter's feedback at the full variation; the
 // gain that brings the output to the internal saw's (noise excitations come
 // out about 11 dB lower at the same carrier level); the internal saw's or
@@ -106,6 +117,9 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   noise_state_ = 1;
   ring_cos_ = 1.0f;
   ring_sin_ = 0.0f;
+  whisper_carrier_ = false;
+  carrier_change_countdown_ = 0;
+  carrier_change_fade_ = 1.0f;
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
   pitch_tracker_.Init(sample_rate);
   tracked_note_.store(48.0f, memory_order_relaxed);
@@ -213,13 +227,22 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     }
   }
 
-  if (model == VOICE_MODEL_WHISPER) {
+  const bool whisper = model == VOICE_MODEL_WHISPER;
+  if (whisper != whisper_carrier_) {
+    whisper_carrier_ = whisper;
+    carrier_change_countdown_ = kCarrierChangeSamples;
+  }
+  if (whisper) {
     RenderWhisper(note, shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM,
                   carrier, aux_output, size);
   }
 
   LpcVocoder::Settings settings;
-  settings.freeze = parameters_.freeze;
+  // The knob's freeze goes first: it is the vocoder's, with the grain.
+  settings.freeze = parameters_.freeze || parameters_.freeze_switch;
+  settings.freeze_scan = !parameters_.freeze && parameters_.freeze_switch;
+  settings.freeze_position = parameters_.formant_shift;
+  settings.carrier_changing = carrier_change_countdown_ > 0;
   settings.freeze_period = 1.0f / oscillator_.midi_to_increment(note);
   // The internal noise is white but for its resonance, which whitening would
   // flatten. The whisper's noise and the chords' combs replace it and are
@@ -254,7 +277,8 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     for (size_t i = 0; i < size; ++i) {
       carrier[i] *= carrier_gain;
     }
-    float release_time = parameters_.variation;
+    // The switch holds the bands: this zone has no frames to scan.
+    float release_time = parameters_.freeze_switch ? 1.0f : parameters_.variation;
     channel_vocoder_->set_release_time(release_time * (2.0f - release_time));
     channel_vocoder_->set_formant_shift(parameters_.formant_shift);
     channel_vocoder_->Process(modulator, carrier, main_output, size);
@@ -262,6 +286,14 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       main_output[i] *= kChannelVocoderTrim;
     }
   }
+
+  const float fade_step = carrier_change_countdown_ > 0
+      ? -kCarrierChangeFadeOut : kCarrierChangeFadeIn;
+  for (size_t i = 0; i < size; ++i) {
+    carrier_change_fade_ = max(0.0f, min(1.0f, carrier_change_fade_ + fade_step));
+    main_output[i] *= carrier_change_fade_;
+  }
+  carrier_change_countdown_ = max<int32_t>(0, carrier_change_countdown_ - static_cast<int32_t>(size));
 
   // Convert back to integer and clip.
   while (size--) {

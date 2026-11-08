@@ -42,13 +42,13 @@ namespace warps {
 using namespace std;
 using namespace stmlib;
 
-// Algorithm knob: equal zones up to kFreezeRelease, one for each voice model
-// in kVoiceModelZones from fully counterclockwise, then freeze from
-// kFreezeThreshold, as VOICE_MODEL_VOCODER so that the frozen voice is
-// played at the pitch. The position within a zone is the formant
-// shift, an octave down at the zone's start to an octave up at its end. Each
-// zone boundary has kHysteresis on either side. The Algorithm CV adds to the
-// formant shift within the zone, with kFormantShiftCvScale: the scale the
+// Algorithm knob: freeze within kFreezeEnd of either end of its travel, let go
+// at kFreezeRelease, as VOICE_MODEL_VOCODER so that the frozen voice is played
+// at the pitch; between them equal zones, one for each voice model in
+// kVoiceModelZones from counterclockwise. The position within a zone is the
+// formant shift, an octave down at the zone's start to an octave up at its end.
+// Each zone boundary has kHysteresis on either side. The Algorithm CV adds to
+// the formant shift within the zone, with kFormantShiftCvScale: the scale the
 // stock firmware gives it across the whole knob. The Timbre knob and CV are
 // the model's variation, frozen or not.
 const VoiceModel kVoiceModelZones[] = {
@@ -60,8 +60,8 @@ const VoiceModel kVoiceModelZones[] = {
   VOICE_MODEL_WHISPER,
 };
 const int32_t kNumVoiceModelZones = sizeof(kVoiceModelZones) / sizeof(kVoiceModelZones[0]);
-const float kFreezeThreshold = 0.98f;
-const float kFreezeRelease = 0.97f;
+const float kFreezeEnd = 0.005f;
+const float kFreezeRelease = 0.01f;
 const float kHysteresis = 0.01f;
 const float kFormantShiftCvScale = 2.0f;
 
@@ -70,9 +70,9 @@ const float kFormantShiftCvScale = 2.0f;
 const float kMaxTranspose = 24.0f;
 
 // Level 1 knob: the pitch, from MIDI note kLevel1Bottom fully
-// counter-clockwise (C2) over kLevel1Range semitones (to C7); its CV adds
+// counter-clockwise (C1) over kLevel1Range semitones (to C6); its CV adds
 // to it at 1 V an octave.
-const float kLevel1Bottom = 36.0f;
+const float kLevel1Bottom = 24.0f;
 const float kLevel1Range = 60.0f;
 
 // Level 2 knob: input 2's gain, evenly in dB from kLevel2MinDb to
@@ -142,15 +142,16 @@ void CvScaler::Read(Parameters* p) {
   FILTER(ALGORITHM, 0.08f);
   float algorithm = lp_state_[ADC_ALGORITHM_POT];
   float algorithm_cv = calibration_data_->offset[ADC_ALGORITHM_CV] - lp_state_[ADC_ALGORITHM_CV];
-  freeze_ = algorithm >= (freeze_ ? kFreezeRelease : kFreezeThreshold);
+  const float freeze_end = freeze_ ? kFreezeRelease : kFreezeEnd;
+  freeze_ = algorithm <= freeze_end || algorithm >= 1.0f - freeze_end;
   p->freeze = freeze_;
-  const float zone_width = kFreezeRelease / kNumVoiceModelZones;
-  float zone_start = zone_ * zone_width;
+  const float zone_width = (1.0f - 2.0f * kFreezeRelease) / kNumVoiceModelZones;
+  float zone_start = kFreezeRelease + zone_ * zone_width;
   if (algorithm < zone_start - kHysteresis ||
       algorithm > zone_start + zone_width + kHysteresis) {
-    zone_ = static_cast<int32_t>(algorithm / zone_width);
+    zone_ = static_cast<int32_t>((algorithm - kFreezeRelease) / zone_width);
     CONSTRAIN(zone_, 0, kNumVoiceModelZones - 1);
-    zone_start = zone_ * zone_width;
+    zone_start = kFreezeRelease + zone_ * zone_width;
   }
   p->voice_model = freeze_ ? VOICE_MODEL_VOCODER : kVoiceModelZones[zone_];
   p->formant_shift = (algorithm - zone_start) / zone_width +
