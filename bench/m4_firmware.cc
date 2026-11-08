@@ -37,6 +37,7 @@ void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
   p->modulator_boost = false;
   p->voice_model = static_cast<warps::VoiceModel>(voice_model);
   p->freeze = false;
+  p->freeze_switch = false;
   p->formant_shift = 0.75f;
   p->note = 48.0f;
   p->variation = variation_percent / 100.0f;
@@ -62,6 +63,11 @@ void BenchModulatorFreeze(warps::Modulator* modulator, int note) {
   p->voice_model = warps::VOICE_MODEL_VOCODER;
   p->freeze = true;
   p->note = static_cast<float>(note);
+}
+
+// The freeze switch: the frames held, scanned, in the zone it is in.
+void BenchModulatorFreezeSwitch(warps::Modulator* modulator) {
+  modulator->mutable_parameters()->freeze_switch = true;
 }
 
 // The main loop's step: returns 1 if a hop was complete and analyzed.

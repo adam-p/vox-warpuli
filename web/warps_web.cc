@@ -139,6 +139,12 @@ ShortFrame output[kBlockSize];
   X(freeze_peak_rms, v.peak_rms_) \
   X(freeze_grain_playing, v.grain_playing_) \
   X(freeze_grain_hz, v.grain_length_ ? 2.0f * kSampleRate / v.grain_length_ : 0.0f) \
+  X(freeze_switch, p.freeze_switch) \
+  X(scan_position, v.scan_position_) \
+  X(scan_frames, v.scan_count_) \
+  X(scan_frames_most, LpcVocoder::kScanFrames) \
+  X(scan_frames_least, LpcVocoder::kScanMinFrames) \
+  X(scan_wander_amount, v.scan_wander_amount_) \
   X(main_led, Leds::main()) \
   X(osc_led, Leds::osc()) \
   VARIANT_DIAGNOSTICS(X)
@@ -207,6 +213,10 @@ EMSCRIPTEN_KEEPALIVE void warps_set_carrier(int shape) {
 EMSCRIPTEN_KEEPALIVE void warps_set_follow(int follow) {
   ui.follow_ = follow != 0;
   ui.UpdateFollow();
+}
+
+EMSCRIPTEN_KEEPALIVE void warps_set_freeze(int on) {
+  modulator.mutable_parameters()->freeze_switch = on != 0;
 }
 
 // The variant's test controls (VARIANT_TESTS), and setting their values.

@@ -5,6 +5,7 @@
 // Messages from the page: {type: 'pot', index, value} (0 Level 1, 1 Level 2,
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'carrier', value} (a CarrierShape), {type: 'follow', value} (0 or 1),
+// {type: 'freeze', value} (the freeze switch, 0 or 1),
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
 // modulator input), {type: 'loop', start, end} (the samples it loops, end
 // excluded; the whole voice until set), {type: 'seek', position} (a sample),
@@ -71,6 +72,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
       case 'button': x.warps_set_button(message.pressed ? 1 : 0); break;
       case 'carrier': x.warps_set_carrier(message.value); break;
       case 'follow': x.warps_set_follow(message.value); break;
+      case 'freeze': x.warps_set_freeze(message.value); break;
       case 'voice':
         this.voice = message.samples;
         this.position = this.loopStart = 0;

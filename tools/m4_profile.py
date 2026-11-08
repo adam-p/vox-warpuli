@@ -77,14 +77,18 @@ FIRMWARE = {
                 EURORACK / 'stmlib' / 'utils' / 'random.cc'],
     'includes': [EURORACK],
     'entry_points': ['BenchModulatorInit', 'BenchModulatorFollow', 'BenchModulatorProcess',
-                     'BenchModulatorAnalyze', 'BenchModulatorFreeze', 'kSizeofModulator',
+                     'BenchModulatorAnalyze', 'BenchModulatorFreeze',
+                     'BenchModulatorFreezeSwitch', 'kSizeofModulator',
                      'kModulatorBlockSize'],
 }
 
 FLASH, FLASH_SIZE = 0x08000000, 0x100000
-RAM, RAM_SIZE = 0x20000000, 0x40000
+RAM, RAM_SIZE = 0x20000000, 0x80000
 RETURN_ADDRESS = FLASH + FLASH_SIZE - 0x100  # Never executed: emulation stops here.
 STACK_TOP = RAM + RAM_SIZE
+STACK_PAINTED = 0x8000  # Bytes below STACK_TOP checked for the stack's depth.
+STACK_PAINT = b'\xa5' * STACK_PAINTED
+FREEZE_SWITCH = -1      # In place of a freeze's note: the freeze switch.
 
 CPU_HZ = 168e6
 STOCK_BLOCK = 60                      # Samples per stock audio callback (96 kHz).
@@ -235,6 +239,14 @@ class Emulator:
             self.profile = None
         return self.uc.reg_read(UC_ARM_REG_R0)
 
+    def paint_stack(self):
+        self.uc.mem_write(STACK_TOP - STACK_PAINTED, STACK_PAINT)
+
+    def stack_depth(self):
+        """Bytes of the stack written since paint_stack()."""
+        data = bytes(self.uc.mem_read(STACK_TOP - STACK_PAINTED, STACK_PAINTED))
+        return STACK_PAINTED - (len(data) - len(data.lstrip(b'\xa5')))
+
 
 class Profile:
     """Counts executed instructions, pipelined loads/stores and taken branches."""
@@ -353,14 +365,19 @@ def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent,
                  freeze_note=None):
     """Runs the bench input through the firmware's Modulator block by block,
     with the chord on input 1 (left) and the modulator on input 2 (right).
-    With freeze_note, freezes at the start of the measured half (in the
-    vocoder, playing the voice at that note).
+    With freeze_note, freezes at the start of the measured half: in the
+    vocoder, playing the voice at that note; or with FREEZE_SWITCH, the switch
+    in the zone. A freeze runs the input six times over, so that it has
+    something to hold by then.
     Returns the model cycles of Process() per block and of Analyze() per
-    analyzed hop over the second half, and the RMS of the main output there."""
+    analyzed hop over the second half, the RMS of the main output there, and
+    the stack's depth in Process() and in Analyze()."""
     emu = Emulator(listing, FIRMWARE['elf'])
     frames = np.empty((len(inputs['modulator']), 2), np.int16)
     frames[:, 0] = np.round(inputs['carrier'] * 32768)
     frames[:, 1] = np.clip(np.round(inputs['modulator'] * 32768), -32768, 32767)
+    if freeze_note is not None:
+        frames = np.tile(frames, (6, 1))
     block = emu.word('kModulatorBlockSize')
     modulator = emu.allocate(emu.word('kSizeofModulator'))
     emu.call('BenchModulatorInit', modulator, carrier_shape, voice_model, variation_percent)
@@ -370,15 +387,23 @@ def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent,
     blocks = len(frames) // block
     first_measured = blocks // 2
     process, analyze = [], []
+    process_stack = analyze_stack = 0
     for b in range(blocks):
         measured = b >= first_measured
         if b == first_measured and freeze_note is not None:
-            emu.call('BenchModulatorFreeze', modulator, freeze_note)
+            if freeze_note == FREEZE_SWITCH:
+                emu.call('BenchModulatorFreezeSwitch', modulator)
+            else:
+                emu.call('BenchModulatorFreeze', modulator, freeze_note)
         process_profile = Profile(listing) if measured else None
+        emu.paint_stack()
         emu.call('BenchModulatorProcess', modulator, data + b * block * 4, out + b * block * 4,
                  profile=process_profile)
+        process_stack = max(process_stack, emu.stack_depth())
         analyze_profile = Profile(listing) if measured else None
+        emu.paint_stack()
         analyzed = emu.call('BenchModulatorAnalyze', modulator, profile=analyze_profile)
+        analyze_stack = max(analyze_stack, emu.stack_depth())
         if measured:
             process.append(process_profile.total())
             if analyzed:
@@ -388,7 +413,7 @@ def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent,
     rms = float(np.sqrt(np.mean(main_output ** 2)))
     if not analyze or rms == 0.0:
         sys.exit('firmware emulation produced no analysis or no output')
-    return np.array(process), np.array(analyze), rms
+    return np.array(process), np.array(analyze), rms, process_stack, analyze_stack
 
 
 def main():
@@ -479,10 +504,17 @@ def main():
              (1, 5, 100, 0, 'whisper (full comb), saw under it'),
              (2, 5, 100, 0, 'whisper (full comb), swarm under it'),
              (1, 0, 0, 0, 'freeze at C3, saw', 48),
-             (1, 0, 0, 0, 'freeze at B5 (a grain every 32 samples), saw', 83))
+             (1, 0, 0, 0, 'freeze at B5 (a grain every 32 samples), saw', 83),
+             (1, 0, 50, 0, 'freeze switch, vocoder (ring modulation), saw', FREEZE_SWITCH),
+             (2, 2, 100, 1, 'freeze switch, choir (full swarm, phaser, full digital effect), swarm, following', FREEZE_SWITCH),
+             (2, 4, 100, 1, 'freeze switch, formant filter (overtone), swarm, following', FREEZE_SWITCH),
+             (1, 1, 50, 0, 'freeze switch, channel vocoder (bands held), saw', FREEZE_SWITCH))
+    deepest_process = deepest_analyze = 0
     for carrier_shape, voice_model, variation_percent, follow, name, *freeze_note in cases:
-        process, analyze, rms = run_firmware(firmware_listing, inputs, carrier_shape, voice_model,
-                                             variation_percent, follow, *freeze_note)
+        process, analyze, rms, process_stack, analyze_stack = run_firmware(
+            firmware_listing, inputs, carrier_shape, voice_model, variation_percent, follow, *freeze_note)
+        deepest_process = max(deepest_process, process_stack)
+        deepest_analyze = max(deepest_analyze, analyze_stack)
         interrupt_share = process.mean() * ratio / BLOCK_BUDGET
         cpu = 100 * (process.mean() * BLOCKS_PER_SECOND + analyze.mean() * HOPS_PER_SECOND) * ratio / CPU_HZ
         analysis_ms = 1000 * analyze.max() * ratio / (CPU_HZ * (1 - interrupt_share))
@@ -491,8 +523,9 @@ def main():
               f'{100 * process.max() * ratio / BLOCK_BUDGET:.0f}% of {BLOCK_BUDGET:,.0f} cycles; '
               f'Analyze {analysis_ms:.1f} ms of the {1000 / HOPS_PER_SECOND:.0f} ms hop; '
               f'output RMS {rms:.3f}')
-    print('  Not modelled: CvScaler (Read, DetectAudioNormalization), Ui::Poll, the codec '
-          'driver, Ui::DoEvents.')
+    print('  Not modelled: CvScaler::Read, Ui::Poll, the codec driver, Ui::DoEvents.')
+    print(f'  Stack: deepest Process() {deepest_process:,} bytes, deepest Analyze() '
+          f'{deepest_analyze:,} bytes; the interrupt lands on top of the main loop.')
 
     combined = Profile(listing)
     for p in synthesis + analysis:
