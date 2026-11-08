@@ -38,6 +38,8 @@ void BenchModulatorInit(void* memory, int carrier_shape, int voice_model,
   p->voice_model = static_cast<warps::VoiceModel>(voice_model);
   p->freeze = false;
   p->freeze_switch = false;
+  p->freeze_position = 0.75f;
+  p->freeze_cv = false;
   p->formant_shift = 0.75f;
   p->note = 48.0f;
   p->variation = variation_percent / 100.0f;

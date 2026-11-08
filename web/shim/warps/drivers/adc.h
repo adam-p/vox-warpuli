@@ -1,6 +1,6 @@
 // Browser build: the ADC. Convert() latches the knob positions the page set
 // with set_pot(), and reads the CV inputs as unpatched jacks: 0 V by
-// settings.cc's default calibration.
+// settings.cc's default calibration; the page can set the Algorithm CV.
 
 #ifndef WARPS_DRIVERS_ADC_H_
 #define WARPS_DRIVERS_ADC_H_
@@ -39,7 +39,7 @@ class Adc {
   void Convert() {
     values_[ADC_LEVEL_1_CV] = ToValue(100.0f / 110.0f);
     values_[ADC_LEVEL_2_CV] = ToValue(0.909f);
-    values_[ADC_ALGORITHM_CV] = ToValue(0.495f);
+    values_[ADC_ALGORITHM_CV] = ToValue(0.495f - algorithm_cv_);
     values_[ADC_PARAMETER_CV] = ToValue(0.505f);
     for (int i = 0; i < 4; ++i) {
       values_[ADC_LEVEL_1_POT + i] = ToValue(pots_[i]);
@@ -55,13 +55,17 @@ class Adc {
   // Knob positions, 0 to 1, in AdcChannel order from ADC_LEVEL_1_POT.
   static void set_pot(int index, float value) { pots_[index] = value; }
 
+  // The Algorithm CV, in ADC units from its 0 V.
+  static void set_algorithm_cv(float value) { algorithm_cv_ = value; }
+
  private:
   static uint16_t ToValue(float x) {
-    return static_cast<uint16_t>(x * 65535.0f + 0.5f);
+    return static_cast<uint16_t>((x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x) * 65535.0f + 0.5f);
   }
 
   uint16_t values_[ADC_LAST];
-static float pots_[4];
+  static float pots_[4];
+  static float algorithm_cv_;
 
   DISALLOW_COPY_AND_ASSIGN(Adc);
 };

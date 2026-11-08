@@ -94,6 +94,8 @@
   .options { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
   #test-controls .options { grid-column: 2 / 4; }
   .options button[aria-pressed=true] { color: var(--ground); background: var(--accent); border-color: var(--accent); }
+  .cv { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cv input { flex: 1; min-width: 0; accent-color: var(--accent); }
   .direct { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 0.72rem; color: var(--muted); }
   .bar { position: relative; height: 8px; background: var(--edge); border-radius: 4px; }
   .bar div { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--accent); border-radius: 4px; }
@@ -159,6 +161,7 @@
       <span>carrier</span><div class="options" id="carrier-options"></div>
       <span>pitch</span><div class="options" id="pitch-options"></div>
       <span>freeze</span><div class="options" id="freeze-options"></div>
+      <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -170,7 +173,7 @@
 
   <section aria-label="Algorithm">
     <h2><span class="led" id="main-led"></span>Algorithm <span class="model" id="a-model">–</span></h2>
-    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, from 0.005 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone and the Algorithm CV are instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. (In the channel vocoder, which has no frames, the switch holds the bands, and the position stays the formant shift.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
+    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV beyond 0.2 V takes over from the knob and stops the wandering: 0 V is the middle of the voice held and about ±5 V its ends, until 2 s after it last went beyond 0.2 V. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, which has no frames, the switch holds the bands, and the position stays the formant shift.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
     <dl class="values">
       <dt>zone</dt><dd id="a-zone">–</dd>
       <dt>formant shift</dt><dd id="a-formant">–</dd>
@@ -256,8 +259,8 @@
   // modulator.cc's ring ratios (kMinRingRatio 1/8 to kMaxRingRatio 4), the
   // formant filter's and the chords' sections. The values shown as numbers
   // all come from the firmware.
-  const kFreezeEnd = 0.005;      // cv_scaler.cc: freeze within this of either end,
-  const kFreezeRelease = 0.01;   // let go here, with the zones between.
+  const kFreezeEnd = 0.002;      // cv_scaler.cc: freeze within this of either end,
+  const kFreezeRelease = 0.004;  // let go here, with the zones between.
   const kZoneWidth = (1 - 2 * kFreezeRelease) / 6;
   const kZones = [{name: 'freeze', start: 0, end: kFreezeEnd}]
       .concat(kModels.map((name, i) => ({name, start: kFreezeRelease + i * kZoneWidth, end: kFreezeRelease + (i + 1) * kZoneWidth})))
@@ -308,7 +311,7 @@
   // Level 2 at -15 dB: the built-in voices, at -1 dBFS peaks like a hot
   // Eurorack source, at the level the vocoder is tuned for. (Stored as
   // 'knobs': 'pots' held Level 2 positions on its old curve.)
-  const pots = store.get('knobs', [0.5, 0.1875, kFreezeRelease + kZoneWidth / 2, 0]);
+  const pots = store.get('knobs', [0.7, 0.1875, kFreezeRelease + kZoneWidth / 2, 0]);
   const knobs = [];
   const angle = (v) => (-kSweep / 2 + v * kSweep) * Math.PI / 180;
   const polar = (r, a) => [50 + r * Math.sin(a), 50 - r * Math.cos(a)];
@@ -518,10 +521,18 @@
   choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
   choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
 
+  const setAlgorithmCv = (volts) => {
+    $('algorithm-cv').value = volts;
+    $('algorithm-cv-value').textContent = `${Number(volts).toFixed(2)} V`;
+    send({type: 'algorithm_cv', value: Number(volts)});
+  };
+  $('algorithm-cv').addEventListener('input', (e) => setAlgorithmCv(e.target.value));
+  $('algorithm-cv-zero').addEventListener('click', () => setAlgorithmCv(0));
+
   // Keyboard: two octaves from `base`. When the pitch follows the voice,
   // Level 1 transposes the tracked pitch (whole semitones, ±24 around noon), and a
   // key sets the transposition from C4; elsewhere a key sets Level 1 to that
-  // note (cv_scaler.cc, unpatched: note = 60 × Level 1 + 24).
+  // note (cv_scaler.cc, unpatched: note = 60 × Level 1 + 12).
   let base = store.get('base', 48);
   const keyboard = $('keyboard');
   const keys = [];
@@ -547,7 +558,7 @@
   const transposing = () => !!d && !!d.follow;
   function playKey(n) {
     if (transposing()) setPot(0, 0.5 + (n - 60) / 48);
-    else setPot(0, (n - 24) / 60);
+    else setPot(0, (n - 12) / 60);
   }
   let keyPointer = null;
   const keyAt = (e) => {
@@ -567,8 +578,8 @@
   });
   keyboard.addEventListener('pointerup', () => { keyPointer = null; });
   keyboard.addEventListener('pointercancel', () => { keyPointer = null; });
-  $('octave-down').addEventListener('click', () => { base = Math.max(24, base - 12); store.set('base', base); buildKeyboard(); });
-  $('octave-up').addEventListener('click', () => { base = Math.min(60, base + 12); store.set('base', base); buildKeyboard(); });
+  $('octave-down').addEventListener('click', () => { base = Math.max(12, base - 12); store.set('base', base); buildKeyboard(); });
+  $('octave-up').addEventListener('click', () => { base = Math.min(48, base + 12); store.set('base', base); buildKeyboard(); });
   buildKeyboard();
 
   // Canvases.
@@ -761,7 +772,7 @@
     $('a-freeze').innerHTML = d.freeze_switch && !d.freeze
       ? (channelZone ? `<span class="on-value">switch on</span> · the bands held`
         : !holding ? `<span class="on-value">switch on</span> · not enough voice heard yet: live`
-        : `<span class="on-value">switch on</span> · at ${d.scan_position.toFixed(3)} of ${(d.scan_frames * 0.008).toFixed(1)} s of voice · wander ${d.scan_wander_amount.toFixed(2)}`)
+        : `<span class="on-value">switch on</span> · at ${d.scan_position.toFixed(3)} of ${(d.scan_frames * 0.008).toFixed(1)} s of voice${d.freeze_cv ? ', from the CV' : ''} · wander ${d.scan_wander_amount.toFixed(2)}`)
       : !d.freeze ? `<span class="off-value">off</span>`
       : d.freeze_grain_playing
       ? `<span class="on-value">holding your voice</span> · a pulse of its ${d.freeze_grain_hz.toFixed(0)} Hz period, repeated at ${noteLabel(d.carrier_note)} (${d.carrier_hz.toFixed(1)} Hz) · recent voiced peak RMS ${db(d.freeze_peak_rms).toFixed(1)} dBFS`

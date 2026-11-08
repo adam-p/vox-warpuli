@@ -55,6 +55,7 @@ using namespace warps;
 namespace warps {
 
 float Adc::pots_[4];
+float Adc::algorithm_cv_;
 bool NormalizationProbe::state_;
 uint32_t Leds::main_;
 uint32_t Leds::osc_;
@@ -145,6 +146,7 @@ ShortFrame output[kBlockSize];
   X(scan_frames_most, LpcVocoder::kScanFrames) \
   X(scan_frames_least, LpcVocoder::kScanMinFrames) \
   X(scan_wander_amount, v.scan_wander_amount_) \
+  X(freeze_cv, p.freeze_cv) \
   X(main_led, Leds::main()) \
   X(osc_led, Leds::osc()) \
   VARIANT_DIAGNOSTICS(X)
@@ -213,6 +215,11 @@ EMSCRIPTEN_KEEPALIVE void warps_set_carrier(int shape) {
 EMSCRIPTEN_KEEPALIVE void warps_set_follow(int follow) {
   ui.follow_ = follow != 0;
   ui.UpdateFollow();
+}
+
+// The Algorithm CV, in volts: about +-5 V is the ADC's whole range.
+EMSCRIPTEN_KEEPALIVE void warps_set_algorithm_cv(float volts) {
+  Adc::set_algorithm_cv(volts / 10.0f);
 }
 
 EMSCRIPTEN_KEEPALIVE void warps_set_freeze(int on) {
