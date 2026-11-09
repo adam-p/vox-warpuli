@@ -122,6 +122,7 @@ Noise replaces the carrier; Timbre a comb at the pitch, from whisper to pitched.
 - **Button gestures:** "Not fantastic, but we're working with limited inputs." A tap freezes on the press, so a 1 s hold freezes for that second, and two quick taps read as a double-tap.
 - **Calibration** on a 10 s hold since fork 3bd97f1 (3 s before; it was entered by accident once, and it only tunes the Level 1 CV and offsets).
 - **The web simulator's own controls** for what the button does: the page is "a learning tool and should surface functionality", and gestures are awkward with a mouse.
+- **The web simulator's sequencer and zone drag** (lab a9bb25d, 2026-11-08): "It'll frequently be the case in real usage that there's a sequence." The page steps Level 1 through random minor pentatonic notes (4, 8 or 16 steps, spread, tempo; Adam chose these controls); a key moves the root while it plays. It turns the Level 1 knob, which the firmware smooths (about 6 ms), so each step glides briefly, where a sequencer into the Level 1 CV jumps (CV changes over 0.4 semitones are taken at once). The Algorithm section's position-in-zone bar drags the knob within its zone only.
 - **LED colours:** the channel vocoder's lime was too close to the vocoder's green; orange since fork ceb9bba.
 
 ## Open and backlog
