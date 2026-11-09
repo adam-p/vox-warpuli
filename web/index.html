@@ -99,6 +99,12 @@
   .direct { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 0.72rem; color: var(--muted); }
   .bar { position: relative; height: 8px; background: var(--edge); border-radius: 4px; }
   .bar div { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--accent); border-radius: 4px; }
+  .zone-drag { padding-block: 8px; touch-action: none; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+  .zone-drag.inert { cursor: default; }
+  .zone-drag .marker { position: absolute; top: -5px; width: 3px; height: 18px; margin-left: -1.5px; background: var(--ink); border-radius: 2px; pointer-events: none; }
+  .zone-drag.inert .marker { display: none; }
+  #seq-notes { font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
+  #seq-notes b { color: var(--accent); font-weight: 600; }
 
   canvas { width: 100%; display: block; border-radius: 6px; background: var(--ground); }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.68rem; color: var(--muted); }
@@ -169,15 +175,23 @@
       <button id="octave-up" aria-label="Octave up">+</button>
     </div>
     <div id="keyboard"></div>
+    <div class="direct" aria-label="Sequencer">
+      <span>sequence</span><div class="options"><button id="seq-play" aria-pressed="false">Play</button><button id="seq-new">New notes</button></div>
+      <span></span><div id="seq-notes">–</div>
+      <span>steps</span><div class="options" id="seq-steps"></div>
+      <span>spread</span><div class="cv"><input id="seq-spread" type="range" min="0" max="24" step="1" aria-label="Spread in semitones"><span id="seq-spread-value"></span></div>
+      <span>tempo</span><div class="cv"><input id="seq-tempo" type="range" min="1" max="16" step="0.5" aria-label="Tempo in steps a second"><span id="seq-tempo-value"></span></div>
+      <span></span><span class="help">Page only: steps Level 1 through random notes of the minor pentatonic scale on a root, the first step the root, the others up to the spread above it. The root is Level 1's note when Play is pressed; a key pressed while it plays moves the root. While the pitch follows your voice, the steps transpose it instead.</span>
+    </div>
   </section>
 
   <section aria-label="Algorithm">
     <h2><span class="led" id="main-led"></span>Algorithm <span class="model" id="a-model">–</span></h2>
-    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV past 0.2 V takes over from the knob and stops the wandering for the rest of that freeze: 0 V is the middle of the voice held and about ±5 V its ends. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, the switch holds the last 2 s of the bands' own levels instead, at the formant shift set before it, and Timbre is how slowly the bands glide to each new place, 5 ms to 2 s.) Tap a zone above for its centre, or the strip's ends for the knob's freeze.</p>
+    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV past 0.2 V takes over from the knob and stops the wandering for the rest of that freeze: 0 V is the middle of the voice held and about ±5 V its ends. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, the switch holds the last 2 s of the bands' own levels instead, at the formant shift set before it, and Timbre is how slowly the bands glide to each new place, 5 ms to 2 s.) Tap a zone above for its centre, or the strip's ends for the knob's freeze. Drag along the bar below (in zone) to move the knob within its zone only: its marker is the knob, its fill the formant shift.</p>
     <dl class="values">
       <dt>zone</dt><dd id="a-zone">–</dd>
       <dt>formant shift</dt><dd id="a-formant">–</dd>
-      <dt></dt><dd><div class="bar" id="a-formant-bar"><div></div></div></dd>
+      <dt>in zone</dt><dd><div class="zone-drag" id="a-zone-drag" aria-label="The position in the zone: drag to move the Algorithm knob within its zone"><div class="bar" id="a-formant-bar"><div></div><span class="marker"></span></div></div></dd>
       <dt>freeze</dt><dd id="a-freeze">–</dd>
     </dl>
   </section>
@@ -332,6 +346,7 @@
     const strip = index === 2 ? $('zones') : index === 3 ? $('timbre-strip') : null;
     const marker = strip && strip.querySelector('.marker');
     if (marker) marker.style.left = `${100 * value}%`;
+    if (index === 2) showZoneMarker();
     send({type: 'pot', index, value});
     store.set('knobs', pots);
   }
@@ -411,6 +426,36 @@
     const zone = kZones.find((z) => z.name !== 'freeze' && x >= z.start && x < z.end);
     setPot(2, (zone.start + zone.end) / 2);
   });
+
+  // The position in the zone (the Algorithm section's bar): dragging moves
+  // the knob within the zone it is in, never into the next; inert at the
+  // knob's freeze.
+  const zoneOf = (v) => Math.max(0, Math.min(5, Math.floor((v - kFreezeRelease) / kZoneWidth)));
+  const atKnobFreeze = () => pots[2] < kFreezeEnd || pots[2] > 1 - kFreezeEnd || !!(d && d.freeze);
+  function showZoneMarker() {
+    const drag = $('a-zone-drag');
+    drag.classList.toggle('inert', atKnobFreeze());
+    const start = kFreezeRelease + zoneOf(pots[2]) * kZoneWidth;
+    drag.querySelector('.marker').style.left = `${100 * Math.max(0, Math.min(1, (pots[2] - start) / kZoneWidth))}%`;
+  }
+  {
+    const drag = $('a-zone-drag');
+    let zone = null;
+    const move = (e) => {
+      const rect = drag.getBoundingClientRect();
+      const x = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
+      setPot(2, kFreezeRelease + (zone + x) * kZoneWidth);
+    };
+    drag.addEventListener('pointerdown', (e) => {
+      if (atKnobFreeze()) return;
+      drag.setPointerCapture(e.pointerId);
+      zone = zoneOf(pots[2]);
+      move(e);
+    });
+    drag.addEventListener('pointermove', (e) => { if (zone !== null) move(e); });
+    drag.addEventListener('pointerup', () => { zone = null; });
+    drag.addEventListener('pointercancel', () => { zone = null; });
+  }
 
   let timbreLayout = '';
   function layoutTimbreStrip(name) {
@@ -556,9 +601,18 @@
     }
   }
   const transposing = () => !!d && !!d.follow;
+  function setLevel1Note(n) {
+    if (transposing()) setPot(0, 0.5 + (Math.max(36, Math.min(84, n)) - 60) / 48);
+    else setPot(0, (Math.max(24, Math.min(84, n)) - 24) / 60);
+  }
+  // While the sequencer plays, a key moves its root instead.
   function playKey(n) {
-    if (transposing()) setPot(0, 0.5 + (n - 60) / 48);
-    else setPot(0, (n - 24) / 60);
+    if (seqPlaying) {
+      seqRoot = n;
+      showSeq();
+    } else {
+      setLevel1Note(n);
+    }
   }
   let keyPointer = null;
   const keyAt = (e) => {
@@ -581,6 +635,89 @@
   $('octave-down').addEventListener('click', () => { base = Math.max(24, base - 12); store.set('base', base); buildKeyboard(); });
   $('octave-up').addEventListener('click', () => { base = Math.min(60, base + 12); store.set('base', base); buildKeyboard(); });
   buildKeyboard();
+
+  // Sequencer (page only): Level 1 stepped through random notes of the minor
+  // pentatonic scale on a root. Each of 16 steps keeps a random value from 0
+  // to 1 (the first 0, the root); a step's note is the scale note nearest
+  // value × spread semitones above the root, no higher than the spread.
+  const kPentatonic = [0, 3, 5, 7, 10];
+  let seqValues = store.get('seq-values', null);
+  let seqSteps = store.get('seq-steps', 4);
+  let seqSpread = store.get('seq-spread', 12);
+  let seqTempo = store.get('seq-tempo', 4);  // Steps a second.
+  let seqPlaying = false, seqRoot = 48, seqStep = 0, seqCurrent = -1, seqTimer = null, seqNext = 0;
+  function rollSeq() {
+    seqValues = Array.from({length: 16}, (_, i) => (i === 0 ? 0 : Math.random()));
+    store.set('seq-values', seqValues);
+  }
+  if (!Array.isArray(seqValues) || seqValues.length !== 16) rollSeq();
+  function seqOffset(i) {
+    const target = seqValues[i] * seqSpread;
+    let best = 0;
+    for (let o = 0; o <= seqSpread; ++o) {
+      if (kPentatonic.includes(o % 12) && Math.abs(o - target) < Math.abs(best - target)) best = o;
+    }
+    return best;
+  }
+  const level1Note = () => (transposing() ? 60 + Math.round((pots[0] - 0.5) * 48) : Math.round(pots[0] * 60 + 24));
+  const seqNoteText = (n) => (transposing() ? `${signed(n - 60, 0)}` : noteName(n));
+  function seqNotesText(marked) {
+    const root = seqPlaying ? seqRoot : level1Note();
+    return Array.from({length: seqSteps}, (_, i) => {
+      const text = seqNoteText(root + seqOffset(i));
+      return marked && i === seqCurrent ? `<b>${text}</b>` : text;
+    }).join(' ');
+  }
+  function showSeq() {
+    $('seq-play').textContent = seqPlaying ? 'Stop' : 'Play';
+    $('seq-play').setAttribute('aria-pressed', String(seqPlaying));
+    $('seq-notes').innerHTML = `${seqNotesText(true)}${transposing() ? ' st' : ''}`;
+    $('seq-steps').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.textContent) === seqSteps)));
+    $('seq-spread').value = seqSpread;
+    $('seq-spread-value').textContent = `${seqSpread} st`;
+    $('seq-tempo').value = seqTempo;
+    $('seq-tempo-value').textContent = `${seqTempo.toFixed(1)}/s`;
+  }
+  function seqTick() {
+    const now = performance.now();
+    seqCurrent = seqStep;
+    setLevel1Note(seqRoot + seqOffset(seqStep));
+    showSeq();
+    seqStep = (seqStep + 1) % seqSteps;
+    seqNext += 1000 / seqTempo;
+    if (seqNext < now) seqNext = now + 1000 / seqTempo;  // After a stall.
+    seqTimer = setTimeout(seqTick, seqNext - now);
+  }
+  $('seq-play').addEventListener('click', () => {
+    if (seqPlaying) {
+      clearTimeout(seqTimer);
+      seqPlaying = false;
+      seqCurrent = -1;
+      setLevel1Note(seqRoot);
+    } else {
+      seqRoot = level1Note();
+      seqPlaying = true;
+      seqStep = 0;
+      seqNext = performance.now();
+      seqTick();
+    }
+    showSeq();
+  });
+  $('seq-new').addEventListener('click', () => { rollSeq(); showSeq(); });
+  for (const steps of [4, 8, 16]) {
+    const b = document.createElement('button');
+    b.textContent = steps;
+    b.addEventListener('click', () => {
+      seqSteps = steps;
+      store.set('seq-steps', steps);
+      if (seqStep >= steps) seqStep = 0;
+      showSeq();
+    });
+    $('seq-steps').appendChild(b);
+  }
+  $('seq-spread').addEventListener('input', (e) => { seqSpread = Number(e.target.value); store.set('seq-spread', seqSpread); showSeq(); });
+  $('seq-tempo').addEventListener('input', (e) => { seqTempo = Number(e.target.value); store.set('seq-tempo', seqTempo); showSeq(); });
+  showSeq();
 
   // Canvases.
   function fitCanvas(canvas) {
@@ -754,6 +891,8 @@
     const holding = scanning && scanFrames >= d.scan_frames_least;
     knobs[2].value.textContent = d.freeze ? 'freeze' : holding ? `at ${scanPosition.toFixed(2)}` : `${signed(d.formant_octaves, 2)} oct`;
     knobs[3].value.textContent = d.variation.toFixed(3);
+    showZoneMarker();
+    if (!seqPlaying) $('seq-notes').innerHTML = `${seqNotesText(false)}${follows ? ' st' : ''}`;
     $('zones').querySelectorAll('.segment').forEach((s) => s.classList.toggle('current', s.dataset.name === name));
     $('keyboard-mode').textContent = follows ? 'keys transpose from C4' : 'keys set Level 1';
     const lit = follows ? 60 + d.transpose : Math.round(d.note);
@@ -874,6 +1013,7 @@
     if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}`);
     const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
     lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);
+    lines.push(`sequence: ${seqPlaying ? 'playing' : 'stopped'}, ${seqSteps} steps, spread ${seqSpread} st, ${seqTempo.toFixed(1)} steps/s: ${seqNotesText(false)}${transposing() ? ' st' : ''}`);
     for (const test of testSettings) lines.push(`test ${test.name}: ${test.value}`);
     return lines.join('\n');
   }
