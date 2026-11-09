@@ -56,6 +56,7 @@ namespace warps {
 
 float Adc::pots_[4];
 float Adc::algorithm_cv_;
+float Adc::level_1_cv_;
 bool NormalizationProbe::state_;
 uint32_t Leds::main_;
 uint32_t Leds::osc_;
@@ -223,6 +224,12 @@ EMSCRIPTEN_KEEPALIVE void warps_set_follow(int follow) {
 // The Algorithm CV, in volts: about +-5 V is the ADC's whole range.
 EMSCRIPTEN_KEEPALIVE void warps_set_algorithm_cv(float volts) {
   Adc::set_algorithm_cv(volts / 10.0f);
+}
+
+// The Level 1 CV, in volts, 1 V an octave: settings.cc's default pitch
+// calibration takes 110 semitones per ADC unit.
+EMSCRIPTEN_KEEPALIVE void warps_set_level_1_cv(float volts) {
+  Adc::set_level_1_cv(12.0f * volts / 110.0f);
 }
 
 EMSCRIPTEN_KEEPALIVE void warps_set_freeze(int on) {

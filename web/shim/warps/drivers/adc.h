@@ -34,10 +34,10 @@ class Adc {
 
   // Unpatched Level CV jacks carry the normalization probe, held low: 0 V,
   // where settings.cc's default pitch calibration (offset 100, scale -110)
-  // gives no pitch. Unpatched Algorithm and Timbre CV jacks read its default
-  // offsets.
+  // gives no pitch; the Level 1 CV moves from there. Unpatched Algorithm and
+  // Timbre CV jacks read its default offsets.
   void Convert() {
-    values_[ADC_LEVEL_1_CV] = ToValue(100.0f / 110.0f);
+    values_[ADC_LEVEL_1_CV] = ToValue(100.0f / 110.0f - level_1_cv_);
     values_[ADC_LEVEL_2_CV] = ToValue(0.909f);
     values_[ADC_ALGORITHM_CV] = ToValue(0.495f - algorithm_cv_);
     values_[ADC_PARAMETER_CV] = ToValue(0.505f);
@@ -58,6 +58,9 @@ class Adc {
   // The Algorithm CV, in ADC units from its 0 V.
   static void set_algorithm_cv(float value) { algorithm_cv_ = value; }
 
+  // The Level 1 CV, in ADC units from its 0 V.
+  static void set_level_1_cv(float value) { level_1_cv_ = value; }
+
  private:
   static uint16_t ToValue(float x) {
     return static_cast<uint16_t>((x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x) * 65535.0f + 0.5f);
@@ -66,6 +69,7 @@ class Adc {
   uint16_t values_[ADC_LAST];
   static float pots_[4];
   static float algorithm_cv_;
+  static float level_1_cv_;
 
   DISALLOW_COPY_AND_ASSIGN(Adc);
 };

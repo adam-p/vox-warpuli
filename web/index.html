@@ -168,6 +168,7 @@
       <span>pitch</span><div class="options" id="pitch-options"></div>
       <span>freeze</span><div class="options" id="freeze-options"></div>
       <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
+      <span>Level 1 CV</span><div class="cv"><input id="level-1-cv" type="range" min="-5" max="5" step="0.0833333" value="0" aria-label="Level 1 CV in volts, 1 V an octave"><span id="level-1-cv-value">0.00 V</span><button id="level-1-cv-zero">0 V</button></div>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -181,7 +182,7 @@
       <span>steps</span><div class="options" id="seq-steps"></div>
       <span>spread</span><div class="cv"><input id="seq-spread" type="range" min="0" max="24" step="1" aria-label="Spread in semitones"><span id="seq-spread-value"></span></div>
       <span>tempo</span><div class="cv"><input id="seq-tempo" type="range" min="1" max="16" step="0.5" aria-label="Tempo in steps a second"><span id="seq-tempo-value"></span></div>
-      <span></span><span class="help">Page only: steps Level 1 through random notes of the minor pentatonic scale on a root, the first step the root, the others up to the spread above it. The root is Level 1's note when Play is pressed; a key pressed while it plays moves the root. While the pitch follows your voice, the steps transpose it instead.</span>
+      <span></span><span class="help">Page only, as a sequencer patched into the Level 1 CV: steps the CV (1 V an octave) through random notes of the minor pentatonic scale above the Level 1 knob's note, the root; the first step is the root, the others up to the spread above it. Keys and the knob move the root while it plays. While the pitch follows your voice, the steps transpose it. Stop returns the CV to 0 V.</span>
     </div>
   </section>
 
@@ -574,6 +575,20 @@
   $('algorithm-cv').addEventListener('input', (e) => setAlgorithmCv(e.target.value));
   $('algorithm-cv-zero').addEventListener('click', () => setAlgorithmCv(0));
 
+  // The Level 1 CV, 1 V an octave, added to the knob's pitch (or, while the
+  // pitch follows the voice, to the transposition). The firmware takes a
+  // change of more than 0.4 semitones at once and glides smaller ones.
+  let level1Cv = 0;
+  const setLevel1Cv = (volts) => {
+    level1Cv = Number(volts);
+    $('level-1-cv').value = level1Cv;
+    $('level-1-cv-value').textContent = `${signed(level1Cv, 2)} V (${signed(12 * level1Cv, 0)} st)`;
+    send({type: 'level_1_cv', value: level1Cv});
+  };
+  $('level-1-cv').addEventListener('input', (e) => setLevel1Cv(e.target.value));
+  $('level-1-cv-zero').addEventListener('click', () => setLevel1Cv(0));
+  setLevel1Cv(0);
+
   // Keyboard: two octaves from `base`. When the pitch follows the voice,
   // Level 1 transposes the tracked pitch (whole semitones, ±24 around noon), and a
   // key sets the transposition from C4; elsewhere a key sets Level 1 to that
@@ -601,18 +616,10 @@
     }
   }
   const transposing = () => !!d && !!d.follow;
-  function setLevel1Note(n) {
+  function playKey(n) {
     if (transposing()) setPot(0, 0.5 + (Math.max(36, Math.min(84, n)) - 60) / 48);
     else setPot(0, (Math.max(24, Math.min(84, n)) - 24) / 60);
-  }
-  // While the sequencer plays, a key moves its root instead.
-  function playKey(n) {
-    if (seqPlaying) {
-      seqRoot = n;
-      showSeq();
-    } else {
-      setLevel1Note(n);
-    }
+    showSeq();
   }
   let keyPointer = null;
   const keyAt = (e) => {
@@ -636,16 +643,17 @@
   $('octave-up').addEventListener('click', () => { base = Math.min(60, base + 12); store.set('base', base); buildKeyboard(); });
   buildKeyboard();
 
-  // Sequencer (page only): Level 1 stepped through random notes of the minor
-  // pentatonic scale on a root. Each of 16 steps keeps a random value from 0
-  // to 1 (the first 0, the root); a step's note is the scale note nearest
-  // value × spread semitones above the root, no higher than the spread.
+  // Sequencer (page only): the Level 1 CV stepped through random notes of
+  // the minor pentatonic scale above the knob's note, the root. Each of 16
+  // steps keeps a random value from 0 to 1 (the first 0, the root); a step's
+  // note is the scale note nearest value × spread semitones above the root,
+  // no higher than the spread.
   const kPentatonic = [0, 3, 5, 7, 10];
   let seqValues = store.get('seq-values', null);
   let seqSteps = store.get('seq-steps', 4);
   let seqSpread = store.get('seq-spread', 12);
   let seqTempo = store.get('seq-tempo', 4);  // Steps a second.
-  let seqPlaying = false, seqRoot = 48, seqStep = 0, seqCurrent = -1, seqTimer = null, seqNext = 0;
+  let seqPlaying = false, seqStep = 0, seqCurrent = -1, seqTimer = null, seqNext = 0;
   function rollSeq() {
     seqValues = Array.from({length: 16}, (_, i) => (i === 0 ? 0 : Math.random()));
     store.set('seq-values', seqValues);
@@ -662,7 +670,7 @@
   const level1Note = () => (transposing() ? 60 + Math.round((pots[0] - 0.5) * 48) : Math.round(pots[0] * 60 + 24));
   const seqNoteText = (n) => (transposing() ? `${signed(n - 60, 0)}` : noteName(n));
   function seqNotesText(marked) {
-    const root = seqPlaying ? seqRoot : level1Note();
+    const root = level1Note();
     return Array.from({length: seqSteps}, (_, i) => {
       const text = seqNoteText(root + seqOffset(i));
       return marked && i === seqCurrent ? `<b>${text}</b>` : text;
@@ -681,7 +689,7 @@
   function seqTick() {
     const now = performance.now();
     seqCurrent = seqStep;
-    setLevel1Note(seqRoot + seqOffset(seqStep));
+    setLevel1Cv(seqOffset(seqStep) / 12);
     showSeq();
     seqStep = (seqStep + 1) % seqSteps;
     seqNext += 1000 / seqTempo;
@@ -693,9 +701,8 @@
       clearTimeout(seqTimer);
       seqPlaying = false;
       seqCurrent = -1;
-      setLevel1Note(seqRoot);
+      setLevel1Cv(0);
     } else {
-      seqRoot = level1Note();
       seqPlaying = true;
       seqStep = 0;
       seqNext = performance.now();
@@ -1013,6 +1020,7 @@
     if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}`);
     const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
     lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);
+    lines.push(`Level 1 CV: ${signed(level1Cv, 2)} V, Algorithm CV: ${signed(Number($('algorithm-cv').value), 2)} V`);
     lines.push(`sequence: ${seqPlaying ? 'playing' : 'stopped'}, ${seqSteps} steps, spread ${seqSpread} st, ${seqTempo.toFixed(1)} steps/s: ${seqNotesText(false)}${transposing() ? ' st' : ''}`);
     for (const test of testSettings) lines.push(`test ${test.name}: ${test.value}`);
     return lines.join('\n');
