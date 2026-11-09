@@ -12,7 +12,7 @@ A guiding rule from early on: rank ideas by how they sound and play, not by fait
 - The button: tap for the freeze switch, double-tap to switch the pitch between Level 1 and the voice (follow), hold 1 s for the next carrier (saw, swarm, noise, external), hold 10 s for calibration.
 - The freeze switch holds the last 2 s of voice in whichever zone is playing; the position in the zone, or the Algorithm CV, scans it.
 - Level 1 runs from C1 to C6. Level 2 is input 2's gain in dB, with a gate and the codec's analog boost for quiet sources.
-- Open: the formant filter's Timbre (three layouts prototyped, verdict pending); the parked items under "Open" below.
+- Open: the formant filter's Timbre (squeeze and mirror rejected; new ideas being brainstormed); the parked items under "Open" below.
 
 ## The Algorithm knob's layout
 
@@ -54,7 +54,7 @@ Speak & Spell style: 8 kHz, chip bit depths, 24 ms frames. Timbre as the order, 
 
 Two resonators on the voice's first two formants instead of the whole envelope, found from the roots of an order-10 model at 8 kHz (peak-picking the 32 kHz envelope put F1 on range edges and F2 on F3). Prototype versions 1 to 8: overtone singing (F2 snapping to the note's harmonics) was the cool part; the talking filter alone was "an on/off kind of thing"; too much whistle at first ("I'd instantly want to LPF it"), fixed by a missing de-emphasis and settling F2's boost at +9 dB; formants found on the formant-shifted model made F1 fall below its search range (fixed: found unshifted, then shifted); consonants through the filter rather than the full vocoder (the full vocoder's consonant bursts sounded wrong). A winner, built into the seven zones.
 
-On the module (2026-11-07), Timbre up to 11:00 changed nothing noticeable; 11:00 to 12:30 gave "a kind of cool modem-esque feel"; beyond, "it doesn't get more interesting, but the high tones start hurting". That is where F2 finishes snapping and its boost arrives; above it only the resonances narrow toward pure tones at 1 to 3 kHz. Prototyped (web page, renders in `renders/*/formant_timbre/`): squeeze (the whole knob from talking filter to the 12:30 sound) and mirror (talking filter at noon, F2 overtones clockwise, F1 overtones counterclockwise for lower tones). Adam, before hearing them: "this doesn't sound exciting. But we'll see!" Verdict pending.
+On the module (2026-11-07), Timbre up to 11:00 changed nothing noticeable; 11:00 to 12:30 gave "a kind of cool modem-esque feel"; beyond, "it doesn't get more interesting, but the high tones start hurting". That is where F2 finishes snapping and its boost arrives; above it only the resonances narrow toward pure tones at 1 to 3 kHz. Prototyped (web page, renders in `renders/*/formant_timbre/`): squeeze (the whole knob from talking filter to the 12:30 sound) and mirror (talking filter at noon, F2 overtones clockwise, F1 overtones counterclockwise for lower tones). Adam, before hearing them: "this doesn't sound exciting. But we'll see!" Both rejected (2026-11-08): squeeze "just has more dead space" (the old layout already had too much between fully counterclockwise and noon); mirror: half a turn to the modem sound is still more than needed, and F1's overtones counterclockwise are "nice, but unexciting". Adam's direction: from noon clockwise, low tones added and then high tones, and something completely different counterclockwise; "Or maybe just completely different for the whole thing."
 
 ### Smear (not built)
 
