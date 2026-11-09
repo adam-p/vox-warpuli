@@ -104,7 +104,7 @@ Noise replaces the carrier; Timbre a comb at the pitch, from whisper to pitched.
 
 ## Freeze
 
-- **First freeze:** the knob fully clockwise held the current analysis frame: "usually just a boring tone".
+- **First freeze:** the knob fully clockwise held the voice's envelope, formant-shifted an octave up as the neighbouring whisper zone's end was: "usually just a boring tone".
 - **The last voiced window, re-analyzed every hop** without formant shift (fork 3839a7e), so the vowel is as sung; Timbre ring-modulates it.
 - **The voice's own grain** (fork 05ccbbe): two pitch periods of the held window's prediction error, repeated at the Level 1 pitch: "better... much more interesting timbre". On the module (2026-11-03): too much knob, and not interesting enough.
 - **Prototypes** (2026-11-06, a web page and renders): a swarm of the grain on Timbre: "kind of meh", dropped; holding the last second of voice frames and scanning them with Timbre: liked ("reminds me of fooling around with Phonogene"), with the carrier rather than the grain as the excitation ("scanning the noise voice is backwards-masking evil fun"). A built-in movement of the scan position (Wander) made the hold more alive with hands off, at some cost to control.
