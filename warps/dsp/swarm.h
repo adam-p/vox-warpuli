@@ -171,6 +171,7 @@ class Swarm {
     carrier_hold_.Init();
     output_hold_.Init();
     output_filter_.Init();
+    output_reducing_ = false;
     carrier_rate_ = output_rate_ = sample_rate;
     std::fill(&phaser_state_[0], &phaser_state_[kPhaserStages], 0.0f);
     phaser_feedback_state_ = phaser_phase_ = 0.0f;
@@ -275,6 +276,24 @@ class Swarm {
     }
     lp_state_ = lp;
 
+    ReduceCarrierRate(s, oscillator, note, periodic, carrier, size);
+    if (s.phaser > 0.0f) {
+      Phaser(carrier, s.phaser, s.phaser_feedback, size);
+    } else {
+      std::fill(&phaser_state_[0], &phaser_state_[kPhaserStages], 0.0f);
+      phaser_feedback_state_ = 0.0f;
+    }
+  }
+
+  // The carrier's sample-rate reduction alone (the formant filter's dirty end
+  // uses it without the swarm).
+  void ReduceCarrierRate(
+      const Shape& s,
+      const Oscillator& oscillator,
+      float note,
+      bool periodic,
+      float* carrier,
+      size_t size) {
     carrier_rate_ = sample_rate_;
     if (periodic && s.carrier_amount > 0.0f) {
       // Down towards three times the carrier's frequency, exponentially.
@@ -285,12 +304,6 @@ class Swarm {
           carrier_hz);
     }
     carrier_hold_.Process(carrier, carrier_rate_ / sample_rate_, size);
-    if (s.phaser > 0.0f) {
-      Phaser(carrier, s.phaser, s.phaser_feedback, size);
-    } else {
-      std::fill(&phaser_state_[0], &phaser_state_[kPhaserStages], 0.0f);
-      phaser_feedback_state_ = 0.0f;
-    }
   }
 
   // The vocoder's output, with the carrier at note: the output's sample-rate
@@ -304,6 +317,10 @@ class Swarm {
     float carrier_hz = oscillator.midi_to_increment(note) * sample_rate_;
     output_rate_ = sample_rate_;
     if (s.output_amount > 0.0f) {
+      // The hold and the filter start from where they last stopped, a click:
+      // their first samples fade in from the output as it was.
+      const size_t fade = output_reducing_ ? 0 : std::min<size_t>(size, kOutputFade);
+      std::copy(out, out + fade, output_dry_);
       output_rate_ = HarmonicRate(
           kOutputRateTop * powf(kOutputRateBottom / kOutputRateTop,
                                 s.output_amount * s.output_amount),
@@ -313,7 +330,12 @@ class Swarm {
       for (size_t i = 0; i < size; ++i) {
         out[i] = output_filter_.Process<stmlib::FILTER_MODE_LOW_PASS>(out[i]);
       }
+      for (size_t i = 0; i < fade; ++i) {
+        const float wet = static_cast<float>(i + 1) / fade;
+        out[i] = output_dry_[i] + wet * (out[i] - output_dry_[i]);
+      }
     }
+    output_reducing_ = s.output_amount > 0.0f;
     Stutter(out, s.stutter, sample_rate_ / carrier_hz, size);
   }
 
@@ -337,6 +359,7 @@ class Swarm {
 
   static const int kPhaserStages = 6;
   static const int kStutterFade = 64;  // 2 ms.
+  static const int kOutputFade = 20;   // The audio block.
   static constexpr float kSpread = 60.0f;
   static constexpr float kDrift = 15.0f;
   static constexpr float kMaxPhaserFeedback = 0.75f;
@@ -473,6 +496,8 @@ class Swarm {
   SampleAndHold carrier_hold_;
   SampleAndHold output_hold_;
   stmlib::Svf output_filter_;
+  bool output_reducing_;
+  float output_dry_[kOutputFade];
   float carrier_rate_;  // Hz, as held.
   float output_rate_;
 

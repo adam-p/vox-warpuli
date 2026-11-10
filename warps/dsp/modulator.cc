@@ -86,13 +86,14 @@ const float kChannelNoiseGain = 3.9f;
 // re-tuned (2026-11-09) by the same sliders ("The plucky sounds (maybe not
 // literally the plucks) are maybe too much"): no harmonic jumps, and much
 // less of the plucks, the sines, the subharmonic and the overtones, for more
-// smear.
+// smear. The dirty end again (2026-11-09): less stepped, grid, bit errors,
+// jumps and output drive, with the choir's digital effect added.
 const float kFormantNoon = 0.04f;  // 0.025 until 2026-11-09: hard to find.
 const float kFormantEnd = 0.9f;
 // Smear, stepped, grid, bit errors, overtones, harmonic jumps, resonator
 // drive, sines, plucks, output drive, subharmonic.
 const float kFormantDirty[FORMANT_EFFECT_LAST] = {
-    0.145f, 0.972f, 0.970f, 0.944f, 0.032f, 0.921f, 0.252f, 0.0f, 0.0f, 0.570f, 0.3f };
+    0.145f, 0.828f, 0.699f, 0.538f, 0.032f, 0.564f, 0.252f, 0.0f, 0.0f, 0.422f, 0.3f };
 const float kFormantPretty[FORMANT_EFFECT_LAST] = {
     0.588f, 0.159f, 0.147f, 0.721f, 0.452f, 0.0f, 0.191f, 0.277f, 0.134f, 0.345f, 0.155f };
 // Each side's effects add to the voice's loudness (the subharmonic, the
@@ -102,9 +103,17 @@ const float kFormantPretty[FORMANT_EFFECT_LAST] = {
 // happy_birthday, against noon).
 const float kFormantDirtyTrimDb = -1.25f;
 const float kFormantPrettyTrimDb = -0.85f;
+// The choir's digital effect (see Swarm) at the dirty end, rising as the
+// effects do: its stutter and the carrier's and output's sample-rate
+// reductions, in Swarm::Shape's units (Adam's, 2026-11-09, from a slider for
+// each).
+const float kFormantDirtyStutter = 0.5585f;
+const float kFormantDirtyCarrierRate = 0.6241f;
+const float kFormantDirtyOutputRate = 0.0756f;
 
-// The formant filter's effects at the variation; returns the output's trim.
-static float FormantEffects(float variation, float* effects) {
+// The formant filter's effects and digital effect at the variation; returns
+// the output's trim.
+static float FormantEffects(float variation, float* effects, Swarm::Shape* digital) {
   const float half = 0.5f - kFormantNoon;
   const float ccw = (half - variation) / half;
   const float cw = (variation - 0.5f - kFormantNoon) / half;
@@ -121,6 +130,11 @@ static float FormantEffects(float variation, float* effects) {
   }
   effects[FORMANT_SUB_SQUARE] = dirty ? 1.0f : 0.0f;
   effects[FORMANT_SUB_TWO_OCTAVES] = dirty ? 1.0f : 0.0f;
+  if (dirty) {
+    digital->stutter = ramp * ramp * kFormantDirtyStutter;
+    digital->carrier_amount = ramp * ramp * kFormantDirtyCarrierRate;
+    digital->output_amount = ramp * ramp * kFormantDirtyOutputRate;
+  }
   const float trim_db = ramp * ramp * (dirty ? kFormantDirtyTrimDb : kFormantPrettyTrimDb);
   return SemitonesToRatio(trim_db * (12.0f / 6.0206f));  // A doubling: 6.02 dB.
 }
@@ -263,7 +277,16 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   const float note = parameters_.follow
       ? tracked_note_.load(memory_order_relaxed) + parameters_.transpose
       : parameters_.note;
-  const Swarm::Shape swarm_shape = Swarm::GetShape(parameters_.variation);
+  LpcVocoder::Settings settings;
+  // The digital effect: the choir's, and the formant filter's dirty end's.
+  Swarm::Shape swarm_shape = Swarm::Shape();
+  float formant_trim = 1.0f;
+  if (model == VOICE_MODEL_CHOIR) {
+    swarm_shape = Swarm::GetShape(parameters_.variation);
+  } else if (model == VOICE_MODEL_FORMANT_FILTER) {
+    settings.formant_filter = true;
+    formant_trim = FormantEffects(parameters_.variation, settings.formant_effects, &swarm_shape);
+  }
   const CarrierShape shape = static_cast<CarrierShape>(parameters_.carrier_shape);
 
   // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
@@ -309,6 +332,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
           aux_output,
           swarm_sum_,
           size);
+    } else if (swarm_shape.carrier_amount > 0.0f) {
+      swarm_.ReduceCarrierRate(
+          swarm_shape, oscillator_, note, shape != CARRIER_SHAPE_NOISE, carrier, size);
     }
   }
 
@@ -317,7 +343,6 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
                   carrier, aux_output, size);
   }
 
-  LpcVocoder::Settings settings;
   // The freeze switch's wander (see kWanderSeconds).
   if (!parameters_.freeze_switch || parameters_.freeze_cv ||
       fabsf(parameters_.freeze_position - wander_reference_) > kWanderMoved) {
@@ -354,10 +379,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.whiten_carrier = shape != CARRIER_SHAPE_NOISE ||
       model == VOICE_MODEL_WHISPER || model == VOICE_MODEL_CHORDS ||
       (model == VOICE_MODEL_CHOIR && parameters_.variation > 0.5f);
-  float formant_trim = 1.0f;
   if (model == VOICE_MODEL_FORMANT_FILTER) {
-    settings.formant_filter = true;
-    formant_trim = FormantEffects(parameters_.variation, settings.formant_effects);
     settings.formant_period = 1.0f / oscillator_.midi_to_increment(note);
   }
   // The channel vocoder makes its own voice; the LPC vocoder only collects
@@ -375,7 +397,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   if (model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
     RingModulate(note, main_output, size);
   }
-  if (model == VOICE_MODEL_CHOIR) {
+  // Past the formant filter's noon band, on to the end of any repeat.
+  if (model == VOICE_MODEL_CHOIR || swarm_shape.stutter > 0.0f ||
+      (model == VOICE_MODEL_FORMANT_FILTER && swarm_.stutter_repeating())) {
     swarm_.ProcessOutput(swarm_shape, oscillator_, note, main_output, size);
   }
   if (channel) {
