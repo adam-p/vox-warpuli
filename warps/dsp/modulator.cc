@@ -82,7 +82,7 @@ const float kChannelNoiseGain = 3.9f;
 // dirty side, a sine an octave down on the pretty side. The dirty end
 // re-tuned (2026-11-09) with less of the pretty: nearly no overtones, a
 // quarter of the resonator drive, no sines and no plucks.
-const float kFormantNoon = 0.025f;
+const float kFormantNoon = 0.04f;  // 0.025 until 2026-11-09: hard to find.
 const float kFormantEnd = 0.9f;
 // Smear, stepped, grid, bit errors, overtones, harmonic jumps, resonator
 // drive, sines, plucks, output drive, subharmonic.
