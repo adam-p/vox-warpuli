@@ -126,6 +126,8 @@ Stock Warps' 20-band vocoder ported to 32 kHz as a zone. Version 1: inaudible lo
 
 Noise replaces the carrier; Timbre a comb at the pitch, from whisper to pitched. Since fork 7b6df52 the saw or swarm plays under the noise at half level. 3 dB quieter since fork ceb9bba ("louder than the other algos").
 
+- **Timbre, prototype** (2026-11-09): "Probably the full range of Timbre should be on half a turn and we find something else for the other half." Noon the plain whisper, clockwise the comb’s whole range, counterclockwise three effects with a slider each: a crowd (up to four more whisperers, the voice’s frames 170 to 590 ms ago on noise of their own), fry (the noise in bursts at the pitch, sparser and lower: vocal fry, then crackle) and smear (the voice’s envelope following slowly, 20 ms to 2 s). Ideas offered and not prototyped: a breath tilt (the noise darker or brighter). The crowd’s noise first came out 7 dB louder than the voice at the same level: the voice’s excitation is the carrier pre-emphasized and whitened, which leaves it tilted to the highs; the crowd’s noise now goes the same way.
+
 ## Carriers
 
 - **Pulse:** removed in fork 7b6df52; whitening made it a quieter saw. Replaced by the swarm (eight drifting saws).
