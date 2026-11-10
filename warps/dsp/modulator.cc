@@ -82,7 +82,11 @@ const float kChannelNoiseGain = 3.9f;
 // 2026-11-09). The subharmonic (2026-11-09): a square two octaves down on the
 // dirty side, a sine an octave down on the pretty side. The dirty end
 // re-tuned (2026-11-09) with less of the pretty: nearly no overtones, a
-// quarter of the resonator drive, no sines and no plucks.
+// quarter of the resonator drive, no sines and no plucks. The pretty end
+// re-tuned (2026-11-09) by the same sliders ("The plucky sounds (maybe not
+// literally the plucks) are maybe too much"): no harmonic jumps, and much
+// less of the plucks, the sines, the subharmonic and the overtones, for more
+// smear.
 const float kFormantNoon = 0.04f;  // 0.025 until 2026-11-09: hard to find.
 const float kFormantEnd = 0.9f;
 // Smear, stepped, grid, bit errors, overtones, harmonic jumps, resonator
@@ -90,14 +94,14 @@ const float kFormantEnd = 0.9f;
 const float kFormantDirty[FORMANT_EFFECT_LAST] = {
     0.145f, 0.972f, 0.970f, 0.944f, 0.032f, 0.921f, 0.252f, 0.0f, 0.0f, 0.570f, 0.3f };
 const float kFormantPretty[FORMANT_EFFECT_LAST] = {
-    0.373f, 0.159f, 0.147f, 1.0f, 1.0f, 1.0f, 0.169f, 1.0f, 0.604f, 0.350f, 0.5f };
+    0.588f, 0.159f, 0.147f, 0.721f, 0.452f, 0.0f, 0.191f, 0.277f, 0.134f, 0.345f, 0.155f };
 // Each side's effects add to the voice's loudness (the subharmonic, the
-// plucks, the sines at full): the output is trimmed by this much at each end,
+// plucks, the sines): the output is trimmed by this much at each end,
 // with the square of the turn as the effects grow ("it gets louder further CW
 // and CCW", Adam, 2026-11-09; K-weighted, on fortuneteller and
 // happy_birthday, against noon).
 const float kFormantDirtyTrimDb = -1.25f;
-const float kFormantPrettyTrimDb = -2.6f;
+const float kFormantPrettyTrimDb = -0.85f;
 
 // The formant filter's effects at the variation; returns the output's trim.
 static float FormantEffects(float variation, float* effects) {
