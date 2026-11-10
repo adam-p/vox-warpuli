@@ -49,6 +49,7 @@ class PitchTracker {
     newest_block_ = 0;
     phase_ = 0;
     frequency_ = 0.0f;
+    pending_frequency_ = 0.0f;
     aperiodicity_ = 1.0f;
     voiced_ = false;
     steady_hops_ = octave_hold_hops_ = 0;
@@ -184,14 +185,27 @@ class PitchTracker {
     // kReleaseThreshold, as long as the pitch stays within kMaxStepRatio of
     // the last hop's.
     bool periodic = aperiodicity_ < kThreshold;
-    bool step = frequency < frequency_ * kMaxStepRatio && frequency * kMaxStepRatio > frequency_;
+    bool step = Near(frequency, frequency_);
     bool continues = voiced_ && aperiodicity_ < kReleaseThreshold && step;
     steady_hops_ = voiced_ && step ? steady_hops_ + 1 : 0;
+    // Octave confirmation: a voiced hop about an octave from the last one is
+    // taken only when the next hop agrees; until then the last frequency is
+    // kept, and the next hop is judged against it. As a voice fades, the dip
+    // at half the period can pass the threshold for a hop just before the
+    // run ends (whether it does turns on the hop's alignment), and that
+    // octave was then held through the silence after it.
+    const bool octave_jump = voiced_ && !step &&
+        (Near(frequency, 2.0f * frequency_) || Near(frequency, 0.5f * frequency_));
+    const bool confirmed = octave_jump && Near(frequency, pending_frequency_);
     voiced_ = power > kMinPower && (periodic || continues);
-    if (voiced_) {
+    if (voiced_ && octave_jump && !confirmed) {
+      pending_frequency_ = frequency;  // The last frequency is kept.
+    } else if (voiced_) {
       frequency_ = frequency;  // Otherwise the last one is held.
+      pending_frequency_ = 0.0f;
     } else {
       steady_hops_ = 0;
+      pending_frequency_ = 0.0f;
     }
   }
 
@@ -233,7 +247,11 @@ class PitchTracker {
   float block_correlation_[kHopsPerWindow][kMaxLag + 1];  // Lags 1 to max_lag_.
   int newest_block_;  // Next to overwrite: the oldest.
   int phase_;
+  // Within kMaxStepRatio of each other.
+  static bool Near(float a, float b) { return a < b * kMaxStepRatio && a * kMaxStepRatio > b; }
+
   float frequency_;
+  float pending_frequency_;  // An octave jump awaiting the next hop; 0 if none.
   float aperiodicity_;
   bool voiced_;
   int steady_hops_;       // Voiced hops in a row within kMaxStepRatio.
