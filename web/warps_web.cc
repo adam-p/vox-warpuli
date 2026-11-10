@@ -122,15 +122,24 @@ ShortFrame output[kBlockSize];
   X(chords_chord, modulator.chords_->chord()) \
   X(chords_open, modulator.chords_->open()) \
   X(chords_sub, modulator.chords_->sub()) \
-  X(formant_overtone, v.formant_overtone_) \
   X(formant_f1_hz, v.current_.formant_hz[0]) \
   X(formant_f2_hz, v.current_.formant_hz[1]) \
   X(formant_f2_db, 20.0f * log10f(v.current_.formant_amplitude[1] / v.current_.formant_amplitude[0])) \
-  X(formant_f2_played_hz, v.formant_played_hz_) \
-  X(formant_note_hz, v.formant_note_hz_) \
-  X(formant_q1, v.formant_q_[0]) \
-  X(formant_q2, v.formant_q_[1]) \
-  X(formant_leveler_db, 20.0f * log10f(v.formant_leveler_)) \
+  X(formant_f1_played_hz, v.formant_filter_.played_hz(0)) \
+  X(formant_f2_played_hz, v.formant_filter_.played_hz(1)) \
+  X(formant_q1, v.formant_filter_.q(0)) \
+  X(formant_q2, v.formant_filter_.q(1)) \
+  X(formant_leveler_db, 20.0f * log10f(v.formant_filter_.leveler())) \
+  X(formant_smear, v.formant_filter_.effect(FORMANT_SMEAR)) \
+  X(formant_stepped, v.formant_filter_.effect(FORMANT_STEPPED)) \
+  X(formant_grid, v.formant_filter_.effect(FORMANT_GRID)) \
+  X(formant_bit_errors, v.formant_filter_.effect(FORMANT_BIT_ERRORS)) \
+  X(formant_overtones, v.formant_filter_.effect(FORMANT_OVERTONES)) \
+  X(formant_harmonic_jumps, v.formant_filter_.effect(FORMANT_HARMONIC_JUMPS)) \
+  X(formant_resonator_drive, v.formant_filter_.effect(FORMANT_RESONATOR_DRIVE)) \
+  X(formant_sines, v.formant_filter_.effect(FORMANT_SINES)) \
+  X(formant_plucks, v.formant_filter_.effect(FORMANT_PLUCKS)) \
+  X(formant_output_drive, v.formant_filter_.effect(FORMANT_OUTPUT_DRIVE)) \
   X(comb_feedback, kMaxCombFeedback * p.variation) \
   X(comb_hz, kSampleRate / comb_period) \
   X(modulator_order, v.modulator_order_) \

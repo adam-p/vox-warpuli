@@ -282,6 +282,13 @@
       .concat([{name: 'freeze', start: 1 - kFreezeEnd, end: 1}]);
   const kZoneLabels = {'channel vocoder': 'channel', 'formant filter': 'formant', freeze: ''};  // To fit the strip.
   const kSweep = 270;
+  // Display only: the formant filter's sections of Timbre (modulator.cc's
+  // kFormantNoon and kFormantPrettyEnd), and its effects (FormantEffect).
+  const kFormantSections = [['dirty', 0, 0.475], ['', 0.475, 0.525], ['pretty', 0.525, 0.9525], ['drive', 0.9525, 1]];
+  const kFormantEffects = [['formant_smear', 'smear'], ['formant_stepped', 'stepped'], ['formant_grid', 'coarse grid'],
+                           ['formant_bit_errors', 'bit errors'], ['formant_overtones', 'overtones'],
+                           ['formant_harmonic_jumps', 'harmonic jumps'], ['formant_resonator_drive', 'resonator drive'],
+                           ['formant_sines', 'sine mix'], ['formant_plucks', 'plucks'], ['formant_output_drive', 'output drive']];
   // Display only: the choir's sections of Timbre (Swarm, in the fork's warps/dsp/swarm.h).
   const kSwarmSections = [['digital', 0, 0.45], ['one saw', 0.45, 0.5], ['saws join', 0.5, 0.7],
                           ['↑', 0.7, 0.74], ['↓', 0.74, 0.78], ['ph', 0.78, 0.82], ['digital', 0.82, 1]];
@@ -291,7 +298,7 @@
     choir: 'Mirrored about noon, the internal carrier alone; each side ends in the digital effect, heaviest at the knob’s end. Counter-clockwise, the carrier alone: plain to 0.45, then the digital effect rises. Clockwise, a swarm of saws joins it: saws join up to 25 by 0.7, their detune spreading to ±60 cents and each drifting at random by up to 15 cents; four saws an octave up (↑) fade in by 0.74 and four an octave down (↓) by 0.78, each layer as loud as the whole unison; a phaser (ph: six allpass stages swept from 200 Hz to 4 kHz at 0.25 Hz) fades in by 0.79 and its feedback rises to 0.75 by 0.82; then the digital effect rises while the phaser recedes to half its mix and a feedback of 0.25. The digital effect: stutter first (the output in slices of whole carrier periods, from about 100 ms down to one period, repeating more and more often), then from a tenth of the way the carrier’s sample rate (8 kHz down to three times the carrier’s frequency, twice it at the very end; not for the noise carrier), then from halfway the output’s (16 kHz down to 2 kHz, low-passed at half the rate); both rates are whole multiples of the carrier’s frequency, so that aliases land on its harmonics.',
     'channel vocoder': 'Stock Warps’ vocoder: 20 third-octave bands from 87 Hz to 7 kHz, each band’s level from your voice applied to the carrier’s, ported to 32 kHz. Timbre is the release time (stock: the Algorithm knob within its vocoder range, over 6 octaves; here 8, four times as long at the slow end): from fast to slow, and from 0.93 frozen, the bands held. Not stock either: the bands’ envelopes are smoothed at 30 Hz (against a static at fast release); the output is low-passed at 8 kHz (against the top band’s fizz) and 4 dB down above 2 kHz. The position in the zone is the formant shift, as the other zones’: the bands’ levels move by up to an octave either way, three bands to the octave (stock instead squeezed or stretched the bands’ spacing, by up to 4 either way).',
     chords: 'The vocoder, its carrier a chord on the pitch, just intonation, each note voiced as the carrier: one saw for the saw; a small swarm of eight saws, ±12 cents and drifting, for the swarm; noise through a comb filter at the note (feedback 0.95) for the noise. Timbre picks the chord in six steps: unison, fifth, fifth and octave, major, minor, sus4. Within each step, the voicing: close in its first third, then open (the upper notes over two octaves), and from 60% an octave below the root fades in, full at the step’s end. Notes that change pitch fade out and back in. With the external carrier, the plain vocoder.',
-    'formant filter': 'In place of the whole envelope, two resonators at the voice’s first two formants (F1, F2), found every 8 ms and held through silence; consonants go through the filter too. Up to 0.1 a talking filter; then the overtone amount rises to full by 0.9: F1’s Q rises from 3 to 8 and F2’s from 4 to a band a tenth of the note’s frequency wide, and F2 snaps to a harmonic of the note and rises by up to 9 dB. F2 holds its harmonic until it is 0.8 of a harmonic away. With a low note and Timbre fully clockwise, your vowels pick out single harmonics.',
+    'formant filter': 'In place of the whole envelope, two resonators at the voice’s first two formants (F1, F2), found every 8 ms and held through silence; consonants go through the filter too. Timbre brings in effects that decay the voice like a damaged transmission: none within 0.025 of noon (the plain talking filter), each rising in proportion to the turn to its amount at the knob’s end, as listed below. Counterclockwise the dirty end: stepped, coarse grid, bit errors, overtones and harmonic jumps nearly full, the resonator drive full, some sine mix, plucks and output drive. Clockwise the pretty end, reached at 0.95: bit errors, overtones, harmonic jumps and sine mix full, plucks at 60%, a little of the rest; from 0.95 the output drive alone rises to full, to blow it out. The effects, in the order they act: smear (F1 and F2 slowed, 20 ms to 4 s); stepped (sampled and held, 30 to 300 ms); coarse grid (8 to 1 steps an octave); bit errors (F1 or F2 at a random frequency for 30 ms, 0.5 to 20 times a second); overtones (F1 snaps to the note’s harmonics, then F2, each narrowing and rising); harmonic jumps (each formant up a harmonic on random bits, 6 to 60 baud); resonator drive (the resonators saturating, F1 growing more resonant); sine mix (crossfaded to sines at the formants); plucks (a decaying tone at the harmonics nearest the formants at each syllable or vowel change, following the pitch); output drive (a soft clipper on all of it, at the same level).',
     whisper: 'Noise replaces the carrier, with the saw or the swarm under it at half its level when either is selected. Timbre is the feedback of a comb filter on the noise at the pitch, 0 to 0.98: from pure whisper to pitched.',
   };
 
@@ -476,7 +483,7 @@
     } else if (name === 'chords') {
       segments = ['unison', 'fifth', '5th + 8ve', 'major', 'minor', 'sus4'].map((label, i) => ({name: label, start: i / 6, end: (i + 1) / 6}));
     } else if (name === 'formant filter') {
-      segments = [{name: 'talking', start: 0, end: 0.1}, {name: 'overtone rising', start: 0.1, end: 0.9}, {name: 'overtone', start: 0.9, end: 1}];
+      segments = kFormantSections.map(([label, start, end]) => ({name: label, start, end}));
     } else {
       segments = [{name, start: 0, end: 1}];
       ticks = [{value: 0.02, label: '0'}, {value: 0.5, label: '0.5'}, {value: 0.98, label: '1'}];
@@ -859,7 +866,7 @@
     // The formant filter's F1 and F2 (as played).
     if (kModels[d.voice_model] === 'formant filter' && !d.freeze) {
       g.strokeStyle = css('--formant'); g.lineWidth = 2;
-      for (const f of [d.formant_f1_hz, d.formant_f2_played_hz]) {
+      for (const f of [d.formant_f1_played_hz, d.formant_f2_played_hz]) {
         g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), h - 14); g.stroke();
       }
     }
@@ -934,7 +941,7 @@
       if (name === 'choir') current = d.variation >= kSwarmSections[i][1] && (d.variation < kSwarmSections[i][2] || i === kSwarmSections.length - 1);
       else if (name === 'channel vocoder') current = (d.variation * (2 - d.variation) > 0.995) === (i === 1);
       else if (name === 'chords') current = i === d.chords_chord;
-      else if (name === 'formant filter') current = i === (d.variation < 0.1 ? 0 : d.variation < 0.9 ? 1 : 2);
+      else if (name === 'formant filter') current = d.variation >= kFormantSections[i][1] && (d.variation < kFormantSections[i][2] || i === kFormantSections.length - 1);
       else if (name === 'vocoder' || name === 'freeze') current = (i === 0) === (d.ring_depth < 1);
       s.classList.toggle('current', current);
     });
@@ -964,10 +971,11 @@
       rows += row('voicing', `${d.chords_open ? 'open' : 'close'}${d.chords_sub > 0 ? `, octave below at ${(100 * d.chords_sub).toFixed(0)}%` : ''}`);
       rows += row('notes', chordNotes().map(noteName).join(' · '));
     } else if (name === 'formant filter') {
-      const moved = d.formant_overtone > 0;  // F2 snapping.
-      rows += row('overtone', `${(100 * d.formant_overtone).toFixed(0)}%`);
-      rows += row('F1', `${d.formant_f1_hz.toFixed(0)} Hz, Q ${d.formant_q1.toFixed(1)}`);
-      rows += row('F2', `${d.formant_f2_hz.toFixed(0)} Hz${moved ? ` → ${d.formant_f2_played_hz.toFixed(0)} Hz (harmonic ${Math.round(d.formant_f2_played_hz / d.formant_note_hz)} of ${d.formant_note_hz.toFixed(1)} Hz)` : ''}, Q ${d.formant_q2.toFixed(1)}, ${signed(d.formant_f2_db, 1)} dB against F1`);
+      const played = (found, f) => `${found.toFixed(0)} Hz${Math.abs(f - found) > 1 ? ` → ${f.toFixed(0)} Hz played` : ''}`;
+      rows += row('F1', `${played(d.formant_f1_hz, d.formant_f1_played_hz)}, Q ${d.formant_q1.toFixed(1)}`);
+      rows += row('F2', `${played(d.formant_f2_hz, d.formant_f2_played_hz)}, Q ${d.formant_q2.toFixed(1)}, ${signed(d.formant_f2_db, 1)} dB against F1`);
+      const effects = kFormantEffects.filter(([key]) => d[key] > 0).map(([key, label]) => `${label} ${(100 * d[key]).toFixed(0)}%`);
+      rows += row('effects', effects.length ? effects.join(' · ') : 'none: the talking filter', effects.length ? '' : 'off-value');
       rows += row('leveler', `${signed(d.formant_leveler_db, 1)} dB (to the vocoder's power)`);
     } else if (name === 'whisper') {
       const folded = Math.abs(d.comb_hz - d.carrier_hz) > 0.5;

@@ -62,7 +62,8 @@ CFLAGS = ['-g', '-O2', '-std=gnu++17', '-fasm', '-finline', '-finline-functions-
 # provides lpc_vocoder.h; every "warps/..." include resolves to stock Warps.
 KERNELS = {
     'elf': OUT / 'm4_kernels.elf',
-    'sources': [ROOT / 'bench' / 'm4_kernels.cc'],
+    # units.cc: stmlib's semitone tables, for the formant filter.
+    'sources': [ROOT / 'bench' / 'm4_kernels.cc', STOCK_EURORACK / 'stmlib' / 'dsp' / 'units.cc'],
     'includes': [STOCK_EURORACK, EURORACK / 'warps' / 'dsp'],
     'entry_points': ['BenchLpcInit', 'BenchLpcProcess', 'BenchLpcAnalyze',
                      'BenchSaturatingAmplifierInit', 'BenchSaturatingAmplifier', 'BenchSrcInit',
@@ -499,15 +500,16 @@ def main():
              (2, 3, 66, 0, 'chords (major, open, octave below: 28 saws), swarm'),
              (1, 3, 66, 0, 'chords (major, open, octave below: 4 saws), saw'),
              (3, 3, 66, 0, 'chords (major, open, octave below: 4 combs), noise'),
-             (1, 4, 0, 0, 'formant filter (talking filter), saw'),
-             (2, 4, 100, 1, 'formant filter (overtone), swarm, following'),
+             (1, 4, 50, 0, 'formant filter (talking filter), saw'),
+             (2, 4, 0, 1, 'formant filter (dirty end), swarm, following'),
+             (2, 4, 100, 1, 'formant filter (pretty end, output drive full), swarm, following'),
              (1, 5, 100, 0, 'whisper (full comb), saw under it'),
              (2, 5, 100, 0, 'whisper (full comb), swarm under it'),
              (1, 0, 0, 0, 'freeze at C3, saw', 48),
              (1, 0, 0, 0, 'freeze at B5 (a grain every 32 samples), saw', 83),
              (1, 0, 50, 0, 'freeze switch, vocoder (ring modulation), saw', FREEZE_SWITCH),
              (2, 2, 100, 1, 'freeze switch, choir (full swarm, phaser, full digital effect), swarm, following', FREEZE_SWITCH),
-             (2, 4, 100, 1, 'freeze switch, formant filter (overtone), swarm, following', FREEZE_SWITCH),
+             (2, 4, 100, 1, 'freeze switch, formant filter (pretty end, output drive full), swarm, following', FREEZE_SWITCH),
              (1, 1, 50, 0, 'freeze switch, channel vocoder (bands scanned), saw', FREEZE_SWITCH))
     deepest_process = deepest_analyze = 0
     for carrier_shape, voice_model, variation_percent, follow, name, *freeze_note in cases:

@@ -77,9 +77,11 @@ function(add_warps_firmware name)
     BYPRODUCTS ${name}.bin)
 endfunction()
 
+# units.cc: stmlib's semitone tables, for the formant filter.
 add_warps_firmware(warps_bench
   warps_bench.cc
   "${LAB_DIR}/bench/m4_kernels.cc"
+  "${STOCK_EURORACK_DIR}/stmlib/dsp/units.cc"
   "${BENCH_DATA_DIR}/bench_data.cc")
 # The fork's LPC vocoder is included as "lpc_vocoder.h", so that every
 # "warps/..." include resolves to the stock code.
