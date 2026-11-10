@@ -75,6 +75,8 @@ Built into the fork (fe3f128): the subharmonic with those choices, and both side
 
 A click (2026-11-09; Adam, on the prototype: "When moving 'resonator drive' between zero and non-zero, there's a click"), on the module too wherever Timbre leaves the noon band, since both sides have some resonator drive and output drive: the resonators ran on the excitation scaled by the drive while saturating and on the excitation itself otherwise, their states not rescaled between the two, and the drives' running levels were stale when they turned on. Fixed in fork 44aae15: the states rescaled whenever their scale changes, from the next sample after the effects change; both running levels always kept; the output drive's makeup starting at unity. Slow Timbre sweeps across noon on both recordings: clicks at 0.475 and 0.525 before, none after.
 
+Dirty-end verdict (2026-11-09), built into fork 8f5045b: overtones 0.863 to 0.032, harmonic jumps 0.892 to 0.921, resonator drive 1 to 0.252, sine mix and plucks to 0; stepped, coarse grid and bit errors unchanged. At the new dirty end on fortuneteller, 10% of the power is in 1 to 4 kHz (60% at the first). The sub: "'As now' and 'Voiced only' are pretty hard to distinguish, but maybe 'voiced only' is a bit better": voiced only, on both sides. The fork matches the prototype at those settings (level, shares and peak identical on both recordings).
+
 ### Smear (not built)
 
 The voice's formants slowed, 20 ms to 4 s. Consonants needed four versions to stop bursting and hissing (the smeared filter carrying the consonant's power into the lagging vowel's resonances, up to 26 dB too loud). Adam: needs more play; feels "more like an axis on other modes than a zone" ("too bad we don't have more knobs").
