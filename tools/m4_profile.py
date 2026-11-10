@@ -77,6 +77,8 @@ FIRMWARE = {
                 EURORACK / 'warps' / 'dsp' / 'oscillator.cc', EURORACK / 'stmlib' / 'dsp' / 'units.cc',
                 EURORACK / 'stmlib' / 'utils' / 'random.cc'],
     'includes': [EURORACK],
+    # warps/makefile's addition. The kernels keep the flags HARDWARE_RATIO was measured with.
+    'cflags': ['-ffp-contract=off'],
     'entry_points': ['BenchModulatorInit', 'BenchModulatorFollow', 'BenchModulatorProcess',
                      'BenchModulatorAnalyze', 'BenchModulatorFreeze',
                      'BenchModulatorFreezeSwitch', 'kSizeofModulator',
@@ -122,7 +124,7 @@ def build(target):
     OUT.mkdir(parents=True, exist_ok=True)
     ldflags = ['-nostartfiles', '--specs=nosys.specs', '-T', str(ROOT / 'bench' / 'm4_emulation.ld'),
                '-Wl,--gc-sections', *[f'-Wl,-u,{name}' for name in target['entry_points']], '-lm']
-    result = subprocess.run([tool('arm-none-eabi-g++'), *CFLAGS,
+    result = subprocess.run([tool('arm-none-eabi-g++'), *CFLAGS, *target.get('cflags', []),
                              *[f'-I{path}' for path in target['includes']],
                              *[str(path) for path in target['sources']],
                              *ldflags, '-o', str(target['elf'])], capture_output=True, text=True)
