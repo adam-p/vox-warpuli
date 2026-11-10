@@ -127,6 +127,10 @@ const float kFormantPretty[FORMANT_EFFECT_LAST] = {
 // happy_birthday, against noon).
 const float kFormantDirtyTrimDb = -1.25f;
 const float kFormantPrettyTrimDb = -0.85f;
+// Over the pretty end's last stretch, as the output drive rises to full ("Timbre
+// fully CW is too loud", Adam, 2026-11-09: no louder by the K-weighted level,
+// but the clipped sound is denser).
+const float kFormantPrettyBlowOutTrimDb = -3.0f;
 // The choir's digital effect (see Swarm) at the dirty end, rising as the
 // effects do: its stutter and the carrier's and output's sample-rate
 // reductions, in Swarm::Shape's units (Adam's, 2026-11-09, from a slider for
@@ -148,8 +152,9 @@ static float FormantEffects(float variation, float* effects, Swarm::Shape* digit
   for (int i = 0; i < FORMANT_SUB_SQUARE; ++i) {
     effects[i] = ramp * ramp * end[i];
   }
+  float blow_out = 0.0f;
   if (turn > kFormantEnd) {
-    const float blow_out = min((turn - kFormantEnd) / (1.0f - kFormantEnd), 1.0f);
+    blow_out = min((turn - kFormantEnd) / (1.0f - kFormantEnd), 1.0f);
     effects[FORMANT_OUTPUT_DRIVE] += blow_out * (1.0f - effects[FORMANT_OUTPUT_DRIVE]);
   }
   effects[FORMANT_SUB_SQUARE] = dirty ? 1.0f : 0.0f;
@@ -159,7 +164,8 @@ static float FormantEffects(float variation, float* effects, Swarm::Shape* digit
     digital->carrier_amount = ramp * ramp * kFormantDirtyCarrierRate;
     digital->output_amount = ramp * ramp * kFormantDirtyOutputRate;
   }
-  const float trim_db = ramp * ramp * (dirty ? kFormantDirtyTrimDb : kFormantPrettyTrimDb);
+  const float trim_db = dirty ? ramp * ramp * kFormantDirtyTrimDb
+      : ramp * ramp * kFormantPrettyTrimDb + blow_out * kFormantPrettyBlowOutTrimDb;
   return SemitonesToRatio(trim_db * (12.0f / 6.0206f));  // A doubling: 6.02 dB.
 }
 

@@ -168,6 +168,8 @@ class ChannelVocoder {
 
     for (int32_t i = 0; i < kNumBands; ++i) {
       follower_[i].Init();
+      follower_[i].set_smoothing(1.0f - expf(
+          -2.0f * 3.14159265f * kSmoothingHz / modulator_filter_bank_.band(i).sample_rate));
     }
 
     sample_rate_ = sample_rate;
@@ -184,7 +186,7 @@ class ChannelVocoder {
     effects_ = Effects();
     output_gain_ = 1.0f;
     effects_active_ = false;
-    effect_samples_ = 0;
+    block_index_ = 0;
     step_countdown_ = 0;
     std::fill(&stutter_buffers_[0][0][0], &stutter_buffers_[0][0][0] + 2 * kStutterLongest * kNumBands, 0);
     stutter_capture_ = stutter_buffers_[0];
@@ -200,9 +202,8 @@ class ChannelVocoder {
       freeze_countdown_[i] = i + 1;
       effect_weight_[i] = effect_weight_previous_[i] = 0.0f;
       effect_level_[i] = effect_level_previous_[i] = 0.0f;
-      effect_gain_[i] = effect_gain_previous_[i] = gain_target_[i] = 1.0f;
+      effect_gain_[i] = effect_gain_previous_[i] = shape_gain_[i] = quantize_gain_[i] = 1.0f;
     }
-    gain_countdown_ = 0;
   }
 
   // scan: whether to scan the ring (the freeze switch); position: 0 to 1;
@@ -249,7 +250,6 @@ class ChannelVocoder {
     float f = 80.0f * stmlib::SemitonesToRatio(-96.0f * release_time_);
     for (int32_t i = 0; i < kNumBands; ++i) {
       const float rate = modulator_filter_bank_.band(i).sample_rate;
-      follower_[i].set_smoothing(1.0f - expf(-2.0f * 3.14159265f * kSmoothingHz / rate));
       float decay = f / rate;
       follower_[i].set_attack(decay * 2.0f);
       follower_[i].set_decay(decay * 0.5f);
@@ -462,9 +462,10 @@ class ChannelVocoder {
   }
 
   // The effects (see the top): frames of kEffectHop samples.
-  static const int32_t kEffectHop = 160;      // 5 ms.
+  static const int32_t kEffectBlocks = 8;     // 5 ms, in 20-sample blocks.
+  static const int32_t kEffectHop = 160;
   static const int32_t kStutterLongest = 40;  // Frames: 200 ms, at amount 0.
-  static const int32_t kStutterShortest = 4;  // 20 ms, at amount 1.
+  static constexpr float kStutterShortening = -3.3219f;  // Doublings: to 20 ms at 1.
   static constexpr float kMostContrastPower = 5.0f;     // Added to 1.
   static constexpr float kMostCompressionPower = 0.9f;  // Taken from 1.
   static constexpr float kMostQuantizeStep = 3.0f;      // Doublings: 18 dB.
@@ -485,11 +486,11 @@ class ChannelVocoder {
       }
       return;
     }
-    effect_samples_ += static_cast<int32_t>(size);
-    const bool frame = effect_samples_ >= kEffectHop;
-    if (frame) {
-      effect_samples_ -= kEffectHop;
-    }
+    // The work that is not done every block takes blocks of its own, so that
+    // no one block has it all: the frames on block 0 of kEffectBlocks, the
+    // contrast or compression on 1 and 5, the quantize on 3 and 7.
+    block_index_ = (block_index_ + 1) % kEffectBlocks;
+    const bool frame = block_index_ == 0;
 
     float x[kNumBands];
     for (int32_t i = 0; i < kNumBands; ++i) {
@@ -499,7 +500,7 @@ class ChannelVocoder {
 
     if (frame && --step_countdown_ <= 0) {
       std::copy(&x[0], &x[kNumBands], &stepped_[0]);
-      step_countdown_ = static_cast<int32_t>(2.0f * powf(16.0f, e.stepped) + 0.5f);
+      step_countdown_ = static_cast<int32_t>(2.0f * Pow2(4.0f * e.stepped) + 0.5f);
     }
     const float step_weight = std::min(1.0f, e.stepped * 10.0f);
     for (int32_t i = 0; i < kNumBands; ++i) {
@@ -540,21 +541,22 @@ class ChannelVocoder {
 
     // The gains every kGainBlocks (the levels are smoothed at kSmoothingHz),
     // and glide towards them every block.
-    if (--gain_countdown_ <= 0) {
-      gain_countdown_ = kGainBlocks;
-      std::fill(&gain_target_[0], &gain_target_[kNumBands], 1.0f);
+    const int32_t gain_block = block_index_ % kGainBlocks;
+    if (gain_block == 1) {
+      std::fill(&shape_gain_[0], &shape_gain_[kNumBands], 1.0f);
       const float power = 1.0f + kMostContrastPower * e.contrast - kMostCompressionPower * e.compression;
       if (power != 1.0f) {
-        ShapeLevels(x, power, gain_target_);
+        ShapeLevels(x, power, shape_gain_);
       }
+    } else if (gain_block == 3) {
+      std::fill(&quantize_gain_[0], &quantize_gain_[kNumBands], 1.0f);
       if (e.quantize > 0.0f) {
         const float step = kMostQuantizeStep * e.quantize;
         for (int32_t i = 0; i < kNumBands; ++i) {
-          const float level = x[i] * gain_target_[i];
+          const float level = x[i] * shape_gain_[i];
           if (level > 1e-6f) {
             const float doublings = Log2(level);
-            const float rounded = floorf(doublings / step + 0.5f) * step;
-            gain_target_[i] = std::min(kMostEffectGain, gain_target_[i] * Pow2(rounded - doublings));
+            quantize_gain_[i] = Pow2(floorf(doublings / step + 0.5f) * step - doublings);
           }
         }
       }
@@ -564,7 +566,8 @@ class ChannelVocoder {
       effect_weight_[i] = 1.0f - (1.0f - e.shuffle) * (1.0f - step_weight) *
           (1.0f - stutter_mix_) * (1.0f - freeze_mix_[i]);
       effect_level_[i] = x[i];
-      effect_gain_[i] += (1.0f / kGainBlocks) * (gain_target_[i] - effect_gain_[i]);
+      const float gain_target = std::min(kMostEffectGain, shape_gain_[i] * quantize_gain_[i]);
+      effect_gain_[i] += (1.0f / kGainBlocks) * (gain_target - effect_gain_[i]);
       processed_[i] = x[i] * effect_gain_[i];
     }
   }
@@ -594,8 +597,7 @@ class ChannelVocoder {
       }
       stutter_length_ = stutter_loop_length_;
     } else {
-      const float length = kStutterLongest *
-          powf(static_cast<float>(kStutterShortest) / kStutterLongest, e.stutter);
+      const float length = kStutterLongest * Pow2(kStutterShortening * e.stutter);
       stutter_length_ = static_cast<int32_t>(length + 0.5f);
     }
     stutter_position_ = 0;
@@ -631,7 +633,7 @@ class ChannelVocoder {
   Effects effects_;
   float output_gain_;
   bool effects_active_;
-  int32_t effect_samples_;
+  int32_t block_index_;
   int32_t step_countdown_;
   float stepped_[kNumBands];
   uint16_t stutter_buffers_[2][kStutterLongest][kNumBands];  // As scan_frames_.
@@ -655,8 +657,8 @@ class ChannelVocoder {
   float effect_level_previous_[kNumBands];
   float effect_gain_[kNumBands];
   float effect_gain_previous_[kNumBands];
-  float gain_target_[kNumBands];
-  int32_t gain_countdown_;
+  float shape_gain_[kNumBands];
+  float quantize_gain_[kNumBands];
 
   static constexpr float kOutputLowPassHz = 8000.0f;
   // The envelopes' smoothing, below the voice's pitch (see
