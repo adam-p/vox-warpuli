@@ -64,7 +64,10 @@
 // FORMANT_SUBHARMONIC: a tone an octave below the note (two with
 //   FORMANT_SUB_TWO_OCTAVES), a sine or a band-limited square
 //   (FORMANT_SUB_SQUARE: an octave pedal's divide-down), at the voice's level
-//   (the vocoder's power, 20 ms), up to 3 dB over it.
+//   (the vocoder's power, 20 ms), up to 3 dB over it, and only while the
+//   frame played is voiced: it fades out over about 10 ms for consonants and
+//   noise (under an s it had been only about 9 dB quieter than under a
+//   vowel).
 // FORMANT_OUTPUT_DRIVE: a soft clipper, -12 to +36 dB over the running level
 //   of its input, then brought back to that level.
 //
@@ -139,6 +142,8 @@ class FormantFilter {
       pluck_amplitude_[i] = 0.0f;
     }
     sub_phase_ = sub_increment_ = sub_gain_ = 0.0f;
+    sub_voiced_ = false;
+    sub_voicing_ = 0.0f;
     hold_countdown_ = 0.0f;
     error_formant_ = 0;
     error_hz_ = error_left_ = 0.0f;
@@ -165,6 +170,7 @@ class FormantFilter {
   // effect, and the frame just adopted is checked for a pluck's onset.
   void Hop(float rms, bool voiced, const float* formant_hz) {
     if (!std::equal(requested_, requested_ + FORMANT_EFFECT_LAST, effects_)) ApplyEffects();
+    sub_voiced_ = voiced;
     if (refractory_ > 0) --refractory_;
     valley_rms_ = std::min(rms, valley_rms_ * kValleyRise + 1e-6f);
     bool moved = false;
@@ -443,6 +449,7 @@ class FormantFilter {
   static constexpr float kPluckVowelMove = 7.0f / 12.0f;  // A fifth, in octaves.
   static const int kPluckRefractoryHops = 12;      // About 100 ms.
   static constexpr float kVoicePeakDecay = 0.99968f;  // 0.99998 a sample.
+  static constexpr float kSubVoicingRate = 0.05f;      // About 10 ms.
 
   // Every kGainUpdateSamples: the gains that follow averages.
   void UpdateGains() {
@@ -476,8 +483,10 @@ class FormantFilter {
     voice_peak_ = std::max(vocoder_power_, voice_peak_ * kVoicePeakDecay);
     pluck_gain_ = pluck_level_ * sqrtf(voice_peak_);
     // The subharmonic at the voice's level: a sine's peak 2 times the
-    // voice's RMS at full (3 dB over it), a square at the same RMS.
-    sub_gain_ = sub_level_ * sqrtf(vocoder_power_);
+    // voice's RMS at full (3 dB over it), a square at the same RMS; towards
+    // silence (about 10 ms) while the frame is unvoiced.
+    sub_voicing_ += kSubVoicingRate * ((sub_voiced_ ? 1.0f : 0.0f) - sub_voicing_);
+    sub_gain_ = sub_level_ * sub_voicing_ * sqrtf(vocoder_power_);
     // The output drive: unity gain while the clipper is linear; once it
     // clips, its full scale at the running level of its input, and the rest
     // made up from averages of the power in and out (within 12 dB).
@@ -648,6 +657,8 @@ class FormantFilter {
 
   float sub_phase_, sub_increment_;
   float sub_gain_;  // UpdateGains()'s.
+  bool sub_voiced_;    // Hop()'s frame,
+  float sub_voicing_;  // and the sub's gain for it, 0 to 1.
 
   float output_power_, output_peak_, clipped_power_;
   float output_drive_, output_undrive_, makeup_;

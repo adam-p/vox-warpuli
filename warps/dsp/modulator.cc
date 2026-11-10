@@ -78,13 +78,15 @@ const float kChannelNoiseGain = 3.9f;
 // one gets weirdly pretty", with "a little bit of turn at the end where the
 // overdrive goes to max, in case I want to blow it out" (at both ends since
 // 2026-11-09). The subharmonic (2026-11-09): a square two octaves down on the
-// dirty side, a sine an octave down on the pretty side.
+// dirty side, a sine an octave down on the pretty side. The dirty end
+// re-tuned (2026-11-09) with less of the pretty: nearly no overtones, a
+// quarter of the resonator drive, no sines and no plucks.
 const float kFormantNoon = 0.025f;
 const float kFormantEnd = 0.9f;
 // Smear, stepped, grid, bit errors, overtones, harmonic jumps, resonator
 // drive, sines, plucks, output drive, subharmonic.
 const float kFormantDirty[FORMANT_EFFECT_LAST] = {
-    0.145f, 0.972f, 0.970f, 0.944f, 0.863f, 0.892f, 1.0f, 0.241f, 0.249f, 0.570f, 0.3f };
+    0.145f, 0.972f, 0.970f, 0.944f, 0.032f, 0.921f, 0.252f, 0.0f, 0.0f, 0.570f, 0.3f };
 const float kFormantPretty[FORMANT_EFFECT_LAST] = {
     0.373f, 0.159f, 0.147f, 1.0f, 1.0f, 1.0f, 0.169f, 1.0f, 0.604f, 0.350f, 0.5f };
 
