@@ -77,6 +77,8 @@ A click (2026-11-09; Adam, on the prototype: "When moving 'resonator drive' betw
 
 Dirty-end verdict (2026-11-09), built into fork 8f5045b: overtones 0.863 to 0.032, harmonic jumps 0.892 to 0.921, resonator drive 1 to 0.252, sine mix and plucks to 0; stepped, coarse grid and bit errors unchanged. At the new dirty end on fortuneteller, 10% of the power is in 1 to 4 kHz (60% at the first). The sub: "'As now' and 'Voiced only' are pretty hard to distinguish, but maybe 'voiced only' is a bit better": voiced only, on both sides. The fork matches the prototype at those settings (level, shares and peak identical on both recordings).
 
+The curve (fork 7dbebdc, 2026-11-09): "I think it should ramp up in both directions rather than go linear. I'm finding it gets too messy too fast." Each side's effects now rise with the square of the turn (halfway to an end, a quarter of the end's amounts instead of half); the ends and the blow-out stretches unchanged.
+
 ### Smear (not built)
 
 The voice's formants slowed, 20 ms to 4 s. Consonants needed four versions to stop bursting and hissing (the smeared filter carrying the consonant's power into the lagging vowel's resonances, up to 26 dB too loud). Adam: needs more play; feels "more like an axis on other modes than a zone" ("too bad we don't have more knobs").
