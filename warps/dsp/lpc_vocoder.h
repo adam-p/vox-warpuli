@@ -56,18 +56,11 @@
 // shift and without a lag window): the lowest two narrow resonances
 // (bandwidth under kMaxFormantBandwidthHz), F1 from 200 Hz to 1.1 kHz, F2
 // above it to 3.2 kHz; then moved by the formant shift; held through unvoiced
-// and quiet frames. Process() shapes the excitation with two resonators at
-// those frequencies, each two state-variable band-passes in series (peak gain
-// 1, falling 12 dB an octave away from the band), weighted by the vocoder's
-// envelope's height at each; unvoiced frames (consonants) take the same path,
-// the excitation being noise there. The result is de-emphasized and held at
-// the vocoder's own output power (20 ms averages, within
-// +-kFormantLevelerMax). Over Settings::formant_overtone, from a talking
-// filter (0) to overtone singing (1): F1's Q rises from 3 to 8, F2's from 4
-// to the Q at which its band is a tenth of the note's frequency wide, and by
-// 0.6 F2 snaps to a harmonic of the note (second or higher) and is raised by
-// up to kOvertoneBoostDb; the harmonic is the nearest once F2 has moved more
-// than kHarmonicHysteresis harmonics from the last.
+// and quiet frames. Process() makes the voice from the excitation with a
+// FormantFilter (formant_filter.h) at those frequencies, weighted by the
+// vocoder's envelope's height at each, with Settings::formant_effects;
+// unvoiced frames (consonants) take the same path, the excitation being noise
+// there.
 //
 // The work is split as the firmware runs it. Process() runs in the audio
 // interrupt: it synthesizes every sample and collects the inputs in hops.
@@ -88,6 +81,10 @@
 
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/filter.h"
+
+// Beside this file, not "warps/dsp/...": the lab's tools include this header
+// alone into builds where "warps/..." is stock Warps.
+#include "formant_filter.h"
 
 namespace warps {
 
@@ -307,9 +304,11 @@ class LpcVocoder {
                                   // nor made into a voice (the output is
                                   // silent).
     bool formant_filter = false;  // Two resonators in place of the envelope.
-    float formant_overtone = 0.0f;  // 0: talking filter; 1: overtone singing.
+    // The formant filter's effects (FormantEffect), each 0 to 1.
+    float formant_effects[FORMANT_EFFECT_LAST] = {};
     float formant_period = 160.0f;  // The note's period, in samples, whose
-                                    // harmonics F2 snaps to.
+                                    // harmonics the formant filter's
+                                    // overtones and plucks take.
   };
 
   void Init(float sample_rate, int modulator_order, int carrier_order,
@@ -367,19 +366,7 @@ class LpcVocoder {
       std::copy(formant_amplitude_, formant_amplitude_ + 2, f->formant_amplitude);
     }
     ResetFormantRoots();
-    for (int i = 0; i < 2; ++i) {
-      formant_resonator_[i][0].Init();
-      formant_resonator_[i][1].Init();
-      formant_gain_[i] = 0.0f;
-      formant_q_[i] = 1.0f;
-    }
-    formant_overtone_ = 0.0f;
-    formant_harmonic_ = 0.0f;
-    formant_played_hz_ = 0.0f;
-    formant_note_hz_ = 0.0f;
-    formant_de_emphasis_state_ = 0.0f;
-    formant_power_ = vocoder_power_ = 0.0f;
-    formant_leveler_ = 1.0f;
+    formant_filter_.Init(sample_rate, kCoefficientSubBlock);
     analysis_pending_.store(false);
   }
 
@@ -446,7 +433,7 @@ class LpcVocoder {
       float y = Synthesize(e * modulator_gain, modulator_k_);
       de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
       float voice = de_emphasis_state_;
-      if (s.formant_filter) voice = FormantVoice(e * modulator_gain, voice);
+      if (s.formant_filter) voice = formant_filter_.Process(e * modulator_gain, voice);
 
       // 4. Tone: first-order high shelf. Whitening removed the carrier's own
       // high-frequency roll-off; this restores as much of it as wanted.
@@ -546,20 +533,6 @@ class LpcVocoder {
   static constexpr float kMaxFormantBandwidthHz = 500.0f;
   static const int kFormantIterations = 30;
   static constexpr float kFormantMinRms = 0.003f;  // -50 dBFS.
-  // At the end of Timbre, F2's band is this fraction of the note's
-  // frequency wide.
-  static constexpr float kOvertoneBandwidth = 0.1f;
-  static constexpr float kMaxFormantQ = 200.0f;
-  static constexpr float kOvertoneBoostDb = 9.0f;  // F2's, at full overtone.
-  // How far F2 moves, in harmonics, before it snaps to another.
-  static constexpr float kHarmonicHysteresis = 0.8f;
-  // Each resonator's two band-passes in series have this fraction of its Q,
-  // so that the pair's -3 dB band is as wide as one band-pass's at that Q:
-  // sqrt(sqrt(2) - 1).
-  static constexpr float kSeriesQ = 0.6436f;
-  static constexpr float kFormantLevelerMax = 100.0f;  // 40 dB.
-  // To the vocoder's loudness (LUFS), the leveler matching power.
-  static constexpr float kFormantOutputGain = 1.0f;
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -595,6 +568,9 @@ class LpcVocoder {
         grain_countdown_ = 0.0f;
         grain_playing_ = true;
       }
+    }
+    if (s.formant_filter) {
+      formant_filter_.Hop(current_.rms, current_.noise < 0.5f, current_.formant_hz);
     }
     analysis_formant_shift_ = s.formant_shift;
     analysis_freeze_ = s.freeze;
@@ -845,60 +821,16 @@ class LpcVocoder {
     return sqrtf(re * re + im * im);
   }
 
-  // Once per sub-block: the resonators at the formants interpolated t of the
-  // way through the hop, shaped by Settings::formant_overtone.
+  // Once per sub-block: the formant filter at the formants interpolated t of
+  // the way through the hop.
   void TuneFormants(float t, const Settings& s) {
-    float overtone = s.formant_overtone;
-    float note_hz = sample_rate_ / std::max(s.formant_period, 2.0f);
-    float f1 = Lerp(previous_.formant_hz[0], current_.formant_hz[0], t);
-    float f2 = Lerp(previous_.formant_hz[1], current_.formant_hz[1], t);
-    float snap = std::min(1.0f, overtone / 0.6f);
-    snap = snap * snap * (3.0f - 2.0f * snap);
-    float ratio = f2 / note_hz;
-    if (fabsf(ratio - formant_harmonic_) > kHarmonicHysteresis) {
-      formant_harmonic_ = roundf(ratio);
-    }
-    float harmonic = std::max(2.0f, formant_harmonic_) * note_hz;
-    float played = f2 * powf(harmonic / f2, snap);
-    played = std::min(played, 0.45f * sample_rate_);
-    float narrow = std::max(4.0f, played / (kOvertoneBandwidth * note_hz));
-    formant_q_[0] = 3.0f * powf(8.0f / 3.0f, overtone);
-    formant_q_[1] = std::min(kMaxFormantQ, 4.0f * powf(narrow / 4.0f, overtone));
-    formant_overtone_ = overtone;
-    formant_played_hz_ = played;
-    formant_note_hz_ = note_hz;
-    const float hz[2] = { f1, played };
+    float hz[2], amplitude[2];
     for (int i = 0; i < 2; ++i) {
-      formant_resonator_[i][0].set_f_q<stmlib::FREQUENCY_ACCURATE>(
-          hz[i] / sample_rate_, kSeriesQ * formant_q_[i]);
-      formant_resonator_[i][1].set(formant_resonator_[i][0]);
+      hz[i] = Lerp(previous_.formant_hz[i], current_.formant_hz[i], t);
+      amplitude[i] = Lerp(previous_.formant_amplitude[i], current_.formant_amplitude[i], t);
     }
-    formant_gain_[0] = Lerp(previous_.formant_amplitude[0], current_.formant_amplitude[0], t);
-    formant_gain_[1] = Lerp(previous_.formant_amplitude[1], current_.formant_amplitude[1], t) *
-        powf(10.0f, kOvertoneBoostDb * snap / 20.0f);
-  }
-
-  // The formant filter's voice, from the excitation, held at the power of the
-  // vocoder's voice.
-  float FormantVoice(float e, float vocoder) {
-    using stmlib::FILTER_MODE_BAND_PASS_NORMALIZED;
-    float y = 0.0f;
-    for (int i = 0; i < 2; ++i) {
-      y += formant_gain_[i] * formant_resonator_[i][1].Process<FILTER_MODE_BAND_PASS_NORMALIZED>(
-          formant_resonator_[i][0].Process<FILTER_MODE_BAND_PASS_NORMALIZED>(e));
-    }
-    // The gains are the pre-emphasized envelope's heights: de-emphasized, as
-    // the vocoder's voice.
-    formant_de_emphasis_state_ = y + 0.95f * formant_de_emphasis_state_;
-    y = formant_de_emphasis_state_;
-    const float c = 1.0f / (0.02f * sample_rate_);
-    formant_power_ += c * (y * y - formant_power_);
-    vocoder_power_ += c * (vocoder * vocoder - vocoder_power_);
-    if (vocoder_power_ > 1e-12f && formant_power_ > 1e-14f) {
-      formant_leveler_ = std::max(1.0f / kFormantLevelerMax, std::min(kFormantLevelerMax,
-          sqrtf(vocoder_power_ / formant_power_)));
-    }
-    return y * formant_leveler_ * kFormantOutputGain;
+    formant_filter_.Tune(hz, amplitude, sample_rate_ / std::max(s.formant_period, 2.0f),
+                         s.formant_effects);
   }
 
   float sample_rate_;
@@ -985,16 +917,7 @@ class LpcVocoder {
   float formant_hz_[2];
   float formant_amplitude_[2];
   std::complex<float> formant_roots_[kFormantOrder];
-  stmlib::Svf formant_resonator_[2][2];  // F1's and F2's, two in series each.
-  float formant_gain_[2];
-  float formant_q_[2];
-  float formant_overtone_;   // Settings::formant_overtone, for the page.
-  float formant_harmonic_;   // The harmonic F2 snaps to.
-  float formant_played_hz_;  // F2 as played (snapped).
-  float formant_note_hz_;    // The note whose harmonics F2 snaps to.
-  float formant_de_emphasis_state_;
-  float formant_power_, vocoder_power_;  // The leveler's averages.
-  float formant_leveler_;
+  FormantFilter formant_filter_;
 };
 
 }  // namespace warps
