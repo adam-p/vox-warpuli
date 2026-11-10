@@ -93,7 +93,9 @@ Fork cf9e9b9 (2026-11-09): the firmware builds with `-ffp-contract=off`, separat
 
 Not done, waiting on a listen: the formant filter zone runs the order-40 synthesis lattice (24% of its interrupt at the pretty end) only for `vocoder_power_`, the level the leveler, plucks and subharmonic follow; a cheaper level would change the sound.
 
-The choir's digital effect on the formant filter, prototype only (2026-11-09; pretty-end prototype page v3): "Maybe add the choir distortion to the current format timbre prototype." Three sliders, `choir stutter`, `choir carrier rate` and `choir output rate`, run `Swarm`'s code at both ends of Timbre, rising with the square of the turn as the other effects do; 1 is the depth the choir reaches at its knob's ends, 0 (the default) is off and sample-identical to the firmware.
+The choir's digital effect on the formant filter, prototype only (2026-11-09; pretty-end prototype page v3): "Maybe add the choir distortion to the current format timbre prototype." Three sliders, `choir stutter`, `choir carrier rate` and `choir output rate`, run `Swarm`'s code at both ends of Timbre, rising with the square of the turn as the other effects do; 1 is the depth the choir reaches at its knob's ends, 0 (the default) is off and sample-identical to the firmware. First impression: "I don't think the choir distortions work with 'pretty', but I'm going to mess around with them some more."
+
+The pretty end re-tuned (fork 5e6d88b, 2026-11-09), from the owner's slider settings after "The plucky sounds (maybe not literally the plucks) are maybe too much": smear 0.588 (was 0.373), stepped 0.159, coarse grid 0.147, bit errors 0.721 (1), overtones 0.452 (1), harmonic jumps 0 (1), resonator drive 0.191 (0.169), sine mix 0.277 (1), plucks 0.134 (0.604), output drive 0.345 (0.350), subharmonic 0.155 (0.5). The trim at that end went from -2.6 to -0.85 dB: within 0.5 dB of noon along Timbre on fortuneteller and happy_birthday. Modelled CPU unchanged.
 
 ### Smear (not built)
 
