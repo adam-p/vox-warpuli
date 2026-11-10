@@ -90,9 +90,16 @@ const float kFormantDirty[FORMANT_EFFECT_LAST] = {
     0.145f, 0.972f, 0.970f, 0.944f, 0.032f, 0.921f, 0.252f, 0.0f, 0.0f, 0.570f, 0.3f };
 const float kFormantPretty[FORMANT_EFFECT_LAST] = {
     0.373f, 0.159f, 0.147f, 1.0f, 1.0f, 1.0f, 0.169f, 1.0f, 0.604f, 0.350f, 0.5f };
+// Each side's effects add to the voice's loudness (the subharmonic, the
+// plucks, the sines at full): the output is trimmed by this much at each end,
+// with the square of the turn as the effects grow ("it gets louder further CW
+// and CCW", Adam, 2026-11-09; K-weighted, on fortuneteller and
+// happy_birthday, against noon).
+const float kFormantDirtyTrimDb = -1.25f;
+const float kFormantPrettyTrimDb = -2.6f;
 
-// The formant filter's effects at the variation.
-static void FormantEffects(float variation, float* effects) {
+// The formant filter's effects at the variation; returns the output's trim.
+static float FormantEffects(float variation, float* effects) {
   const float half = 0.5f - kFormantNoon;
   const float ccw = (half - variation) / half;
   const float cw = (variation - 0.5f - kFormantNoon) / half;
@@ -109,6 +116,8 @@ static void FormantEffects(float variation, float* effects) {
   }
   effects[FORMANT_SUB_SQUARE] = dirty ? 1.0f : 0.0f;
   effects[FORMANT_SUB_TWO_OCTAVES] = dirty ? 1.0f : 0.0f;
+  const float trim_db = ramp * ramp * (dirty ? kFormantDirtyTrimDb : kFormantPrettyTrimDb);
+  return SemitonesToRatio(trim_db * (12.0f / 6.0206f));  // A doubling: 6.02 dB.
 }
 
 // A change of voice model (or to or from the knob's freeze): one engine or
@@ -340,9 +349,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.whiten_carrier = shape != CARRIER_SHAPE_NOISE ||
       model == VOICE_MODEL_WHISPER || model == VOICE_MODEL_CHORDS ||
       (model == VOICE_MODEL_CHOIR && parameters_.variation > 0.5f);
+  float formant_trim = 1.0f;
   if (model == VOICE_MODEL_FORMANT_FILTER) {
     settings.formant_filter = true;
-    FormantEffects(parameters_.variation, settings.formant_effects);
+    formant_trim = FormantEffects(parameters_.variation, settings.formant_effects);
     settings.formant_period = 1.0f / oscillator_.midi_to_increment(note);
   }
   // The channel vocoder makes its own voice; the LPC vocoder only collects
@@ -354,6 +364,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.synthesize = !channel;
   settings.formant_shift = SemitonesToRatio(24.0f * (parameters_.formant_shift - 0.5f));
   vocoder_.Process(modulator, carrier, main_output, size, settings);
+  if (model == VOICE_MODEL_FORMANT_FILTER) {
+    for (size_t i = 0; i < size; ++i) main_output[i] *= formant_trim;
+  }
   if (model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
     RingModulate(note, main_output, size);
   }

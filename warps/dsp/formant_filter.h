@@ -53,8 +53,9 @@
 // FORMANT_RESONATOR_DRIVE: the resonators' input from -18 to +36 dB over its
 //   running level (about 100 ms, no more than 20 dB under its recent peak),
 //   F2's drive half F1's in dB, and F1's Q up to six times.
-// FORMANT_SINES: crossfaded to sines at F1 and F2 (F2's at 0.7 of its
-//   weight), de-emphasized as the resonators and held at the vocoder's power.
+// FORMANT_SINES: crossfaded at equal power to sines at F1 and F2 (F2's at
+//   0.7 of its weight), de-emphasized as the resonators and held at the
+//   vocoder's power.
 // FORMANT_PLUCKS: at each onset of a voiced frame (its level 6 dB over the
 //   recent valley, or F1 or F2 more than a fifth from the last pluck's; then
 //   none for about 100 ms), two decaying sines at the harmonics of the note
@@ -326,7 +327,7 @@ class FormantFilter {
       sine_de_emphasis_state_ = sines + 0.95f * sine_de_emphasis_state_;
       sines = sine_de_emphasis_state_;
       sine_power_ += leveler_average_ * (sines * sines - sine_power_);
-      x += sine_mix * (sine_leveler_ * sines - x);
+      x = sine_dry_ * x + sine_wet_ * sine_leveler_ * sines;
     }
 
     if (pluck_level_ > 0.0f) {
@@ -529,6 +530,10 @@ class FormantFilter {
       drive_gain_[i] = 0.3f * powf(10.0f, drive_db[i] / 20.0f);
       inverse_drive_gain_[i] = 1.0f / drive_gain_[i];
     }
+    // The sines' crossfade at equal power: the two are uncorrelated (a
+    // straight crossfade lost 3 dB halfway).
+    sine_dry_ = sqrtf(1.0f - effects_[FORMANT_SINES]);
+    sine_wet_ = sqrtf(effects_[FORMANT_SINES]);
     const float plucks = effects_[FORMANT_PLUCKS];
     pluck_level_ = 1.5f * plucks;
     pluck_decay_ = plucks > 0.0f ? expf(-1.0f / (0.06f * powf(12.0f, plucks) * sample_rate_)) : 0.0f;
@@ -614,6 +619,7 @@ class FormantFilter {
   bool saturate_;
   float drive_q_scale_;
   float drive_gain_[2], inverse_drive_gain_[2];
+  float sine_dry_, sine_wet_;
   float pluck_level_, pluck_decay_;
   bool sub_square_;
   float sub_level_;
