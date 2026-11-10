@@ -140,6 +140,7 @@ ShortFrame output[kBlockSize];
   X(formant_sines, v.formant_filter_.effect(FORMANT_SINES)) \
   X(formant_plucks, v.formant_filter_.effect(FORMANT_PLUCKS)) \
   X(formant_output_drive, v.formant_filter_.effect(FORMANT_OUTPUT_DRIVE)) \
+  X(formant_subharmonic, v.formant_filter_.effect(FORMANT_SUBHARMONIC)) \
   X(comb_feedback, kMaxCombFeedback * p.variation) \
   X(comb_hz, kSampleRate / comb_period) \
   X(modulator_order, v.modulator_order_) \

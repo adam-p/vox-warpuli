@@ -501,7 +501,7 @@ def main():
              (1, 3, 66, 0, 'chords (major, open, octave below: 4 saws), saw'),
              (3, 3, 66, 0, 'chords (major, open, octave below: 4 combs), noise'),
              (1, 4, 50, 0, 'formant filter (talking filter), saw'),
-             (2, 4, 0, 1, 'formant filter (dirty end), swarm, following'),
+             (2, 4, 0, 1, 'formant filter (dirty end, output drive full), swarm, following'),
              (2, 4, 100, 1, 'formant filter (pretty end, output drive full), swarm, following'),
              (1, 5, 100, 0, 'whisper (full comb), saw under it'),
              (2, 5, 100, 0, 'whisper (full comb), swarm under it'),
