@@ -154,6 +154,7 @@ class FormantFilter {
     output_power_ = output_peak_ = clipped_power_ = 0.0f;
     leveler_average_ = 1.0f / (0.02f * sample_rate);
     update_countdown_ = 0;
+    state_scale_[0] = state_scale_[1] = 1.0f;
     sine_leveler_ = 0.0f;
     pluck_gain_ = 0.0f;
     makeup_ = 1.0f;
@@ -293,9 +294,9 @@ class FormantFilter {
       UpdateGains();
     }
     // The resonators, with the resonator drive.
+    drive_power_ += kDriveAverage * (e * e - drive_power_);
     float y = 0.0f;
     if (saturate_) {
-      drive_power_ += kDriveAverage * (e * e - drive_power_);
       for (int i = 0; i < 2; ++i) {
         const float u = 3.0f * stmlib::SoftClip(e * drive_[i] * (1.0f / 3.0f));
         y += gain_[i] * resonator_[i][1].Process<true>(resonator_[i][0].Process<true>(u)) *
@@ -337,8 +338,8 @@ class FormantFilter {
       x += sub_gain_ * (sub_square_ ? SubSquare() : SubSine());
     }
 
+    output_power_ += kDriveAverage * (x * x - output_power_);
     if (effects_[FORMANT_OUTPUT_DRIVE] > 0.0f) {
-      output_power_ += kDriveAverage * (x * x - output_power_);
       const float clipped = stmlib::SoftClip(x * output_drive_) * output_undrive_;
       clipped_power_ += kDriveAverage * (clipped * clipped - clipped_power_);
       x = clipped * makeup_;
@@ -362,6 +363,11 @@ class FormantFilter {
       g = stmlib::OnePole::tan<stmlib::FREQUENCY_ACCURATE>(f);
       k = 1.0f / q;
       h = 1.0f / (1.0f + g * (k + g));
+    }
+    // Scales the state: the input's scale changed by ratio.
+    void Rescale(float ratio) {
+      s1 *= ratio;
+      s2 *= ratio;
     }
     // The coefficients of another, the state kept.
     void set(const Resonator& other) {
@@ -447,6 +453,17 @@ class FormantFilter {
     for (int i = 0; i < 2; ++i) {
       drive_[i] = drive_gain_[i] * inverse_level;
       undrive_[i] = level * inverse_drive_gain_[i];
+      // The resonators' states are in the units of what they process: the
+      // excitation times drive_ while saturating, the excitation itself
+      // otherwise. Rescaled when that changes, so that they carry on
+      // without a click.
+      const float scale = saturate_ ? drive_[i] : 1.0f;
+      if (scale != state_scale_[i]) {
+        const float ratio = scale / state_scale_[i];
+        resonator_[i][0].Rescale(ratio);
+        resonator_[i][1].Rescale(ratio);
+        state_scale_[i] = scale;
+      }
     }
     // The leveler, and the sines' own.
     if (vocoder_power_ > 1e-12f && formant_power_ > 1e-14f) {
@@ -474,7 +491,11 @@ class FormantFilter {
 
   // Everything that depends on the effects' amounts alone.
   void ApplyEffects() {
+    const bool output_drive_was_on = effects_[FORMANT_OUTPUT_DRIVE] > 0.0f;
     std::copy(requested_, requested_ + FORMANT_EFFECT_LAST, effects_);
+    // The gains follow at the next sample, the resonators' states rescaled
+    // with them.
+    update_countdown_ = 0;
     const float block = block_seconds_;
     const float smear = effects_[FORMANT_SMEAR];
     smear_coefficient_ = smear > 0.0f ? 1.0f - expf(-block / (0.02f * powf(200.0f, smear))) : 1.0f;
@@ -503,6 +524,9 @@ class FormantFilter {
     pluck_level_ = 1.5f * plucks;
     pluck_decay_ = plucks > 0.0f ? expf(-1.0f / (0.06f * powf(12.0f, plucks) * sample_rate_)) : 0.0f;
     output_k_ = 0.3f * powf(10.0f, (-12.0f + 48.0f * effects_[FORMANT_OUTPUT_DRIVE]) / 20.0f);
+    if (!output_drive_was_on && effects_[FORMANT_OUTPUT_DRIVE] > 0.0f) {
+      clipped_power_ = output_power_;  // The makeup starts at unity.
+    }
     sub_square_ = effects_[FORMANT_SUB_SQUARE] > 0.5f;
     sub_level_ = 2.0f * effects_[FORMANT_SUBHARMONIC] * (sub_square_ ? 0.7071f : 1.0f);
     inverse_output_k_ = 1.0f / std::min(output_k_, 1.0f);
@@ -600,6 +624,7 @@ class FormantFilter {
   int jump_bit_[2];
   float drive_power_, drive_peak_;
   float drive_[2], undrive_[2];  // UpdateGains()'s: into and out of the clipping.
+  float state_scale_[2];  // The scale the resonators' states are in.
   int update_countdown_;
   float de_emphasis_state_;
   float leveler_average_;  // 20 ms.
