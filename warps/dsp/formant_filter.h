@@ -89,6 +89,8 @@
 #include "stmlib/dsp/filter.h"
 #include "stmlib/dsp/units.h"
 
+#include "warps/dsp/log2.h"
+
 namespace warps {
 
 enum FormantEffect {
@@ -578,23 +580,6 @@ class FormantFilter {
     x = std::max(0.0f, std::min(1.0f, x));
     return x * x * (3.0f - 2.0f * x);
   }
-
-  // log2(x), x > 0: the exponent, and the mantissa's by the series of
-  // atanh (within about 2e-5).
-  static float Log2(float x) {
-    uint32_t bits;
-    std::memcpy(&bits, &x, sizeof(bits));
-    const float exponent = static_cast<float>(static_cast<int>((bits >> 23) & 0xff) - 127);
-    bits = (bits & 0x007fffff) | 0x3f800000;
-    float mantissa;  // 1 to 2.
-    std::memcpy(&mantissa, &bits, sizeof(mantissa));
-    const float t = (mantissa - 1.0f) / (mantissa + 1.0f);
-    const float t2 = t * t;
-    return exponent + t * (2.8853901f + t2 * (0.9617967f + t2 * (0.5770780f + t2 * 0.4121986f)));
-  }
-
-  // 2^x, |x| up to 10, by stmlib's table of semitones (within 0.4 cent).
-  static float Pow2(float x) { return stmlib::SemitonesToRatio(12.0f * x); }
 
   float Random() {
     random_state_ = random_state_ * 1664525u + 1013904223u;

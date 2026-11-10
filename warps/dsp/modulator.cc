@@ -69,6 +69,30 @@ const float kRingFade = 0.1f;
 // mostly over the low ones, where the voice's power is).
 const float kChannelVocoderTrim = 0.8f;
 const float kChannelNoiseGain = 3.9f;
+// Its Timbre (Adam's, 2026-11-09, from a slider for each; of the old Timbre,
+// the release alone: "unimpressive and/or underutilized"). Within kChannelNoon
+// of noon the plain vocoder at kChannelNoonRelease. Clockwise the release
+// lengthens to the freeze at the end while the contrast, the partial freeze and
+// the shuffle rise with the square of the turn. Counterclockwise the release
+// stays short while the effects rise, the stutter with the square of the turn
+// and the others, which are hard to hear at small amounts, with the turn to
+// kChannelDirtyCurve ("timbre is about 0.3 before I hear anything change").
+const float kChannelNoon = 0.04f;
+const float kChannelNoonRelease = 0.25f;
+const float kChannelSingingContrast = 0.6f;
+const float kChannelSingingPartialFreeze = 0.5f;
+const float kChannelSingingShuffle = 0.5f;
+const float kChannelDirtyCurve = 0.7071f;
+const float kChannelDirtyStutter = 0.3f;
+const float kChannelDirtyStutterReverse = 0.3f;
+const float kChannelDirtyCompression = 0.3f;
+const float kChannelDirtyStepped = 0.6f;
+const float kChannelDirtyQuantize = 0.6f;
+const float kChannelDirtyShuffle = 0.3f;
+// The effects take away some of the loudness: made up at each side's end
+// (K-weighted, on fortuneteller and happy_birthday, against noon).
+const float kChannelDirtyTrimDb = 1.9f;
+const float kChannelSingingTrimDb = 5.0f;
 
 // VOICE_MODEL_FORMANT_FILTER: the formant filter's effects (FormantEffect)
 // over the variation. Within kFormantNoon of noon, none: the talking filter.
@@ -413,8 +437,27 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     // With the freeze switch, the bands scan their own ring, Timbre the glide,
     // at the formant shift set before it: the position in the zone is the place
     // in the voice now.
-    float release_time = parameters_.variation;
-    channel_vocoder_->set_release_time(release_time * (2.0f - release_time));
+    const float half = 0.5f - kChannelNoon;
+    const float dirty = max((half - parameters_.variation) / half, 0.0f);
+    const float singing = max((parameters_.variation - 0.5f - kChannelNoon) / half, 0.0f);
+    channel_vocoder_->set_release_time(
+        kChannelNoonRelease + (1.0f - kChannelNoonRelease) * singing * (2.0f - singing));
+    const float dirty_squared = dirty * dirty;
+    const float dirty_curve = dirty > 0.0f
+        ? Pow2(max(-10.0f, kChannelDirtyCurve * Log2(dirty))) : 0.0f;
+    const float singing_squared = singing * singing;
+    channel_vocoder_->set_output_gain(Pow2(
+        (dirty_curve * kChannelDirtyTrimDb + singing_squared * kChannelSingingTrimDb) / 6.0206f));
+    ChannelVocoder::Effects effects;
+    effects.shuffle = singing_squared * kChannelSingingShuffle + dirty_curve * kChannelDirtyShuffle;
+    effects.stepped = dirty_curve * kChannelDirtyStepped;
+    effects.stutter = dirty_squared * kChannelDirtyStutter;
+    effects.stutter_reverse = kChannelDirtyStutterReverse;
+    effects.partial_freeze = singing_squared * kChannelSingingPartialFreeze;
+    effects.contrast = singing_squared * kChannelSingingContrast;
+    effects.compression = dirty_curve * kChannelDirtyCompression;
+    effects.quantize = dirty_curve * kChannelDirtyQuantize;
+    channel_vocoder_->set_effects(effects);
     channel_vocoder_->set_formant_shift(channel_formant_shift_);
     channel_vocoder_->set_scan(parameters_.freeze_switch, parameters_.freeze_position,
                                wander_seconds, parameters_.variation);
