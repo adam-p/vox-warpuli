@@ -75,19 +75,18 @@ class PitchTracker {
     // Correlations sum x[j] * x[j + lag] over the window. The window is
     // kHopsPerWindow blocks of one decimated hop each; a block's correlations
     // do not change as the window slides, so only the newest block's are
-    // computed, and the window's are the sum of its blocks'. Four
-    // accumulators, so that the multiply-adds do not wait on each other.
+    // computed, and the window's are the sum of its blocks'.
     const float* block = x + kYinWindow - kDecimatedHop;
     float* newest = block_correlation_[newest_block_];
-    for (int lag = 1; lag <= max_lag_; ++lag) {
-      float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
-      for (int j = 0; j < kDecimatedHop; j += 4) {
-        a0 += block[j] * block[j + lag];
-        a1 += block[j + 1] * block[j + 1 + lag];
-        a2 += block[j + 2] * block[j + 2 + lag];
-        a3 += block[j + 3] * block[j + 3 + lag];
+    {
+      int lag = 1;
+      for (; lag + 3 <= max_lag_; lag += 4) CorrelateBlock<4>(block, lag, newest);
+      switch (max_lag_ - lag + 1) {
+        case 3: CorrelateBlock<3>(block, lag, newest); break;
+        case 2: CorrelateBlock<2>(block, lag, newest); break;
+        case 1: CorrelateBlock<1>(block, lag, newest); break;
+        default: break;
       }
-      newest[lag] = (a0 + a1) + (a2 + a3);
     }
     newest_block_ = (newest_block_ + 1) % kHopsPerWindow;
 
@@ -238,6 +237,27 @@ class PitchTracker {
   static const int kMinSteadyHops = 6;       // 48 ms.
   static const int kMaxOctaveHoldHops = 16;  // 128 ms.
   static constexpr float kMinPower = 1e-5f;  // -50 dBFS.
+
+  // The newest block's correlations at lags lag to lag + lags - 1. Each lag
+  // has four accumulators, so that the multiply-adds do not wait on each
+  // other; the lags share their loads of the block.
+  template <int lags>
+  static void CorrelateBlock(const float* block, int lag, float* newest) {
+    float a[lags][4] = { };
+    for (int j = 0; j < kDecimatedHop; j += 4) {
+      const float b0 = block[j], b1 = block[j + 1], b2 = block[j + 2], b3 = block[j + 3];
+      const float* lagged = block + j + lag;
+      for (int n = 0; n < lags; ++n) {
+        a[n][0] += b0 * lagged[n];
+        a[n][1] += b1 * lagged[n + 1];
+        a[n][2] += b2 * lagged[n + 2];
+        a[n][3] += b3 * lagged[n + 3];
+      }
+    }
+    for (int n = 0; n < lags; ++n) {
+      newest[lag + n] = (a[n][0] + a[n][1]) + (a[n][2] + a[n][3]);
+    }
+  }
 
   float rate_;
   int min_lag_;

@@ -240,36 +240,19 @@ class LpcAnalyzer {
       float x = resampled[i + 1] * window_[i];
       power += x * x;
     }
-    // Four lags at a time: each sample is loaded once for the four, and the
-    // four sums do not wait on each other. (One lag at a time, each
-    // multiply-add waited on the last: about 8 cycles each on the M4, half of
-    // a hop's analysis.)
+    // Four lags at a time, and the last four to seven together.
     float r[kMaxOrder + 1] = { 0.0f };
     int lag = 0;
-    for (; lag + 3 <= order_; lag += 4) {
-      float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
-      for (int i = lag; i < lag + 3; ++i) {
-        const float x = windowed[i];
-        a0 += x * windowed[i - lag];
-        if (i > lag) a1 += x * windowed[i - lag - 1];
-        if (i > lag + 1) a2 += x * windowed[i - lag - 2];
-      }
-      for (int i = lag + 3; i < window; ++i) {
-        const float x = windowed[i];
-        a0 += x * windowed[i - lag];
-        a1 += x * windowed[i - lag - 1];
-        a2 += x * windowed[i - lag - 2];
-        a3 += x * windowed[i - lag - 3];
-      }
-      r[lag] = a0 * lag_window_[lag];
-      r[lag + 1] = a1 * lag_window_[lag + 1];
-      r[lag + 2] = a2 * lag_window_[lag + 2];
-      r[lag + 3] = a3 * lag_window_[lag + 3];
-    }
-    for (; lag <= order_; ++lag) {
-      float acc = 0.0f;
-      for (int i = lag; i < window; ++i) acc += windowed[i] * windowed[i - lag];
-      r[lag] = acc * lag_window_[lag];
+    for (; order_ + 1 - lag >= 8; lag += 4) CorrelateFourLags(windowed, lag, r);
+    switch (order_ + 1 - lag) {
+      case 7: CorrelateLastLags<7>(windowed, lag, r); break;
+      case 6: CorrelateLastLags<6>(windowed, lag, r); break;
+      case 5: CorrelateLastLags<5>(windowed, lag, r); break;
+      case 4: CorrelateFourLags(windowed, lag, r); break;
+      case 3: CorrelateLastLags<3>(windowed, lag, r); break;
+      case 2: CorrelateLastLags<2>(windowed, lag, r); break;
+      case 1: CorrelateLastLags<1>(windowed, lag, r); break;
+      default: break;
     }
     r[0] *= 1.0001f;  // White noise correction.
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
@@ -289,6 +272,61 @@ class LpcAnalyzer {
     }
     float zero_crossing_rate = float(crossings) / window;
     frame->noise = std::max(0.0f, std::min(1.0f, (zero_crossing_rate - 0.15f) / 0.15f));
+  }
+
+  // The autocorrelation at lags lag to lag + 3, into r, lag-windowed. The four
+  // sums do not wait on each other, each sample is loaded once for the four,
+  // and the lagged samples are kept in registers as they slide along, four
+  // samples at a time, so that each of those is loaded once too. (One lag at
+  // a time, each multiply-add waited on the last: about 8 cycles each on the
+  // M4, half of a hop's analysis.)
+  void CorrelateFourLags(const float* w, int lag, float* r) const {
+    float a0 = w[lag] * w[0];
+    float a1 = w[lag + 1] * w[0];
+    float a2 = w[lag + 2] * w[0];
+    float a3 = 0.0f;
+    a0 += w[lag + 1] * w[1];
+    a0 += w[lag + 2] * w[2];
+    a1 += w[lag + 2] * w[1];
+    float d1 = w[2], d2 = w[1], d3 = w[0];  // w[i - lag - 1 to 3], for the next i.
+    int i = lag + 3;
+    for (; i + 4 <= window; i += 4) {
+      const float e0 = w[i - lag], e1 = w[i + 1 - lag], e2 = w[i + 2 - lag], e3 = w[i + 3 - lag];
+      const float x0 = w[i], x1 = w[i + 1], x2 = w[i + 2], x3 = w[i + 3];
+      a0 += x0 * e0; a1 += x0 * d1; a2 += x0 * d2; a3 += x0 * d3;
+      a0 += x1 * e1; a1 += x1 * e0; a2 += x1 * d1; a3 += x1 * d2;
+      a0 += x2 * e2; a1 += x2 * e1; a2 += x2 * e0; a3 += x2 * d1;
+      a0 += x3 * e3; a1 += x3 * e2; a2 += x3 * e1; a3 += x3 * e0;
+      d1 = e3;
+      d2 = e2;
+      d3 = e1;
+    }
+    for (; i < window; ++i) {
+      const float x = w[i], e = w[i - lag];
+      a0 += x * e; a1 += x * d1; a2 += x * d2; a3 += x * d3;
+      d3 = d2;
+      d2 = d1;
+      d1 = e;
+    }
+    r[lag] = a0 * lag_window_[lag];
+    r[lag + 1] = a1 * lag_window_[lag + 1];
+    r[lag + 2] = a2 * lag_window_[lag + 2];
+    r[lag + 3] = a3 * lag_window_[lag + 3];
+  }
+
+  // The autocorrelation at lags lag to lag + lags - 1, into r, lag-windowed:
+  // the last lags, too few to be worth CorrelateFourLags() again.
+  template <int lags>
+  void CorrelateLastLags(const float* w, int lag, float* r) const {
+    float a[lags] = { };
+    for (int i = lag; i < lag + lags - 1; ++i) {
+      for (int n = 0; n <= i - lag; ++n) a[n] += w[i] * w[i - lag - n];
+    }
+    for (int i = lag + lags - 1; i < window; ++i) {
+      const float x = w[i];
+      for (int n = 0; n < lags; ++n) a[n] += x * w[i - lag - n];
+    }
+    for (int n = 0; n < lags; ++n) r[lag + n] = a[n] * lag_window_[lag + n];
   }
 
   int order_;
