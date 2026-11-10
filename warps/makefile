@@ -54,6 +54,10 @@ include stmlib/makefile.inc
 # unwind-table entry that the stmlib linker script does not place.
 override CPPFLAGS += -std=gnu++14
 override CCFLAGS += -Wno-error
+
+# No fused multiply-adds: on the Cortex-M4 a vfma takes 3 cycles, a vmul and a
+# vadd 1 each when scheduled apart.
+override CCFLAGS += -ffp-contract=off
 override LINKER_SCRIPT = warps/stm32f4xx_flash_application_large.ld
 
 # Rule for building the firmware update file
