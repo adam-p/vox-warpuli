@@ -240,8 +240,33 @@ class LpcAnalyzer {
       float x = resampled[i + 1] * window_[i];
       power += x * x;
     }
+    // Four lags at a time: each sample is loaded once for the four, and the
+    // four sums do not wait on each other. (One lag at a time, each
+    // multiply-add waited on the last: about 8 cycles each on the M4, half of
+    // a hop's analysis.)
     float r[kMaxOrder + 1] = { 0.0f };
-    for (int lag = 0; lag <= order_; ++lag) {
+    int lag = 0;
+    for (; lag + 3 <= order_; lag += 4) {
+      float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+      for (int i = lag; i < lag + 3; ++i) {
+        const float x = windowed[i];
+        a0 += x * windowed[i - lag];
+        if (i > lag) a1 += x * windowed[i - lag - 1];
+        if (i > lag + 1) a2 += x * windowed[i - lag - 2];
+      }
+      for (int i = lag + 3; i < window; ++i) {
+        const float x = windowed[i];
+        a0 += x * windowed[i - lag];
+        a1 += x * windowed[i - lag - 1];
+        a2 += x * windowed[i - lag - 2];
+        a3 += x * windowed[i - lag - 3];
+      }
+      r[lag] = a0 * lag_window_[lag];
+      r[lag + 1] = a1 * lag_window_[lag + 1];
+      r[lag + 2] = a2 * lag_window_[lag + 2];
+      r[lag + 3] = a3 * lag_window_[lag + 3];
+    }
+    for (; lag <= order_; ++lag) {
       float acc = 0.0f;
       for (int i = lag; i < window; ++i) acc += windowed[i] * windowed[i - lag];
       r[lag] = acc * lag_window_[lag];
@@ -739,35 +764,56 @@ class LpcVocoder {
     if (frame->noise < 0.5f && frame->rms > kFormantMinRms) {
       float a[kFormantOrder + 1];
       StepUp(model.k, kFormantOrder, a);
-      typedef std::complex<float> Complex;
-      Complex* z = formant_roots_;
-      for (int iteration = 0; iteration < kFormantIterations; ++iteration) {
-        float largest = 0.0f;
-        for (int i = 0; i < kFormantOrder; ++i) {
-          Complex p = 1.0f;
-          for (int j = 1; j <= kFormantOrder; ++j) p = p * z[i] + a[j];
-          Complex d = 1.0f;
-          for (int j = 0; j < kFormantOrder; ++j) {
-            if (j != i) d *= z[i] - z[j];
-          }
-          Complex step = p / d;
-          z[i] -= step;
-          largest = std::max(largest, std::abs(step));
-        }
-        if (largest < 1e-5f) break;
+      // In plain floats: std::complex<float>'s operators call libgcc's
+      // __mulsc3 and __divsc3 (infinity and NaN handling; __divsc3 in
+      // software doubles), which made this a fifth of a loud hop's analysis.
+      float zr[kFormantOrder], zi[kFormantOrder];
+      for (int i = 0; i < kFormantOrder; ++i) {
+        zr[i] = formant_roots_[i].real();
+        zi[i] = formant_roots_[i].imag();
       }
+      for (int iteration = 0; iteration < kFormantIterations; ++iteration) {
+        float largest = 0.0f;  // Squared.
+        for (int i = 0; i < kFormantOrder; ++i) {
+          // p = A(z[i]), by Horner's rule.
+          float pr = 1.0f, pi = 0.0f;
+          for (int j = 1; j <= kFormantOrder; ++j) {
+            const float r = pr * zr[i] - pi * zi[i] + a[j];
+            pi = pr * zi[i] + pi * zr[i];
+            pr = r;
+          }
+          // d = the product of z[i] - z[j], j other than i.
+          float dr = 1.0f, di = 0.0f;
+          for (int j = 0; j < kFormantOrder; ++j) {
+            if (j == i) continue;
+            const float xr = zr[i] - zr[j], xi = zi[i] - zi[j];
+            const float r = dr * xr - di * xi;
+            di = dr * xi + di * xr;
+            dr = r;
+          }
+          // step = p / d (a zero d makes it infinite: the roots are reset).
+          const float norm = dr * dr + di * di;
+          const float sr = (pr * dr + pi * di) / norm;
+          const float si = (pi * dr - pr * di) / norm;
+          zr[i] -= sr;
+          zi[i] -= si;
+          largest = std::max(largest, sr * sr + si * si);
+        }
+        if (largest < 1e-10f) break;
+      }
+      for (int i = 0; i < kFormantOrder; ++i) formant_roots_[i] = std::complex<float>(zr[i], zi[i]);
       // Narrow resonances, in rising frequency.
       const float rate = sample_rate_ / kFormantDecimation;
       float hz[kFormantOrder];
       int count = 0;
       bool finite = true;
       for (int i = 0; i < kFormantOrder; ++i) {
-        finite = finite && std::isfinite(z[i].real()) && std::isfinite(z[i].imag());
-        float radius = std::abs(z[i]);
-        if (z[i].imag() <= 0.0f || radius <= 0.0f || radius >= 1.0f) continue;
+        finite = finite && std::isfinite(zr[i]) && std::isfinite(zi[i]);
+        float radius = sqrtf(zr[i] * zr[i] + zi[i] * zi[i]);
+        if (zi[i] <= 0.0f || radius <= 0.0f || radius >= 1.0f) continue;
         float bandwidth = -logf(radius) * rate / float(M_PI);
         if (bandwidth > kMaxFormantBandwidthHz) continue;
-        float f = std::arg(z[i]) * rate / (2.0f * float(M_PI));
+        float f = atan2f(zi[i], zr[i]) * rate / (2.0f * float(M_PI));
         int n = count++;
         while (n > 0 && hz[n - 1] > f) {
           hz[n] = hz[n - 1];
