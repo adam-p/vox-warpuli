@@ -71,9 +71,10 @@ const float kChannelNoiseGain = 3.9f;
 
 // VOICE_MODEL_FORMANT_FILTER: the formant filter's effects (FormantEffect)
 // over the variation. Within kFormantNoon of noon, none: the talking filter.
-// Each side, each effect rises linearly to its end's amount at kFormantEnd of
-// the way (kFormantDirty counterclockwise, kFormantPretty clockwise), after
-// which the output drive alone rises to full. Adam's endpoints (2026-11-08),
+// Each side, each effect rises to its end's amount at kFormantEnd of the way
+// (kFormantDirty counterclockwise, kFormantPretty clockwise) with the square
+// of the turn, after which the output drive alone rises to full. (Linearly it
+// "gets too messy too fast", Adam, 2026-11-09.) Adam's endpoints (2026-11-08),
 // found by ear with a slider for each effect: "This one gets dirty" and "This
 // one gets weirdly pretty", with "a little bit of turn at the end where the
 // overdrive goes to max, in case I want to blow it out" (at both ends since
@@ -98,8 +99,9 @@ static void FormantEffects(float variation, float* effects) {
   const bool dirty = ccw > 0.0f;
   const float turn = dirty ? ccw : max(cw, 0.0f);  // Of the side, 0 to 1.
   const float* end = dirty ? kFormantDirty : kFormantPretty;
+  const float ramp = min(turn / kFormantEnd, 1.0f);
   for (int i = 0; i < FORMANT_SUB_SQUARE; ++i) {
-    effects[i] = min(turn / kFormantEnd, 1.0f) * end[i];
+    effects[i] = ramp * ramp * end[i];
   }
   if (turn > kFormantEnd) {
     const float blow_out = min((turn - kFormantEnd) / (1.0f - kFormantEnd), 1.0f);
