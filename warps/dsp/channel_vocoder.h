@@ -317,7 +317,10 @@ class ChannelVocoder {
       darker_state_ += darker_coefficient_ * (out[i] - darker_state_);
       out[i] = darker_state_ + kDarkerGain * (out[i] - darker_state_);
     }
-    limiter_.Process(out, 1.4f, size);
+    // Stock's 1.4, 3 dB up: with a saw and the pitch following, the LPC
+    // vocoder was about 3 dB louder. Here rather than the trim after it, so
+    // that the limiter still holds the output under full scale.
+    limiter_.Process(out, 2.0f, size);
   }
 
   void set_release_time(float release_time) {

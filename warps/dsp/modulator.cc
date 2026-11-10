@@ -62,8 +62,9 @@ const float kMinRingRatio = 0.125f;
 const float kMaxRingRatio = 4.0f;
 const float kRingFade = 0.1f;
 
-// VOICE_MODEL_CHANNEL_VOCODER: the output trim, to the LPC vocoder's
-// loudness at its zone's centre (-2 dB); the noise carrier's gain, to the
+// VOICE_MODEL_CHANNEL_VOCODER: the output trim (-2 dB; ChannelVocoder's
+// limiter sets the zone's loudness against the LPC vocoder's); the noise
+// carrier's gain, to the
 // saw's loudness (white noise spreads its power over all the bands, the saw
 // mostly over the low ones, where the voice's power is).
 const float kChannelVocoderTrim = 0.8f;
