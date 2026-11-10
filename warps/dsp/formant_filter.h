@@ -25,7 +25,8 @@
 // The formant filter's voice (VOICE_MODEL_FORMANT_FILTER): two resonators at
 // the voice's first two formants, F1 and F2 (which LpcVocoder finds), in place
 // of its whole envelope, and the effects that Modulator's Timbre brings in
-// (FormantEffect, each 0 for none to 1), in this order.
+// (FormantEffect, each 0 for none to 1, but for the subharmonic's shape and
+// octave), in this order.
 //
 // Once per sub-block, on F1 and F2:
 // FORMANT_SMEAR: slowed (a one-pole low-pass on their frequencies), 20 ms
@@ -60,6 +61,10 @@
 //   nearest F1 and F2 (F2's at half the level), which keep their harmonic
 //   numbers as the note moves; decay 60 to 720 ms, the level up to 1.5 times
 //   the voice's recent peak.
+// FORMANT_SUBHARMONIC: a tone an octave below the note (two with
+//   FORMANT_SUB_TWO_OCTAVES), a sine or a band-limited square
+//   (FORMANT_SUB_SQUARE: an octave pedal's divide-down), at the voice's level
+//   (the vocoder's power, 20 ms), up to 3 dB over it.
 // FORMANT_OUTPUT_DRIVE: a soft clipper, -12 to +36 dB over the running level
 //   of its input, then brought back to that level.
 //
@@ -93,6 +98,11 @@ enum FormantEffect {
   FORMANT_SINES,
   FORMANT_PLUCKS,
   FORMANT_OUTPUT_DRIVE,
+  FORMANT_SUBHARMONIC,
+  // Not amounts: 1 for a square, 0 for a sine; 1 for two octaves down, 0
+  // for one.
+  FORMANT_SUB_SQUARE,
+  FORMANT_SUB_TWO_OCTAVES,
   FORMANT_EFFECT_LAST
 };
 
@@ -128,6 +138,7 @@ class FormantFilter {
       pluck_hz_[i] = 0.0f;
       pluck_amplitude_[i] = 0.0f;
     }
+    sub_phase_ = sub_increment_ = sub_gain_ = 0.0f;
     hold_countdown_ = 0.0f;
     error_formant_ = 0;
     error_hz_ = error_left_ = 0.0f;
@@ -180,6 +191,8 @@ class FormantFilter {
     std::copy(effects, effects + FORMANT_EFFECT_LAST, requested_);
     note_hz_ = note_hz;
     const float inverse_note_hz = 1.0f / note_hz;
+    sub_increment_ = note_hz * (effects_[FORMANT_SUB_TWO_OCTAVES] > 0.5f ? 0.25f : 0.5f) *
+        inverse_sample_rate_;
     float f[2] = { formant_hz[0], formant_hz[1] };
     float g[2] = { amplitude[0], amplitude[1] };
     float q[2] = { 3.0f, 4.0f };
@@ -318,6 +331,12 @@ class FormantFilter {
       x += pluck_gain_ * plucks;
     }
 
+    if (sub_gain_ > 0.0f) {
+      sub_phase_ += sub_increment_;
+      if (sub_phase_ >= 1.0f) sub_phase_ -= 1.0f;
+      x += sub_gain_ * (sub_square_ ? SubSquare() : SubSine());
+    }
+
     if (effects_[FORMANT_OUTPUT_DRIVE] > 0.0f) {
       output_power_ += kDriveAverage * (x * x - output_power_);
       const float clipped = stmlib::SoftClip(x * output_drive_) * output_undrive_;
@@ -439,6 +458,9 @@ class FormantFilter {
     // The plucks, at the voice's recent peak.
     voice_peak_ = std::max(vocoder_power_, voice_peak_ * kVoicePeakDecay);
     pluck_gain_ = pluck_level_ * sqrtf(voice_peak_);
+    // The subharmonic at the voice's level: a sine's peak 2 times the
+    // voice's RMS at full (3 dB over it), a square at the same RMS.
+    sub_gain_ = sub_level_ * sqrtf(vocoder_power_);
     // The output drive: unity gain while the clipper is linear; once it
     // clips, its full scale at the running level of its input, and the rest
     // made up from averages of the power in and out (within 12 dB).
@@ -481,7 +503,37 @@ class FormantFilter {
     pluck_level_ = 1.5f * plucks;
     pluck_decay_ = plucks > 0.0f ? expf(-1.0f / (0.06f * powf(12.0f, plucks) * sample_rate_)) : 0.0f;
     output_k_ = 0.3f * powf(10.0f, (-12.0f + 48.0f * effects_[FORMANT_OUTPUT_DRIVE]) / 20.0f);
+    sub_square_ = effects_[FORMANT_SUB_SQUARE] > 0.5f;
+    sub_level_ = 2.0f * effects_[FORMANT_SUBHARMONIC] * (sub_square_ ? 0.7071f : 1.0f);
     inverse_output_k_ = 1.0f / std::min(output_k_, 1.0f);
+  }
+
+  // The subharmonic's sine: its phase folded to within a quarter turn of 0,
+  // then Taylor's series (within about 2e-4).
+  float SubSine() const {
+    float x = 2.0f * float(M_PI) * (sub_phase_ < 0.5f ? sub_phase_ : sub_phase_ - 1.0f);
+    if (x > 0.5f * float(M_PI)) x = float(M_PI) - x;
+    if (x < -0.5f * float(M_PI)) x = -float(M_PI) - x;
+    const float x2 = x * x;
+    return x * (1.0f + x2 * (-1.0f / 6.0f + x2 * (1.0f / 120.0f + x2 * (-1.0f / 5040.0f))));
+  }
+
+  // The subharmonic's square, its edges band-limited (polyBLEP).
+  static float Blep(float t, float dt) {
+    if (t < dt) {
+      t /= dt;
+      return t + t - t * t - 1.0f;
+    } else if (t > 1.0f - dt) {
+      t = (t - 1.0f) / dt;
+      return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+  }
+  float SubSquare() const {
+    float half = sub_phase_ + 0.5f;
+    if (half >= 1.0f) half -= 1.0f;
+    return (sub_phase_ < 0.5f ? 1.0f : -1.0f) + Blep(sub_phase_, sub_increment_) -
+        Blep(half, sub_increment_);
   }
 
   static float Smooth(float x) {
@@ -530,6 +582,8 @@ class FormantFilter {
   float drive_q_scale_;
   float drive_gain_[2], inverse_drive_gain_[2];
   float pluck_level_, pluck_decay_;
+  bool sub_square_;
+  float sub_level_;
   float output_k_, inverse_output_k_;
 
   Resonator resonator_[2][2];  // F1's and F2's, two in series each.
@@ -566,6 +620,9 @@ class FormantFilter {
   float pluck_amplitude_[2];
   float voice_peak_;
   float pluck_gain_;
+
+  float sub_phase_, sub_increment_;
+  float sub_gain_;  // UpdateGains()'s.
 
   float output_power_, output_peak_, clipped_power_;
   float output_drive_, output_undrive_, makeup_;

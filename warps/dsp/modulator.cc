@@ -71,35 +71,40 @@ const float kChannelNoiseGain = 3.9f;
 
 // VOICE_MODEL_FORMANT_FILTER: the formant filter's effects (FormantEffect)
 // over the variation. Within kFormantNoon of noon, none: the talking filter.
-// Counterclockwise, each rises linearly to kFormantDirty at the knob's end;
-// clockwise, to kFormantPretty at kFormantPrettyEnd of the way, after which the
-// output drive alone rises to full. Adam's endpoints (2026-11-08), found by ear
-// with a slider for each effect: "This one gets dirty" and "This one gets
-// weirdly pretty", with "a little bit of turn at the end where the overdrive
-// goes to max, in case I want to blow it out".
+// Each side, each effect rises linearly to its end's amount at kFormantEnd of
+// the way (kFormantDirty counterclockwise, kFormantPretty clockwise), after
+// which the output drive alone rises to full. Adam's endpoints (2026-11-08),
+// found by ear with a slider for each effect: "This one gets dirty" and "This
+// one gets weirdly pretty", with "a little bit of turn at the end where the
+// overdrive goes to max, in case I want to blow it out" (at both ends since
+// 2026-11-09). The subharmonic (2026-11-09): a square two octaves down on the
+// dirty side, a sine an octave down on the pretty side.
 const float kFormantNoon = 0.025f;
-const float kFormantPrettyEnd = 0.9f;
+const float kFormantEnd = 0.9f;
 // Smear, stepped, grid, bit errors, overtones, harmonic jumps, resonator
-// drive, sines, plucks, output drive.
+// drive, sines, plucks, output drive, subharmonic.
 const float kFormantDirty[FORMANT_EFFECT_LAST] = {
-    0.145f, 0.972f, 0.970f, 0.944f, 0.863f, 0.892f, 1.0f, 0.241f, 0.249f, 0.570f };
+    0.145f, 0.972f, 0.970f, 0.944f, 0.863f, 0.892f, 1.0f, 0.241f, 0.249f, 0.570f, 0.3f };
 const float kFormantPretty[FORMANT_EFFECT_LAST] = {
-    0.373f, 0.159f, 0.147f, 1.0f, 1.0f, 1.0f, 0.169f, 1.0f, 0.604f, 0.350f };
+    0.373f, 0.159f, 0.147f, 1.0f, 1.0f, 1.0f, 0.169f, 1.0f, 0.604f, 0.350f, 0.5f };
 
 // The formant filter's effects at the variation.
 static void FormantEffects(float variation, float* effects) {
   const float half = 0.5f - kFormantNoon;
   const float ccw = (half - variation) / half;
   const float cw = (variation - 0.5f - kFormantNoon) / half;
-  for (int i = 0; i < FORMANT_EFFECT_LAST; ++i) {
-    effects[i] = ccw > 0.0f ? min(ccw, 1.0f) * kFormantDirty[i]
-        : cw > 0.0f ? min(cw / kFormantPrettyEnd, 1.0f) * kFormantPretty[i]
-        : 0.0f;
+  const bool dirty = ccw > 0.0f;
+  const float turn = dirty ? ccw : max(cw, 0.0f);  // Of the side, 0 to 1.
+  const float* end = dirty ? kFormantDirty : kFormantPretty;
+  for (int i = 0; i < FORMANT_SUB_SQUARE; ++i) {
+    effects[i] = min(turn / kFormantEnd, 1.0f) * end[i];
   }
-  if (cw > kFormantPrettyEnd) {
-    const float blow_out = min((cw - kFormantPrettyEnd) / (1.0f - kFormantPrettyEnd), 1.0f);
+  if (turn > kFormantEnd) {
+    const float blow_out = min((turn - kFormantEnd) / (1.0f - kFormantEnd), 1.0f);
     effects[FORMANT_OUTPUT_DRIVE] += blow_out * (1.0f - effects[FORMANT_OUTPUT_DRIVE]);
   }
+  effects[FORMANT_SUB_SQUARE] = dirty ? 1.0f : 0.0f;
+  effects[FORMANT_SUB_TWO_OCTAVES] = dirty ? 1.0f : 0.0f;
 }
 
 // A change of voice model (or to or from the knob's freeze): one engine or
