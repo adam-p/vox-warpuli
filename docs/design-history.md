@@ -93,6 +93,8 @@ Fork cf9e9b9 (2026-11-09): the firmware builds with `-ffp-contract=off`, separat
 
 Not done, waiting on a listen: the formant filter zone runs the order-40 synthesis lattice (24% of its interrupt at the pretty end) only for `vocoder_power_`, the level the leveler, plucks and subharmonic follow; a cheaper level would change the sound.
 
+The choir's digital effect on the formant filter, prototype only (2026-11-09; pretty-end prototype page v3): "Maybe add the choir distortion to the current format timbre prototype." Three sliders, `choir stutter`, `choir carrier rate` and `choir output rate`, run `Swarm`'s code at both ends of Timbre, rising with the square of the turn as the other effects do; 1 is the depth the choir reaches at its knob's ends, 0 (the default) is off and sample-identical to the firmware.
+
 ### Smear (not built)
 
 The voice's formants slowed, 20 ms to 4 s. Consonants needed four versions to stop bursting and hissing (the smeared filter carrying the consonant's power into the lagging vowel's resonances, up to 26 dB too loud). Adam: needs more play; feels "more like an axis on other modes than a zone" ("too bad we don't have more knobs").
@@ -108,6 +110,8 @@ From the "swarm chords" prototype: the carrier a chord of up to three notes, eac
 ### Channel vocoder
 
 Stock Warps' 20-band vocoder ported to 32 kHz as a zone. Version 1: inaudible low in the zone, painfully loud high (stock's formant shift squeezes the band spacing and piles a downward shift's levels under the carrier's fundamental). Fixed by holding the moved levels to the bands' own power, then by the fork's own shift (band levels moved by up to an octave). A harsh buzz at fast release (envelopes beating at the voice's pitch) fixed by smoothing the envelopes at 30 Hz and low-passing the output at 8 kHz; the release extended to 8 octaves. A swarm carrier "helps a lot", a darker shelf "maybe slightly better": "I think it's good now". Adam "kind of likes it; reverb-y", distinct from the LPC vocoder's "vibraphone-like" sound.
+
+- **Level** (fork 15cbd68, 2026-11-09): "Vocoder section is louder than others, I think", with a saw and the pitch following, against the channel vocoder. Measured on four recordings at Timbre 0 to 0.75, the LPC vocoder was 3.2 dB louder on average (-1.0 to +6.8 dB by recording); the channel vocoder's limiter pre-gain went from stock's 1.4 to 2.0, leaving the average +0.08 dB (-4.1 to +3.7). The pre-gain rather than the trim after the limiter, so that the limiter still holds the output under full scale.
 
 ### Whisper
 
