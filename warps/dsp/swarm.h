@@ -46,12 +46,17 @@
 // rendered four at a time in registers, with Oscillator's low-pass once on
 // their sum.
 //
-// The digital effect, over its amount: stutter (see Stutter()); from a tenth
-// of the way the carrier's sample rate, from kCarrierRateTop down to three
-// times the carrier's frequency, then twice it over the last 12% (held
-// without anti-aliasing); from halfway the output's, from kOutputRateTop down
-// to kOutputRateBottom on the square of its amount (held, then low-passed at
-// half the rate, since the held samples' images above it are a harsh noise).
+// The digital effect, over its amount (at most kMaxDigital, at the knob's
+// ends): stutter (see Stutter()); from a tenth of the way the carrier's
+// sample rate, from kCarrierRateTop down towards three times the carrier's
+// frequency (reached at kCarrierRateCurve; held without anti-aliasing); from
+// halfway the output's, from kOutputRateTop towards kOutputRateBottom on the
+// square of its amount (held, then low-passed at half the rate, since the
+// held samples' images above it are a harsh noise). At the full amount the
+// choir "just kind of disappears" (Adam, 2026-11-09: the carrier's rate fell
+// to twice its frequency and the output's to 2 kHz, the level 3 dB down and
+// the spectral centroid halved): kMaxDigital stops short, at about 3.5 times
+// the carrier's frequency and 5.8 kHz.
 // Both rates are whole multiples of the carrier's frequency (see
 // HarmonicRate()). The carrier's sample rate and the phaser act on the
 // carrier; the output's sample rate and the stutter on the vocoder's output.
@@ -134,7 +139,8 @@ class Swarm {
     s.drift = kDrift * join;
     s.up = Clamp((v - 0.7f) / 0.04f);
     s.down = Clamp((v - 0.74f) / 0.04f);
-    float digital = clockwise ? Clamp((v - 0.82f) / 0.18f) : Clamp((0.45f - v) / 0.45f);
+    float digital = kMaxDigital *
+        (clockwise ? Clamp((v - 0.82f) / 0.18f) : Clamp((0.45f - v) / 0.45f));
     float phaser = clockwise ? Clamp((v - 0.78f) / 0.04f) : 0.0f;
     s.phaser = std::min(1.0f, phaser / 0.2f) * (1.0f - 0.5f * digital);
     s.phaser_feedback = kMaxPhaserFeedback * Clamp((phaser - 0.2f) / 0.8f) *
@@ -271,14 +277,11 @@ class Swarm {
 
     carrier_rate_ = sample_rate_;
     if (periodic && s.carrier_amount > 0.0f) {
-      // Down to three times the carrier's frequency, exponentially, then
-      // twice it, the most destructive, over the last 12%.
+      // Down towards three times the carrier's frequency, exponentially.
       float carrier_hz = oscillator.midi_to_increment(note) * sample_rate_;
       float top = std::max(3.0f, kCarrierRateTop / carrier_hz);
       carrier_rate_ = HarmonicRate(
-          s.carrier_amount >= 0.88f
-              ? 2.0f * carrier_hz
-              : carrier_hz * top * powf(3.0f / top, s.carrier_amount / 0.88f),
+          carrier_hz * top * powf(3.0f / top, s.carrier_amount / kCarrierRateCurve),
           carrier_hz);
     }
     carrier_hold_.Process(carrier, carrier_rate_ / sample_rate_, size);
@@ -337,7 +340,9 @@ class Swarm {
   static constexpr float kSpread = 60.0f;
   static constexpr float kDrift = 15.0f;
   static constexpr float kMaxPhaserFeedback = 0.75f;
+  static constexpr float kMaxDigital = 0.85f;
   static constexpr float kCarrierRateTop = 8000.0f;
+  static constexpr float kCarrierRateCurve = 0.88f;
   static constexpr float kOutputRateTop = 16000.0f;
   static constexpr float kOutputRateBottom = 2000.0f;
 
