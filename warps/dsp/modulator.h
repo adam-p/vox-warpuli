@@ -296,6 +296,8 @@ class Modulator {
   float comb_[kCombSize];
   int32_t comb_write_;
   uint32_t noise_state_;
+  float fry_phase_;     // VOICE_MODEL_WHISPER's fry: the bursts'.
+  float fry_envelope_;
   float sample_rate_;
   // The freeze switch's wander (see kWanderSeconds).
   float wander_reference_;  // The position when it last moved.

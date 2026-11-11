@@ -233,12 +233,15 @@ class LpcAnalyzer {
       float fractional = position - integral;
       resampled[i] = history[integral] + (history[integral + 1] - history[integral]) * fractional;
     }
-    float windowed[window];
+    // Pre-emphasized and windowed in place (each sample reads only itself and
+    // the next): the stack holds one window, not two.
+    float* windowed = resampled;
     float power = 0.0f;
     for (int i = 0; i < window; ++i) {
-      windowed[i] = (resampled[i + 1] - 0.95f * resampled[i]) * window_[i];
-      float x = resampled[i + 1] * window_[i];
+      const float next = resampled[i + 1];
+      float x = next * window_[i];
       power += x * x;
+      windowed[i] = (next - 0.95f * resampled[i]) * window_[i];
     }
     // Four lags at a time, and the last four to seven together.
     float r[kMaxOrder + 1] = { 0.0f };
@@ -372,6 +375,11 @@ class LpcVocoder {
     float formant_period = 160.0f;  // The note's period, in samples, whose
                                     // harmonics the formant filter's
                                     // overtones and plucks take.
+    // The whisper's: other whisperers, the voice's frames from up to 370 ms
+    // ago on noise of their own, joining one after another (0 to 1); the
+    // envelope following the voice slowly, 20 ms to 2 s (0 to 1).
+    float crowd = 0.0f;
+    float smear = 0.0f;
   };
 
   void Init(float sample_rate, int modulator_order, int carrier_order,
@@ -413,6 +421,20 @@ class LpcVocoder {
     de_emphasis_state_ = 0.0f;
     tone_state_ = 0.0f;
     noise_state_ = 12345;
+    crowd_write_ = crowd_count_ = 0;
+    for (int v = 0; v < kCrowdVoices; ++v) {
+      CrowdVoice& voice = crowd_[v];
+      std::fill(voice.k, voice.k + kCrowdOrder + 1, 0.0f);
+      std::fill(voice.state, voice.state + kCrowdOrder + 1, 0.0f);
+      std::fill(voice.whiten_state, voice.whiten_state + kCrowdWhitenOrder + 1, 0.0f);
+      voice.previous_gain = voice.gain = voice.pre_emphasis = voice.de_emphasis = 0.0f;
+      voice.noise = 54321u * (v + 1);
+      voice.active = false;
+    }
+    std::fill(smeared_k_, smeared_k_ + kMaxOrder + 1, 0.0f);
+    smeared_power_ = 0.0f;
+    smear_makeup_ = 1.0f;
+    smearing_ = false;
     position_ = 0;
     collecting_ = 0;
     analysis_slot_ = 0;
@@ -438,6 +460,14 @@ class LpcVocoder {
   void Process(const float* modulator, const float* carrier, float* out, size_t size,
                const Settings& s) {
     const float tone_coefficient = 1.0f - expf(-2.0f * float(M_PI) * s.tone_hz / sample_rate_);
+    // The smear: the frames followed with a time constant of 20 ms to 2 s.
+    float smear_sample = 1.0f;
+    float smear_sub_block = 1.0f;
+    if (s.smear > 0.0f) {
+      const float smear_samples = 0.02f * Pow2(6.643856f * s.smear) * sample_rate_;
+      smear_sample = 1.0f - expf(-1.0f / smear_samples);
+      smear_sub_block = 1.0f - expf(-float(kCoefficientSubBlock) / smear_samples);
+    }
     for (size_t n = 0; n < size; ++n) {
       hop_modulator_[collecting_][position_] = modulator[n];
       hop_carrier_[collecting_][position_] = carrier[n];
@@ -463,11 +493,24 @@ class LpcVocoder {
           modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
         }
         if (s.formant_filter) TuneFormants(t_k, s);
+        if (s.smear > 0.0f) {
+          if (!smearing_) std::copy(modulator_k_, modulator_k_ + modulator_order_ + 1, smeared_k_);
+          SmearCoefficients(smear_sub_block);
+        }
+        smearing_ = s.smear > 0.0f;
+        if (s.crowd > 0.0f) CrowdCoefficients(t_k);
       }
       float t = (position_ + 1.0f) / kHop;
       float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
       float carrier_rms = Lerp(carrier_previous_.rms, carrier_current_.rms, t);
       float modulator_gain = Lerp(previous_.gain, current_.gain, t);
+      if (s.smear > 0.0f) {
+        // In power, so that pauses do not take away from the level.
+        smeared_power_ += smear_sample * (modulator_gain * modulator_gain - smeared_power_);
+        modulator_gain = sqrtf(smeared_power_) * smear_makeup_;
+      } else {
+        smeared_power_ = modulator_gain * modulator_gain;
+      }
       float noise_amount = s.sibilance * Lerp(previous_.noise, current_.noise, t);
 
       // 1. Whiten the carrier into a flat excitation at the carrier's own
@@ -493,9 +536,13 @@ class LpcVocoder {
 
       // 3. Shape with the modulator's envelope, then undo pre-emphasis; or,
       // for the formant filter, with two resonators.
-      float y = Synthesize(e * modulator_gain, modulator_k_);
+      float y = Synthesize(e * modulator_gain, s.smear > 0.0f ? smeared_k_ : modulator_k_);
       de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
       float voice = de_emphasis_state_;
+      if (s.crowd > 0.0f) {
+        voice = CrowdVoices(voice, t, carrier_rms, whitening_gain * kExcitationGain * s.excitation_trim,
+                            s.whiten_carrier, s.crowd);
+      }
       if (s.formant_filter) voice = formant_filter_.Process(e * modulator_gain, voice);
 
       // 4. Tone: first-order high shelf. Whitening removed the carrier's own
@@ -635,6 +682,7 @@ class LpcVocoder {
     if (s.formant_filter) {
       formant_filter_.Hop(current_.rms, current_.noise < 0.5f, current_.formant_hz);
     }
+    PushCrowdFrame();
     analysis_formant_shift_ = s.formant_shift;
     analysis_freeze_ = s.freeze;
     analysis_freeze_scan_ = s.freeze_scan;
@@ -972,6 +1020,119 @@ class LpcVocoder {
     float formant_amplitude[2];
   };
   ScanFrame scan_frames_[kScanFrames];
+
+  // The whisper's crowd (Settings::crowd): a ring of the frames played, and
+  // voices that play them again later, each on noise of its own.
+  static const int kCrowdVoices = 3;
+  static const int kCrowdFrames = 48;      // The longest delay and two.
+  static const int kCrowdWhitenOrder = 8;  // At least the carrier's order.
+  // The crowd's envelopes: the first kCrowdOrder of the voice's reflection
+  // coefficients, a model of that order of the same voice (Levinson's
+  // recursion builds each order on the last), with its own gain. Half the
+  // voice's order: each crowd voice costs half as much.
+  static const int kCrowdOrder = 20;
+  struct CrowdFrame {
+    int16_t k[kCrowdOrder];  // k[1..], at full scale 1.
+    float gain;
+  };
+  struct CrowdVoice {
+    float k[kCrowdOrder + 1];
+    float state[kCrowdOrder + 1];
+    float whiten_state[kCrowdWhitenOrder + 1];
+    float previous_gain, gain;
+    float pre_emphasis, de_emphasis;
+    uint32_t noise;
+    bool active;
+  };
+
+  void PushCrowdFrame() {
+    CrowdFrame& frame = crowd_frames_[crowd_write_];
+    const int order = std::min(modulator_order_, kCrowdOrder);
+    for (int i = 0; i < order; ++i) {
+      frame.k[i] = static_cast<int16_t>(current_.k[i + 1] * 32767.0f);
+    }
+    // The lower order's prediction error is larger by the stages left out.
+    float left_out = 1.0f;
+    for (int i = order + 1; i <= modulator_order_; ++i) {
+      left_out *= 1.0f - current_.k[i] * current_.k[i];
+    }
+    frame.gain = current_.gain / sqrtf(std::max(left_out, 1e-6f));
+    crowd_write_ = (crowd_write_ + 1) % kCrowdFrames;
+    crowd_count_ = std::min(crowd_count_ + 1, kCrowdFrames);
+  }
+
+  void CrowdCoefficients(float t_k) {
+    // Hops: 150, 250 and 370 ms.
+    static const int kDelays[kCrowdVoices] = { 18, 31, 46 };
+    const int order = std::min(modulator_order_, kCrowdOrder);
+    for (int v = 0; v < kCrowdVoices; ++v) {
+      CrowdVoice& voice = crowd_[v];
+      voice.active = crowd_count_ >= kDelays[v] + 2;
+      if (!voice.active) continue;
+      const CrowdFrame& a = crowd_frames_[(crowd_write_ - 2 - kDelays[v] + 2 * kCrowdFrames) % kCrowdFrames];
+      const CrowdFrame& b = crowd_frames_[(crowd_write_ - 1 - kDelays[v] + 2 * kCrowdFrames) % kCrowdFrames];
+      for (int i = 1; i <= order; ++i) {
+        voice.k[i] = Lerp(a.k[i - 1], b.k[i - 1], t_k) * (1.0f / 32767.0f);
+      }
+      voice.previous_gain = a.gain;
+      voice.gain = b.gain;
+    }
+  }
+
+  // The voice and the crowd's, the voices joining one after another over the
+  // amount, at the voice's power (each on noise of its own: uncorrelated).
+  // Each voice's noise, at the carrier's level, goes the carrier's way
+  // (pre-emphasis, whitening, its gain), so that its excitation has the
+  // voice's tilt: white noise came out 7 dB louder.
+  float CrowdVoices(float voice, float t, float carrier_rms, float excitation_gain, bool whiten,
+                    float amount) {
+    const int order = std::min(modulator_order_, kCrowdOrder);
+    const int whiten_order = std::min(carrier_order_, kCrowdWhitenOrder);
+    float sum = voice;
+    float power = 1.0f;
+    for (int v = 0; v < kCrowdVoices; ++v) {
+      CrowdVoice& c = crowd_[v];
+      const float g = std::max(0.0f, std::min(1.0f, amount * 4.0f - v));
+      if (g <= 0.0f || !c.active) continue;
+      c.noise = c.noise * 1664525u + 1013904223u;
+      const float x = (float(c.noise >> 8) / 16777216.0f - 0.5f) * 3.4641f * carrier_rms;
+      const float pre_emphasized = x - 0.95f * c.pre_emphasis;
+      c.pre_emphasis = x;
+      const float excitation = excitation_gain *
+          (whiten ? AnalysisLattice(pre_emphasized, carrier_k_, whiten_order, c.whiten_state) : x);
+      const float y = SynthesisLattice(excitation * Lerp(c.previous_gain, c.gain, t), c.k, order, c.state);
+      c.de_emphasis = y + 0.95f * c.de_emphasis;
+      sum += g * c.de_emphasis;
+      power += g * g;
+    }
+    return sum / sqrtf(power);
+  }
+
+  // The smear's coefficients follow the frames'. A slowed envelope is flatter,
+  // so quieter for the same gain: made up by the ratio of the two filters'
+  // power gains for white noise, 1 / prod(1 - k^2), so that frames that do
+  // not change (the freeze switch) are not made louder.
+  void SmearCoefficients(float coefficient) {
+    float smeared = 1.0f;
+    float target = 1.0f;
+    for (int i = 1; i <= modulator_order_; ++i) {
+      smeared_k_[i] += coefficient * (modulator_k_[i] - smeared_k_[i]);
+      smeared *= 1.0f - smeared_k_[i] * smeared_k_[i];
+      target *= 1.0f - modulator_k_[i] * modulator_k_[i];
+    }
+    smear_makeup_ = std::min(kMostSmearMakeup, sqrtf(smeared / std::max(target, 1e-12f)));
+  }
+
+  static constexpr float kMostSmearMakeup = 4.0f;  // 12 dB.
+
+  CrowdFrame crowd_frames_[kCrowdFrames];
+  int crowd_write_;
+  int crowd_count_;
+  CrowdVoice crowd_[kCrowdVoices];
+  float smeared_k_[kMaxOrder + 1];
+  float smeared_power_;
+  float smear_makeup_;
+  bool smearing_;
   int scan_write_;
   int scan_count_;
   float scan_position_;       // In the ring, as played.

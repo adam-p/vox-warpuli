@@ -121,7 +121,7 @@ void Ui::Poll() {
         // colour, some with the variation: the vocoder green, dimming as the
         // ring modulation rises; the channel vocoder orange; the choir magenta;
         // the chords violet; the formant filter white; the whisper cyan,
-        // brightening as it becomes pitched. The freeze switch pulses it.
+        // brightening as its comb makes it pitched. The freeze switch pulses it.
         const Parameters& p = modulator_->parameters();
         uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
         const uint8_t shift = p.freeze_switch && (system_clock.milliseconds() & 1023) < 512 ? 2 : 0;
@@ -148,7 +148,12 @@ void Ui::Poll() {
               set_main(255, 255, 255);
               break;
             case VOICE_MODEL_WHISPER:
-              set_main(0, 64 + variation * 3 / 4, 64 + variation * 3 / 4);
+              {
+                // Brightening with the comb, clockwise of the noon band
+                // (0.54, 138 of 255).
+                const uint8_t comb = variation > 138 ? (variation - 138) * 255 / 117 : 0;
+                set_main(0, 64 + comb * 3 / 4, 64 + comb * 3 / 4);
+              }
               break;
           }
         }

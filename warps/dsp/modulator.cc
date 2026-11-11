@@ -207,6 +207,25 @@ const float kLowNoteSemitonesPerSemitone = 0.5f;
 const float kMaxCombFeedback = 0.98f;
 const float kWhisperGain = 3.5f;
 const float kWhisperTone = 0.5f;
+// Its Timbre (2026-11-09; of the old, the comb alone over the whole knob:
+// "Probably the full range of Timbre should be on half a turn and we find
+// something else for the other half"). Within kWhisperNoon of noon the plain
+// whisper; clockwise the comb's whole range; counterclockwise, with the turn
+// to kWhisperCurve, the crowd, the fry and the smear (see LpcVocoder's
+// Settings and RenderWhisper()) to Adam's amounts, found with a slider each.
+const float kWhisperNoon = 0.04f;
+const float kWhisperCurve = 0.7071f;
+const float kWhisperCrowd = 0.594f;
+const float kWhisperFry = 0.501f;
+const float kWhisperSmear = 0.5f;
+
+// The whisper's Timbre: the comb's share and the counterclockwise effects'.
+static void WhisperTimbre(float variation, float* comb, float* effects) {
+  const float half = 0.5f - kWhisperNoon;
+  const float ccw = max((half - variation) / half, 0.0f);
+  *comb = max((variation - 0.5f - kWhisperNoon) / half, 0.0f);
+  *effects = ccw > 0.0f ? Pow2(max(-10.0f, kWhisperCurve * Log2(ccw))) : 0.0f;
+}
 // The output, to the other zones' loudness (it was 3 to 5 dB louder on speech).
 const float kWhisperTrim = 0.7f;
 
@@ -230,6 +249,7 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   channel_vocoder_->Init(sample_rate);
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
+  fry_phase_ = fry_envelope_ = 0.0f;
   noise_state_ = 1;
   ring_cos_ = 1.0f;
   ring_sin_ = 0.0f;
@@ -412,6 +432,12 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   if (model == VOICE_MODEL_FORMANT_FILTER) {
     settings.formant_period = 1.0f / oscillator_.midi_to_increment(note);
   }
+  if (model == VOICE_MODEL_WHISPER) {
+    float comb, effects;
+    WhisperTimbre(parameters_.variation, &comb, &effects);
+    settings.crowd = effects * kWhisperCrowd;
+    settings.smear = effects * kWhisperSmear;
+  }
   // The channel vocoder makes its own voice; the LPC vocoder only collects
   // the hops, for the pitch tracker.
   const bool channel = model == VOICE_MODEL_CHANNEL_VOCODER && !active_freeze_;
@@ -541,7 +567,21 @@ void Modulator::RenderWhisper(float note, bool tone, float* carrier,
   // linear interpolation, at the internal oscillators' level: the comb's
   // power gain for white noise is 1 / (1 - feedback^2). With tone, the
   // internal carrier (in carrier and aux_output) under it, at kWhisperTone.
-  float feedback = kMaxCombFeedback * parameters_.variation;
+  // The fry: the noise in bursts at the pitch, down to three octaves under it,
+  // shorter, and some skipped; the bursts' level made up for their duty, and
+  // by 6.8 dB more at full (as measured, K-weighted, on fortuneteller).
+  float comb, effects;
+  WhisperTimbre(parameters_.variation, &comb, &effects);
+  float feedback = kMaxCombFeedback * comb;
+  const float fry = effects * kWhisperFry;
+  const float fry_increment = oscillator_.midi_to_increment(note) * Pow2(-3.0f * fry);
+  const float fry_period = 1.0f / fry_increment;
+  const float fry_burst = fry_period * (1.0f - 0.85f * fry);
+  const float fry_decay = expf(-1.0f / fry_burst);
+  const float fry_skip = 0.7f * fry * fry;
+  const float fry_duty = fry_burst / (2.0f * fry_period) *
+      (1.0f - expf(-2.0f * fry_period / fry_burst)) * (1.0f - fry_skip);
+  const float fry_gain = Pow2(fry * 6.8f / 6.0206f) / sqrtf(max(fry_duty, 0.03f));
   float period = 1.0f / oscillator_.midi_to_increment(note);
   while (period > kCombSize - 2) {
     period *= 0.5f;
@@ -554,6 +594,15 @@ void Modulator::RenderWhisper(float note, bool tone, float* carrier,
   for (size_t i = 0; i < size; ++i) {
     noise_state_ = noise_state_ * 1664525u + 1013904223u;
     float noise = (static_cast<float>(noise_state_ >> 8) / 16777216.0f - 0.5f) * 2.0f;
+    if (fry > 0.0f) {
+      fry_phase_ += fry_increment;
+      if (fry_phase_ >= 1.0f) {
+        fry_phase_ -= 1.0f;
+        if (stmlib::Random::GetFloat() >= fry_skip) fry_envelope_ = 1.0f;
+      }
+      noise *= (1.0f - fry) + fry * fry_envelope_ * fry_gain;
+      fry_envelope_ *= fry_decay;
+    }
     int32_t read = comb_write_ - delay;
     float a = comb_[read & (kCombSize - 1)];
     float b = comb_[(read - 1) & (kCombSize - 1)];
