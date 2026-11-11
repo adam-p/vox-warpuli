@@ -375,7 +375,7 @@ class LpcVocoder {
     float formant_period = 160.0f;  // The note's period, in samples, whose
                                     // harmonics the formant filter's
                                     // overtones and plucks take.
-    // The whisper's: other whisperers, the voice's frames from up to 370 ms
+    // The whisper's: other whisperers, the voice's frames from up to 280 ms
     // ago on noise of their own, joining one after another (0 to 1); the
     // envelope following the voice slowly, 20 ms to 2 s (0 to 1).
     float crowd = 0.0f;
@@ -1024,7 +1024,7 @@ class LpcVocoder {
   // The whisper's crowd (Settings::crowd): a ring of the frames played, and
   // voices that play them again later, each on noise of its own.
   static const int kCrowdVoices = 3;
-  static const int kCrowdFrames = 48;      // The longest delay and two.
+  static const int kCrowdFrames = 37;      // The longest delay and two.
   static const int kCrowdWhitenOrder = 8;  // At least the carrier's order.
   // The crowd's envelopes: the first kCrowdOrder of the voice's reflection
   // coefficients, a model of that order of the same voice (Levinson's
@@ -1062,8 +1062,9 @@ class LpcVocoder {
   }
 
   void CrowdCoefficients(float t_k) {
-    // Hops: 150, 250 and 370 ms.
-    static const int kDelays[kCrowdVoices] = { 18, 31, 46 };
+    // Hops: 110, 190 and 280 ms ("Reduce the crowd spread to 0.2": 0.66 of
+    // the prototype's 170, 290 and 425 ms).
+    static const int kDelays[kCrowdVoices] = { 14, 24, 35 };
     const int order = std::min(modulator_order_, kCrowdOrder);
     for (int v = 0; v < kCrowdVoices; ++v) {
       CrowdVoice& voice = crowd_[v];
