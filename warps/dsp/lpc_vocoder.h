@@ -435,6 +435,7 @@ class LpcVocoder {
     smeared_power_ = 0.0f;
     smear_makeup_ = 1.0f;
     smearing_ = false;
+    formant_level_gain_ = 1.0f;
     position_ = 0;
     collecting_ = 0;
     analysis_slot_ = 0;
@@ -492,7 +493,16 @@ class LpcVocoder {
         for (int i = 1; i <= modulator_order_; ++i) {
           modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
         }
-        if (s.formant_filter) TuneFormants(t_k, s);
+        if (s.formant_filter) {
+          TuneFormants(t_k, s);
+          // The lower order's prediction error is larger by the stages left
+          // out (see kCrowdOrder).
+          float left_out = 1.0f;
+          for (int i = kFormantLevelOrder + 1; i <= modulator_order_; ++i) {
+            left_out *= 1.0f - modulator_k_[i] * modulator_k_[i];
+          }
+          formant_level_gain_ = kFormantLevelTrim / sqrtf(std::max(left_out, 1e-6f));
+        }
         if (s.smear > 0.0f) {
           if (!smearing_) std::copy(modulator_k_, modulator_k_ + modulator_order_ + 1, smeared_k_);
           SmearCoefficients(smear_sub_block);
@@ -535,8 +545,12 @@ class LpcVocoder {
       e = Disperse(e, 0.75f * s.dispersion);
 
       // 3. Shape with the modulator's envelope, then undo pre-emphasis; or,
-      // for the formant filter, with two resonators.
-      float y = Synthesize(e * modulator_gain, s.smear > 0.0f ? smeared_k_ : modulator_k_);
+      // for the formant filter, with two resonators, the envelope's voice
+      // only for its level (the leveler's), so at kFormantLevelOrder.
+      float y = s.formant_filter
+          ? SynthesisLattice(e * modulator_gain * formant_level_gain_, modulator_k_,
+                             std::min(modulator_order_, kFormantLevelOrder), synth_state_)
+          : Synthesize(e * modulator_gain, s.smear > 0.0f ? smeared_k_ : modulator_k_);
       de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
       float voice = de_emphasis_state_;
       if (s.crowd > 0.0f) {
@@ -1028,9 +1042,21 @@ class LpcVocoder {
   static const int kCrowdWhitenOrder = 8;  // At least the carrier's order.
   // The crowd's envelopes: the first kCrowdOrder of the voice's reflection
   // coefficients, a model of that order of the same voice (Levinson's
-  // recursion builds each order on the last), with its own gain. Half the
-  // voice's order: each crowd voice costs half as much.
-  static const int kCrowdOrder = 20;
+  // recursion builds each order on the last), with its own gain. A quarter
+  // of the voice's order, for the CPU: at 40, with the swarm, the audio
+  // interrupt took 65% at the crowd's end; at 20, 52%, still solid yellow
+  // (Analyze over 6 ms) on the module.
+  static const int kCrowdOrder = 10;
+  // The formant filter's level reference (the vocoder's voice, for the
+  // leveler), likewise: a lot of yellow and some red on the module with the
+  // whole order.
+  static const int kFormantLevelOrder = 10;
+  // Its voice comes out louder than the whole order's (the lower order's
+  // envelope is smoother, and the de-emphasis weighs it differently): the
+  // formant filter 1.7 dB over the vocoder on fortuneteller, 0.9 dB on
+  // happy_birthday, so 1.3 dB down.
+  static constexpr float kFormantLevelTrim = 0.861f;
+  float formant_level_gain_;
   struct CrowdFrame {
     int16_t k[kCrowdOrder];  // k[1..], at full scale 1.
     float gain;
