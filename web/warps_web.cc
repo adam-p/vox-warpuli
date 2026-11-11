@@ -141,7 +141,10 @@ ShortFrame output[kBlockSize];
   X(formant_plucks, v.formant_filter_.effect(FORMANT_PLUCKS)) \
   X(formant_output_drive, v.formant_filter_.effect(FORMANT_OUTPUT_DRIVE)) \
   X(formant_subharmonic, v.formant_filter_.effect(FORMANT_SUBHARMONIC)) \
-  X(comb_feedback, kMaxCombFeedback * p.variation) \
+  X(comb_feedback, kMaxCombFeedback * whisper_comb) \
+  X(whisper_crowd, whisper_effects * kWhisperCrowd) \
+  X(whisper_fry, whisper_effects * kWhisperFry) \
+  X(whisper_smear, whisper_effects * kWhisperSmear) \
   X(comb_hz, kSampleRate / comb_period) \
   X(modulator_order, v.modulator_order_) \
   X(modulator_gain, v.current_.gain) \
@@ -282,6 +285,8 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
     comb_period *= 0.5f;
   }
   comb_period = std::max(comb_period, 2.0f);
+  float whisper_comb, whisper_effects;
+  WhisperTimbre(p.variation, &whisper_comb, &whisper_effects);
 
   int i = 0;
   DIAGNOSTICS(DIAGNOSTIC_VALUE)
