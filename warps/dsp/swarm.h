@@ -185,8 +185,8 @@ class Swarm {
     stutter_was_repeating_ = stutter_repeating_ = stutter_next_repeating_ = false;
   }
 
-  // carrier and aux_output hold the internal carrier at note, carrier at
-  // carrier_gain: adds the swarm's saws, holds the sum at one voice's level,
+  // carrier holds the internal carrier at note, at carrier_gain: adds the
+  // swarm's saws, holds the sum at one voice's level,
   // then applies the carrier's sample-rate reduction (only to a periodic
   // carrier: held noise is only louder, darker noise) and the phaser to
   // carrier. sum: a scratch buffer of size samples.
@@ -197,7 +197,6 @@ class Swarm {
       float carrier_gain,
       bool periodic,
       float* carrier,
-      float* aux_output,
       float* sum,
       size_t size) {
     // The unison group's power (the internal oscillator is 1), then the
@@ -271,7 +270,6 @@ class Swarm {
     float lp = lp_state_;
     for (size_t i = 0; i < size; ++i) {
       lp += lp_coefficient_ * (sum[i] - lp);
-      aux_output[i] = (aux_output[i] + lp) * scale;
       carrier[i] = (carrier[i] + lp * carrier_gain) * scale;
     }
     lp_state_ = lp;

@@ -87,11 +87,10 @@ class ModulatorInput {
     level_ *= power_ratio;
   }
 
-  // out: the input at gain; aux: the same, added. boost: the codec's analog
-  // boost is on. fade: the input's level before the gate, 0 to 1, reached
-  // linearly over the block.
+  // out: the input at gain. boost: the codec's analog boost is on. fade: the
+  // input's level before the gate, 0 to 1, reached linearly over the block.
   void Process(float gain, bool boost, float fade, const short* in, float* out,
-               float* aux, size_t in_stride, size_t size) {
+               size_t in_stride, size_t size) {
     stmlib::ParameterInterpolator gain_modulation(&gain_, gain, size);
     stmlib::ParameterInterpolator fade_modulation(&fade_, fade, size);
     const float threshold = boost ? kBoostedGateThreshold : kGateThreshold;
@@ -114,9 +113,7 @@ class ModulatorInput {
       } else {
         gate -= kGateClose * gate;
       }
-      s *= gate * gain_modulation.Next();
-      out[i] = s;
-      aux[i] += s;
+      out[i] = s * (gate * gain_modulation.Next());
     }
     previous_ = previous;
     level_ = level;
@@ -148,19 +145,17 @@ class SaturatingAmplifier {
   SaturatingAmplifier() { }
   ~SaturatingAmplifier() { }
   void Init() {
-    drive_ = 0.0f;
+    level_ = 0.0f;
   }
-  
+
   void Process(
       float drive,
       float limit,
       short* in,
       float* out,
-      float* out_raw,
       size_t in_stride,
       size_t size) {
-    // Process noise gate and compute raw output
-    stmlib::ParameterInterpolator drive_modulation(&drive_, drive, size);
+    // Process noise gate
     float level = level_;
     for (size_t i = 0; i < size; ++i) {
       float s = static_cast<float>(*in) / 32768.0f;
@@ -168,7 +163,6 @@ class SaturatingAmplifier {
       level += error * (error > 0.0f ? 0.1f: 0.0001f);
       s *= level <= 0.0001f ? (1.0f / 0.0001f) * level : 1.0f;
       out[i] = s;
-      out_raw[i] += s * drive_modulation.Next();
       in += in_stride;
     }
     level_ = level;
@@ -199,7 +193,6 @@ class SaturatingAmplifier {
 
  private:
   float level_;
-  float drive_;
   float post_gain_;
   float pre_gain_;
   float unclipped_gain_;
@@ -253,8 +246,7 @@ class Modulator {
   inline bool input_boost() const { return input_boost_; }
 
  private:
-  void RenderWhisper(float note, bool tone, float* carrier, float* aux_output,
-                     size_t size);
+  void RenderWhisper(float note, bool tone, float* carrier, size_t size);
   void RingModulate(float note, float* out, size_t size);
 
   bool bypass_;
@@ -317,7 +309,7 @@ class Modulator {
   // VOICE_MODEL_VOCODER's ring modulator: a sine as a rotating phasor.
   float ring_cos_;
   float ring_sin_;
-  float buffer_[4][kMaxBlockSize];
+  float buffer_[3][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);
 };

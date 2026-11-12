@@ -284,14 +284,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     return;
   }
   float* carrier = buffer_[0];
-  float* modulator = buffer_[1];
-  float* aux_output = buffer_[2];
-  float* main_output = buffer_[3];
-  
-  if (!parameters_.carrier_shape) {
-    fill(&aux_output[0], &aux_output[size], 0.0f);
-  }
-  
+  float* modulator = buffer_[1];  // The voice: also the aux output.
+  float* main_output = buffer_[2];
+
   // Convert audio inputs to float and apply gain, without saturation: the
   // vocoder soft-clips its own output.
   short* input_samples = &input->l;
@@ -300,8 +295,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         kExternalCarrierDrive,
         0.0f,
         input_samples,
-        buffer_[0],
-        aux_output,
+        carrier,
         2,
         size);
   }
@@ -311,8 +305,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       input_boost_,
       input_fade_,
       input_samples + 1,
-      buffer_[1],
-      aux_output,
+      modulator,
       2,
       size);
 
@@ -339,7 +332,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   const CarrierShape shape = static_cast<CarrierShape>(parameters_.carrier_shape);
 
-  // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
+  // The internal carriers.
   if (shape != CARRIER_SHAPE_EXTERNAL) {
     if (shape == CARRIER_SHAPE_SWARM || model == VOICE_MODEL_CHORDS) {
       // The chords zone's chord, each note voiced as the carrier; otherwise
@@ -351,10 +344,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
           oscillator_.midi_to_increment(note),
           model == VOICE_MODEL_CHORDS ? parameters_.variation : 0.0f,
           voice,
-          aux_output,
+          carrier,
           size);
       for (size_t i = 0; i < size; ++i) {
-        carrier[i] = aux_output[i] * kInternalCarrierGain;
+        carrier[i] *= kInternalCarrierGain;
       }
     } else {
       // Scale phase-modulation input.
@@ -365,10 +358,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
           shape == CARRIER_SHAPE_NOISE ? OSCILLATOR_SHAPE_NOISE : OSCILLATOR_SHAPE_SAW,
           note,
           internal_modulation_,
-          aux_output,
+          carrier,
           size);
       for (size_t i = 0; i < size; ++i) {
-        carrier[i] = aux_output[i] * carrier_gain;
+        carrier[i] *= carrier_gain;
       }
     }
     if (model == VOICE_MODEL_CHOIR) {
@@ -379,7 +372,6 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
           kInternalCarrierGain,
           shape != CARRIER_SHAPE_NOISE,
           carrier,
-          aux_output,
           swarm_sum_,
           size);
     } else if (swarm_shape.carrier_amount > 0.0f) {
@@ -390,7 +382,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
 
   if (model == VOICE_MODEL_WHISPER) {
     RenderWhisper(note, shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM,
-                  carrier, aux_output, size);
+                  carrier, size);
   }
 
   // The freeze switch's wander (see kWanderSeconds).
@@ -515,13 +507,12 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   model_change_countdown_ = max<int32_t>(0, model_change_countdown_ - static_cast<int32_t>(size));
 
-  // Convert back to integer and clip.
-  while (size--) {
-    output->l = Clip16(static_cast<int32_t>(*main_output * 32768.0f));
-    output->r = Clip16(static_cast<int32_t>(*aux_output * 16384.0f));
-    ++main_output;
-    ++aux_output;
-    ++output;
+  // Convert back to integer and clip. The aux output: the voice as the
+  // vocoder hears it (input 2 after Level 2's gain, the boost and the gate),
+  // at input 2's scale, soft-clipped, since Level 2 can raise it by 50 dB.
+  for (size_t i = 0; i < size; ++i) {
+    output[i].l = Clip16(static_cast<int32_t>(main_output[i] * 32768.0f));
+    output[i].r = Clip16(static_cast<int32_t>(SoftClip(modulator[i]) * 32767.0f));
   }
 }
 
@@ -561,12 +552,11 @@ void Modulator::SwitchBoost() {
   }
 }
 
-void Modulator::RenderWhisper(float note, bool tone, float* carrier,
-                              float* aux_output, size_t size) {
+void Modulator::RenderWhisper(float note, bool tone, float* carrier, size_t size) {
   // Uniform noise through a feedback comb filter at the note's period, with
   // linear interpolation, at the internal oscillators' level: the comb's
   // power gain for white noise is 1 / (1 - feedback^2). With tone, the
-  // internal carrier (in carrier and aux_output) under it, at kWhisperTone.
+  // internal carrier (in carrier) under it, at kWhisperTone.
   // The fry: the noise in bursts at the pitch, down to three octaves under it,
   // shorter, and some skipped; the bursts' level made up for their duty, and
   // by 6.8 dB more at full (as measured, K-weighted, on fortuneteller).
@@ -611,7 +601,6 @@ void Modulator::RenderWhisper(float note, bool tone, float* carrier,
     comb_write_ = (comb_write_ + 1) & (kCombSize - 1);
     float whisper = y * normalization;
     carrier[i] = whisper * kInternalCarrierGain * kWhisperGain + carrier[i] * tone_level;
-    aux_output[i] = whisper + aux_output[i] * tone_level;
   }
 }
 
