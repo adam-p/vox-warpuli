@@ -35,7 +35,7 @@ WEB = ROOT / 'web'
 OUT = ROOT / 'build' / 'web'
 # The built-in voices, from recordings/: speech; one pitch held; pitch all
 # over; Happy Birthday sung along with renders/sing_along's guide.
-VOICES = ['fortuneteller', 'flat', 'dynamic', 'happy_birthday', 'tobe']
+VOICES = ['fortuneteller', 'flat', 'dynamic', 'happy_birthday', 'tobe', 'vocadito_set']
 SCOOP_EMCC = Path.home() / 'scoop' / 'apps' / 'emscripten' / 'current' / 'upstream' / 'emscripten' / 'emcc.exe'
 
 SOURCES = [
