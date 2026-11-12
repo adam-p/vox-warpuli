@@ -51,6 +51,7 @@ class PitchTracker {
     frequency_ = 0.0f;
     pending_frequency_ = 0.0f;
     aperiodicity_ = 1.0f;
+    power_ = 0.0f;
     voiced_ = false;
     steady_hops_ = octave_hold_hops_ = 0;
   }
@@ -71,6 +72,7 @@ class PitchTracker {
     float power = 0.0f;
     for (int j = 0; j < kYinWindow; ++j) power += x[max_lag_ + j] * x[max_lag_ + j];
     power /= kYinWindow;
+    power_ = power;
 
     // Correlations sum x[j] * x[j + lag] over the window. The window is
     // kHopsPerWindow blocks of one decimated hop each; a block's correlations
@@ -214,6 +216,8 @@ class PitchTracker {
   bool voiced() const { return voiced_; }
   // Normalized difference at the chosen lag: 0 = periodic, 1 = noise.
   float aperiodicity() const { return aperiodicity_; }
+  // Mean square of the latest window, low-passed (kLowPassHz).
+  float power() const { return power_; }
 
  private:
   static const int kDecimation = 4;
@@ -273,6 +277,7 @@ class PitchTracker {
   float frequency_;
   float pending_frequency_;  // An octave jump awaiting the next hop; 0 if none.
   float aperiodicity_;
+  float power_;
   bool voiced_;
   int steady_hops_;       // Voiced hops in a row within kMaxStepRatio.
   int octave_hold_hops_;  // Hops in a row the octave hysteresis has held.

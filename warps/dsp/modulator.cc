@@ -266,11 +266,56 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   vocoder_.Init(sample_rate, kModulatorOrder, kCarrierOrder);
   pitch_tracker_.Init(sample_rate);
   tracked_note_.store(48.0f, memory_order_relaxed);
+  onset_valley_rms_ = 0.0f;
+  onset_refractory_ = 0;
+  onset_run_note_ = onset_note_ = 0.0f;
+  onset_steady_hops_ = 0;
+  onset_note_pending_ = true;
+  onset_.store(false, memory_order_relaxed);
+  trigger_countdown_ = 0;
+}
+
+void Modulator::DetectOnset() {
+  const float rms = sqrtf(pitch_tracker_.power());
+  if (onset_refractory_ > 0) --onset_refractory_;
+  onset_valley_rms_ = min(rms, onset_valley_rms_ * kOnsetValleyRise + 1e-6f);
+  const bool voiced = pitch_tracker_.voiced();
+  bool new_note = false;
+  if (voiced) {
+    const float note = 12.0f * log2f(pitch_tracker_.frequency());
+    if (fabsf(note - onset_run_note_) < kOnsetSteadySemitones) {
+      ++onset_steady_hops_;
+    } else {
+      onset_run_note_ = note;
+      onset_steady_hops_ = 1;
+    }
+    if (onset_note_pending_) {
+      // After a trigger by level, the note it starts, once held.
+      if (onset_steady_hops_ == kOnsetHeldHops) {
+        onset_note_ = onset_run_note_;
+        onset_note_pending_ = false;
+      }
+    } else if (onset_steady_hops_ == kOnsetSteadyHops &&
+               fabsf(onset_run_note_ - onset_note_) > kOnsetNoteStep) {
+      new_note = true;
+      onset_note_ = onset_run_note_;
+    }
+  } else {
+    onset_steady_hops_ = 0;
+  }
+  if (voiced && (rms > kOnsetRise * onset_valley_rms_ || new_note) &&
+      onset_refractory_ == 0) {
+    onset_refractory_ = kOnsetRefractoryHops;
+    onset_valley_rms_ = rms;
+    onset_note_pending_ = !new_note;
+    onset_.store(true, memory_order_release);
+  }
 }
 
 void Modulator::Analyze() {
   // Before the vocoder's analysis, which hands the hop back to Process().
   pitch_tracker_.Process(vocoder_.analysis_modulator_hop());
+  DetectOnset();
   if (pitch_tracker_.voiced()) {
     float note = 69.0f + 12.0f * log2f(pitch_tracker_.frequency() / 440.0f);
     tracked_note_.store(note, memory_order_relaxed);
@@ -515,12 +560,15 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   model_change_countdown_ = max<int32_t>(0, model_change_countdown_ - static_cast<int32_t>(size));
 
-  // Convert back to integer and clip.
+  // Convert back to integer and clip. The aux output: the syllable triggers.
+  if (onset_.exchange(false, memory_order_acquire)) {
+    trigger_countdown_ = static_cast<int32_t>(kTriggerSeconds * sample_rate_);
+  }
   while (size--) {
     output->l = Clip16(static_cast<int32_t>(*main_output * 32768.0f));
-    output->r = Clip16(static_cast<int32_t>(*aux_output * 16384.0f));
+    output->r = trigger_countdown_ > 0 ? 32767 : 0;
+    if (trigger_countdown_ > 0) --trigger_countdown_;
     ++main_output;
-    ++aux_output;
     ++output;
   }
 }
