@@ -163,10 +163,11 @@
       <button id="button" aria-label="Button: tap to freeze, double-tap for the pitch, hold for the next carrier"><span class="led" id="osc-led"></span></button>
       <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s: the next carrier, saw → swarm → noise → external (silent: input 1 unpatched); hold 10 s: calibration</span></div>
     </div>
-    <div class="direct" id="direct" aria-label="What the button does, as separate controls">
+    <div class="direct" id="direct" aria-label="What the button does, as separate controls, and the output played">
       <span>carrier</span><div class="options" id="carrier-options"></div>
       <span>pitch</span><div class="options" id="pitch-options"></div>
       <span>freeze</span><div class="options" id="freeze-options"></div>
+      <span>listen to</span><div class="options" id="listen-options"></div>
       <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
       <span>Level 1 CV</span><div class="cv"><input id="level-1-cv" type="range" min="-5" max="5" step="0.0833333" value="0" aria-label="Level 1 CV in volts, 1 V an octave"><span id="level-1-cv-value">0.00 V</span><button id="level-1-cv-zero">0 V</button></div>
     </div>
@@ -241,8 +242,9 @@
     <div class="meters">
       <span>input 2</span><div class="meter" id="m-input"><div class="rms"></div><div class="peak"></div></div><span id="m-input-text">–</span>
       <span>output</span><div class="meter" id="m-output"><div class="rms"></div><div class="peak"></div></div><span id="m-output-text">–</span>
+      <span>aux</span><div class="meter" id="m-aux"><div class="rms"></div><div class="peak"></div></div><span id="m-aux-text">–</span>
     </div>
-    <p class="help">Bars: RMS; line: peak; −60 to 0 dBFS; figures: RMS / peak dBFS. Clipped output samples: <span id="m-clipped">0</span>.</p>
+    <p class="help">Bars: RMS; line: peak; −60 to 0 dBFS; figures: RMS / peak dBFS. Output is the main output, aux the aux output (at half scale, as on the module). Clipped output samples: <span id="m-clipped">0</span>.</p>
   </section>
 
   <section aria-label="Voice">
@@ -255,7 +257,7 @@
     <canvas id="timeline" aria-label="The voice's waveform: drag across it to loop part of it, drag a loop's edge to move it, tap to jump"></canvas>
     <div class="loop"><span id="loop-text">–</span><button id="loop-whole" hidden>Whole voice</button></div>
     <div class="volume"><span>volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></div>
-    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9: the whole voice, or the part you drag across on its waveform (remembered for each voice). Built-in voices: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major; tobe, Hamlet’s “To be or not to be” spoken in a low voice (about 6 dB quieter than the others: Level 2 near 0.26); vocadito_set, four excerpts of solo singing from the <a href="https://zenodo.org/records/5578807">vocadito</a> dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein, CC BY 4.0): “Aloha ʻoe” at 0:00, “Love Me Tender” at 0:40, a Spanish song at 0:56 and a Tagalog song, lower, at 1:32. All CV inputs and input 1 are unpatched. The output is mono, in both ears.</p>
+    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9: the whole voice, or the part you drag across on its waveform (remembered for each voice). Built-in voices: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major; tobe, Hamlet’s “To be or not to be” spoken in a low voice (about 6 dB quieter than the others: Level 2 near 0.26); vocadito_set, four excerpts of solo singing from the <a href="https://zenodo.org/records/5578807">vocadito</a> dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein, CC BY 4.0): “Aloha ʻoe” at 0:00, “Love Me Tender” at 0:40, a Spanish song at 0:56 and a Tagalog song, lower, at 1:32. All CV inputs and input 1 are unpatched. The output is mono, in both ears: the main output, or the aux output (listen to, under the button).</p>
   </section>
 </main>
 
@@ -576,6 +578,24 @@
   choices('carrier-options', [['saw', 1], ['swarm', 2], ['noise', 3], ['external', 0]], 'carrier', () => d.carrier_shape);
   choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
   choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
+
+  // The output the page plays, mono (page only): the main output or the aux
+  // output, which carries the carrier.
+  let listenTo = store.get('listen', 'main');
+  const listenButtons = [['main output', 'main'], ['aux output', 'aux']].map(([text, value]) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      listenTo = value;
+      store.set('listen', value);
+      send({type: 'listen', value});
+      showListen();
+    });
+    $('listen-options').appendChild(b);
+    return {b, value};
+  });
+  const showListen = () => listenButtons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === listenTo)));
+  showListen();
 
   const setAlgorithmCv = (volts) => {
     $('algorithm-cv').value = volts;
@@ -1016,6 +1036,7 @@
     $('s-voicing').textContent = `${d.modulator_noise > 0.5 ? 'unvoiced' : 'voiced'} (noise ${d.modulator_noise.toFixed(2)}), RMS ${db(d.modulator_rms).toFixed(1)} dBFS`;
     meter('m-input', m.levels.inputRms, m.levels.inputPeak);
     meter('m-output', m.levels.outputRms, m.levels.outputPeak);
+    meter('m-aux', m.levels.auxRms, m.levels.auxPeak);
     clipped += m.levels.clipped;
     $('m-clipped').textContent = clipped;
     voicePosition = m.position;
@@ -1034,6 +1055,7 @@
       lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
     });
     if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}`);
+    lines.push(`listening to: the ${listenTo} output`);
     const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
     lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);
     lines.push(`Level 1 CV: ${signed(level1Cv, 2)} V, Algorithm CV: ${signed(Number($('algorithm-cv').value), 2)} V`);
@@ -1275,6 +1297,7 @@
         else if (m.type === 'error') setStatus(`firmware: ${m.message}`, true);
       };
       pots.forEach((v, i) => setPot(i, v));
+      send({type: 'listen', value: listenTo});
       await loadBuiltin();
       setPlaying(true);
       requestAnimationFrame(frame);

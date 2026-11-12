@@ -1,6 +1,6 @@
 // AudioWorkletProcessor running the Warps firmware build (warps.wasm) at its
-// 32 kHz, in 20-sample blocks, and resampling its main output to the audio
-// context's rate (cubic Hermite) when that is not 32 kHz.
+// 32 kHz, in 20-sample blocks, and resampling its main or aux output (mono) to
+// the audio context's rate (cubic Hermite) when that is not 32 kHz.
 //
 // Messages from the page: {type: 'pot', index, value} (0 Level 1, 1 Level 2,
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
@@ -11,12 +11,12 @@
 // modulator input), {type: 'loop', start, end} (the samples it loops, end
 // excluded; the whole voice until set), {type: 'seek', position} (a sample),
 // {type: 'play', playing}, {type: 'test', index, value} (a variant's test
-// control). To the page: {type: 'ready', tests} (the
-// variant's VARIANT_TESTS), then about 30 times a second
-// {type: 'state', diagnostics, modulatorK, levels, position}: diagnostics
-// by name (see DIAGNOSTICS in warps_web.cc), the current frame's reflection
-// coefficients k[1..order], and the input and output levels since the last
-// state.
+// control), {type: 'listen', value} ('main' or 'aux': the output played). To
+// the page: {type: 'ready', tests} (the variant's VARIANT_TESTS), then about
+// 30 times a second {type: 'state', diagnostics, modulatorK, levels,
+// position}: diagnostics by name (see DIAGNOSTICS in warps_web.cc), the
+// current frame's reflection coefficients k[1..order], and the levels of the
+// input and of both outputs since the last state.
 
 const kSampleRate = 32000;
 
@@ -37,6 +37,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.position = 0;
     this.loopStart = this.loopEnd = 0;
     this.playing = false;
+    this.listen = 'main';
     this.pending = [];  // Messages that arrive before the module is ready.
     this.step = kSampleRate / sampleRate;
     this.phase = 0;
@@ -89,6 +90,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
       case 'seek': this.position = Math.max(this.loopStart, Math.min(this.loopEnd - 1, message.position)); break;
       case 'play': this.playing = message.playing; break;
       case 'test': x.warps_set_test(message.index, message.value); break;
+      case 'listen': this.listen = message.value; break;
     }
   }
 
@@ -98,10 +100,10 @@ class WarpsProcessor extends AudioWorkletProcessor {
   }
 
   resetLevels() {
-    this.levels = {count: 0, inputPower: 0, inputPeak: 0, outputPower: 0, outputPeak: 0, clipped: 0};
+    this.levels = {count: 0, inputPower: 0, inputPeak: 0, outputPower: 0, outputPeak: 0, auxPower: 0, auxPeak: 0, clipped: 0};
   }
 
-  // The next 32 kHz sample of the main output.
+  // The next 32 kHz sample of the output listened to (this.listen).
   next() {
     const levels = this.levels;
     if (this.blockIndex === this.blockSize) {
@@ -121,13 +123,17 @@ class WarpsProcessor extends AudioWorkletProcessor {
       this.exports.warps_process();
       this.blockIndex = 0;
     }
-    const sample = this.output[2 * this.blockIndex++];
+    const sample = this.output[2 * this.blockIndex];
     const y = sample / 32768;
+    const aux = this.output[2 * this.blockIndex + 1] / 32768;
+    ++this.blockIndex;
     levels.count += 1;
     levels.outputPower += y * y;
     levels.outputPeak = Math.max(levels.outputPeak, Math.abs(y));
+    levels.auxPower += aux * aux;
+    levels.auxPeak = Math.max(levels.auxPeak, Math.abs(aux));
     if (sample >= 32767 || sample <= -32768) levels.clipped += 1;
-    return y;
+    return this.listen === 'aux' ? aux : y;
   }
 
   process(inputs, outputs) {
@@ -164,6 +170,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
         levels: {
           inputRms: Math.sqrt(l.inputPower / n), inputPeak: l.inputPeak,
           outputRms: Math.sqrt(l.outputPower / n), outputPeak: l.outputPeak, clipped: l.clipped,
+          auxRms: Math.sqrt(l.auxPower / n), auxPeak: l.auxPeak,
         },
         position: this.voice ? this.position / kSampleRate : 0,
       });
