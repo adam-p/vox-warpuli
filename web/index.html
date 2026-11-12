@@ -244,7 +244,7 @@
       <span>output</span><div class="meter" id="m-output"><div class="rms"></div><div class="peak"></div></div><span id="m-output-text">–</span>
       <span>aux</span><div class="meter" id="m-aux"><div class="rms"></div><div class="peak"></div></div><span id="m-aux-text">–</span>
     </div>
-    <p class="help">Bars: RMS; line: peak; −60 to 0 dBFS; figures: RMS / peak dBFS. Output is the main output, aux the aux output (at half scale, as on the module). Clipped output samples: <span id="m-clipped">0</span>.</p>
+    <p class="help">Bars: RMS; line: peak; −60 to 0 dBFS; figures: RMS / peak dBFS. Output is the main output, aux the aux output (your voice as the vocoder hears it, after Level 2). Clipped output samples: <span id="m-clipped">0</span>.</p>
   </section>
 
   <section aria-label="Voice">
@@ -580,7 +580,7 @@
   choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
 
   // The output the page plays, mono (page only): the main output or the aux
-  // output, which carries the carrier.
+  // output, which carries the voice.
   let listenTo = store.get('listen', 'main');
   const listenButtons = [['main output', 'main'], ['aux output', 'aux']].map(([text, value]) => {
     const b = document.createElement('button');
