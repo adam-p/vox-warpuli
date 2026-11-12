@@ -293,8 +293,9 @@ class Modulator {
   std::atomic<float> tracked_note_;
 
   // Syllable triggers on the aux output: at a hop whose level (the pitch
-  // tracker's window, low-passed at 1 kHz, so that sibilants barely count)
-  // is over kOnsetMinRms and 6 dB over the recent valley, as the formant
+  // tracker's window from 150 Hz to 1 kHz, PitchTracker::band_power(): so
+  // that sibilants barely count, nor rumble and air on the microphone) is
+  // over kOnsetMinRms and 6 dB over the recent valley, as the formant
   // filter's plucks; then none for about 100 ms, while the valley follows
   // the level up, so that the rest of the syllable's attack is the same
   // onset. Not only voiced hops: a low or creaky voice is often not voiced

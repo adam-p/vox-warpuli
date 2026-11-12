@@ -52,6 +52,16 @@ class PitchTracker {
     pending_frequency_ = 0.0f;
     aperiodicity_ = 1.0f;
     power_ = 0.0f;
+    {
+      const float w = tanf(3.14159265f * kBandLowHz / rate_);
+      const float norm = 1.0f / (1.0f + w / 0.7071f + w * w);
+      band_b0_ = norm;
+      band_a1_ = 2.0f * (w * w - 1.0f) * norm;
+      band_a2_ = (1.0f - w / 0.7071f + w * w) * norm;
+      band_z1_ = band_z2_ = 0.0f;
+      std::fill(hop_band_power_, hop_band_power_ + kHopsPerWindow, 0.0f);
+      band_power_ = 0.0f;
+    }
     voiced_ = false;
     steady_hops_ = octave_hold_hops_ = 0;
   }
@@ -61,11 +71,23 @@ class PitchTracker {
   void Process(const float* in) {
     std::copy(history_ + kDecimatedHop, history_ + kHistory, history_);
     float* out = history_ + kHistory - kDecimatedHop;
+    float hop_band_power = 0.0f;
     for (int i = 0; i < kHop; ++i) {
       float x = low_pass_.Process(in[i]);
-      if (phase_ == 0) *out++ = x;
+      if (phase_ == 0) {
+        *out++ = x;
+        // High-pass (transposed direct form II; b1 = -2 b0, b2 = b0).
+        float y = band_b0_ * x + band_z1_;
+        band_z1_ = -2.0f * band_b0_ * x - band_a1_ * y + band_z2_;
+        band_z2_ = band_b0_ * x - band_a2_ * y;
+        hop_band_power += y * y;
+      }
       phase_ = (phase_ + 1) % kDecimation;
     }
+    hop_band_power_[newest_block_] = hop_band_power / kDecimatedHop;
+    band_power_ = 0.0f;
+    for (int b = 0; b < kHopsPerWindow; ++b) band_power_ += hop_band_power_[b];
+    band_power_ /= kHopsPerWindow;
 
     // x[0..kYinWindow + max_lag_): the latest decimated samples.
     const float* x = history_ + kHistory - (kYinWindow + max_lag_);
@@ -218,6 +240,8 @@ class PitchTracker {
   float aperiodicity() const { return aperiodicity_; }
   // Mean square of the latest window, low-passed (kLowPassHz).
   float power() const { return power_; }
+  // The same, high-passed at kBandLowHz: the voice's, without rumble.
+  float band_power() const { return band_power_; }
 
  private:
   static const int kDecimation = 4;
@@ -278,6 +302,10 @@ class PitchTracker {
   float pending_frequency_;  // An octave jump awaiting the next hop; 0 if none.
   float aperiodicity_;
   float power_;
+  static constexpr float kBandLowHz = 150.0f;
+  float band_b0_, band_a1_, band_a2_, band_z1_, band_z2_;
+  float hop_band_power_[kHopsPerWindow];
+  float band_power_;
   bool voiced_;
   int steady_hops_;       // Voiced hops in a row within kMaxStepRatio.
   int octave_hold_hops_;  // Hops in a row the octave hysteresis has held.
