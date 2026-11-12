@@ -294,27 +294,14 @@ class Modulator {
 
   // Syllable triggers on the aux output: at a voiced hop (the pitch
   // tracker's) whose level is 6 dB over the recent valley, as the formant
-  // filter's plucks, or whose pitch has settled on a new note (steady within
-  // kOnsetSteadySemitones for kOnsetSteadyHops, more than kOnsetNoteStep from
-  // the last trigger's note: legato singing). A trigger by level takes as its
-  // note the first held for kOnsetHeldHops after it, since a sung note is
-  // often scooped into. Then none for about 100 ms. A pulse of
-  // kTriggerSeconds at full scale.
+  // filter's plucks, then none for about 100 ms. A pulse of kTriggerSeconds
+  // at full scale.
   static constexpr float kOnsetValleyRise = 1.06f;  // A hop.
   static constexpr float kOnsetRise = 2.0f;          // 6 dB.
-  static constexpr float kOnsetSteadySemitones = 0.5f;
-  static const int kOnsetSteadyHops = 4;             // 32 ms.
-  static const int kOnsetHeldHops = 10;              // 80 ms.
-  static constexpr float kOnsetNoteStep = 1.5f;      // Semitones.
   static const int kOnsetRefractoryHops = 12;        // About 100 ms.
   static constexpr float kTriggerSeconds = 0.005f;
-  // Analyze() side.
-  float onset_valley_rms_;
-  int onset_refractory_;
-  float onset_run_note_;   // The steady run's first note (semitones).
-  int onset_steady_hops_;
-  float onset_note_;       // The last trigger's.
-  bool onset_note_pending_;  // Until the last trigger's note settles.
+  float onset_valley_rms_;  // Analyze() side.
+  int onset_refractory_;    // Analyze() side.
   std::atomic<bool> onset_;  // Set by Analyze(), taken by Process().
   int32_t trigger_countdown_;  // Samples of the pulse left.
 
