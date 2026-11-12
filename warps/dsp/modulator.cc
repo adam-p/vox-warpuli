@@ -275,8 +275,9 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
 void Modulator::DetectOnset() {
   const float rms = sqrtf(pitch_tracker_.power());
   if (onset_refractory_ > 0) --onset_refractory_;
-  onset_valley_rms_ = min(rms, onset_valley_rms_ * kOnsetValleyRise + 1e-6f);
-  if (pitch_tracker_.voiced() &&
+  onset_valley_rms_ = onset_refractory_ > 0 ? max(rms, onset_valley_rms_)
+      : min(rms, onset_valley_rms_ * kOnsetValleyRise + 1e-6f);
+  if (rms > kOnsetMinRms &&
       rms > kOnsetRise * onset_valley_rms_ && onset_refractory_ == 0) {
     onset_refractory_ = kOnsetRefractoryHops;
     onset_valley_rms_ = rms;

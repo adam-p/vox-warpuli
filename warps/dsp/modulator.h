@@ -292,11 +292,15 @@ class Modulator {
   // by Process().
   std::atomic<float> tracked_note_;
 
-  // Syllable triggers on the aux output: at a voiced hop (the pitch
-  // tracker's) whose level is 6 dB over the recent valley, as the formant
-  // filter's plucks, then none for about 100 ms. A pulse of kTriggerSeconds
-  // at full scale.
+  // Syllable triggers on the aux output: at a hop whose level (the pitch
+  // tracker's window, low-passed at 1 kHz, so that sibilants barely count)
+  // is over kOnsetMinRms and 6 dB over the recent valley, as the formant
+  // filter's plucks; then none for about 100 ms, while the valley follows
+  // the level up, so that the rest of the syllable's attack is the same
+  // onset. Not only voiced hops: a low or creaky voice is often not voiced
+  // to the tracker. A pulse of kTriggerSeconds at full scale.
   static constexpr float kOnsetValleyRise = 1.06f;  // A hop.
+  static constexpr float kOnsetMinRms = 0.00316f;    // -50 dBFS.
   static constexpr float kOnsetRise = 2.0f;          // 6 dB.
   static const int kOnsetRefractoryHops = 12;        // About 100 ms.
   static constexpr float kTriggerSeconds = 0.005f;
