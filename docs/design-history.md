@@ -160,6 +160,11 @@ Noise replaces the carrier; Timbre a comb at the pitch, from whisper to pitched.
 - **Gate:** silences input 2 under -85 dBFS, since otherwise the vocoder played the carrier shaped by the converter's noise. Its tail (about 300 ms) left as is: "Let's not mess with the gate's tail."
 - **The codec's analog boost** (+10.5 dB above +20 dB of knob gain): a blip as it switched; a fade-and-settle switch still blipped on the module; removed (fork 42c3472), then restored after an A/B (fork 4070bff): "We stick with the boost build. It's cleaner, and whatever blip there might be isn't noticeable when there's actual input."
 
+## The outputs
+
+- **AC-coupled, both of them** (measured 2026-10-25 with a test firmware that wrote a pitch-CV-like level to the outputs, on the Mordax): "output 1: 0v, with a positive trigger-shaped blip when it goes green and an negative trigger-shaped blip when it goes red. output 2: Look identical to output 1." A step comes out as a blip that decays to 0 V, so neither output can carry pitch CV, gates or slow envelopes; short triggers come through. DC CV would need a second module.
+- **The Aux output** carries the carrier, as on stock Warps: the internal oscillator dry (following the voice with follow on), the swarm, the chords zone's chord, the choir's swarm, the whisper's noise and tone; with an external carrier, input 1 + input 2. At half scale, 6 dB under the main output.
+
 ## Freeze
 
 - **First freeze:** the knob fully clockwise held the voice's envelope, formant-shifted an octave up as the neighbouring whisper zone's end was: "usually just a boring tone".
