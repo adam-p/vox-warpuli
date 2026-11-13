@@ -113,7 +113,9 @@ const float kChannelSingingTrimDb = 5.0f;
 // literally the plucks) are maybe too much"): no harmonic jumps, and much
 // less of the plucks, the sines, the subharmonic and the overtones, for more
 // smear. The dirty end again (2026-11-09): less stepped, grid, bit errors,
-// jumps and output drive, with the choir's digital effect added.
+// jumps and output drive, with the choir's digital effect added; its stutter
+// (and with it the output's sample-rate reduction, which ran only with the
+// stutter) removed 2026-11-12 ("I don't love the static in the dirty end").
 const float kFormantNoon = 0.04f;  // 0.025 until 2026-11-09: hard to find.
 const float kFormantEnd = 0.9f;
 // Smear, stepped, grid, bit errors, overtones, harmonic jumps, resonator
@@ -133,15 +135,12 @@ const float kFormantPrettyTrimDb = -0.85f;
 // fully CW is too loud", Adam, 2026-11-09: no louder by the K-weighted level,
 // but the clipped sound is denser).
 const float kFormantPrettyBlowOutTrimDb = -3.0f;
-// The choir's digital effect (see Swarm) at the dirty end, rising as the
-// effects do: its stutter and the carrier's and output's sample-rate
-// reductions, in Swarm::Shape's units (Adam's, 2026-11-09, from a slider for
-// each).
-const float kFormantDirtyStutter = 0.5585f;
+// The choir's carrier sample-rate reduction (see Swarm) at the dirty end,
+// rising as the effects do, in Swarm::Shape's units (Adam's, 2026-11-09, from
+// a slider).
 const float kFormantDirtyCarrierRate = 0.6241f;
-const float kFormantDirtyOutputRate = 0.0756f;
 
-// The formant filter's effects and digital effect at the variation; returns
+// The formant filter's effects and carrier sample rate at the variation; returns
 // the output's trim.
 static float FormantEffects(float variation, float* effects, Swarm::Shape* digital) {
   const float half = 0.5f - kFormantNoon;
@@ -162,9 +161,7 @@ static float FormantEffects(float variation, float* effects, Swarm::Shape* digit
   effects[FORMANT_SUB_SQUARE] = dirty ? 1.0f : 0.0f;
   effects[FORMANT_SUB_TWO_OCTAVES] = dirty ? 1.0f : 0.0f;
   if (dirty) {
-    digital->stutter = ramp * ramp * kFormantDirtyStutter;
     digital->carrier_amount = ramp * ramp * kFormantDirtyCarrierRate;
-    digital->output_amount = ramp * ramp * kFormantDirtyOutputRate;
   }
   const float trim_db = dirty ? ramp * ramp * kFormantDirtyTrimDb
       : ramp * ramp * kFormantPrettyTrimDb + blow_out * kFormantPrettyBlowOutTrimDb;
@@ -449,9 +446,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   if (model == VOICE_MODEL_VOCODER && parameters_.variation > 0.0f) {
     RingModulate(note, main_output, size);
   }
-  // Past the formant filter's noon band, on to the end of any repeat.
-  if (model == VOICE_MODEL_CHOIR || swarm_shape.stutter > 0.0f ||
-      (model == VOICE_MODEL_FORMANT_FILTER && swarm_.stutter_repeating())) {
+  if (model == VOICE_MODEL_CHOIR) {
     swarm_.ProcessOutput(swarm_shape, oscillator_, note, main_output, size);
   }
   if (channel) {
