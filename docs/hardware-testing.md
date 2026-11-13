@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **Constant zone colours** (fork b0004be): the main LED no longer dims or brightens with Timbre in the vocoder and whisper zones (whisper now full cyan); an LFO on Timbre should no longer look like the freeze switch.
 - **Timbre's neutral flash** (fork cd44af6): the main LED goes dark for 100 ms as the Timbre knob turns into the zone's neutral position (vocoder fully CCW; channel vocoder, choir, formant filter, whisper about noon; none in chords); only while the knob moves, never from Timbre's CV. Whether it is visible, and not too frequent.
 - **The formant filter's pretty end** as re-tuned (forks 5e6d88b, d0d4c14), and Timbre's squared curve (fork 7dbebdc; a cube was offered if it still comes on too fast).
 - **The choir's digital effects at the formant filter's pretty end** (prototype https://claude.ai/artifact/Bw8gPW7e4vDzyXgPXHFek3): Adam was "going to mess around with them some more".
