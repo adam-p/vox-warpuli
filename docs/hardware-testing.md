@@ -5,7 +5,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 ## To test
 
 - **The Aux output: the dry voice** (fork 3713215): input 2 after Level 2's gain, the boost and the gate, in every zone. Alone, and mixed or crossfaded with the main output.
-- **Level 2 CV as an envelope** (fork f11063f): Adam (2026-11-12): "I'm finding this tricky. We'll need to walk through testing it." Steps in the 2026-11-12 conversation; the Aux output shows the gain without the vocoder's smearing.
+- **Level 2 CV as an envelope** (fork f11063f): Adam (2026-11-12): "I'm finding this tricky. We'll need to walk through testing it." Steps in the 2026-11-12 conversation; the Aux output shows the gain without the vocoder's smearing. First results (2026-11-12): knob fully CCW, a fixed 6 V is about Adam's baseline, 4 V "certainly isn't"; a 5 V envelope "isn't really enough" to judge attack and release. The dB-per-volt scale not yet checked (can't be judged by ear; a sine on the Aux output measured on the Mordax would do it). Since fork 000b4b6, with the knob fully CCW the CV is a VCA (0 V silent, 5 V unity, about +4 dB at 8 V): to test with a 0–5 V envelope, slow and fast.
 - **The formant filter's pretty end** as re-tuned (forks 5e6d88b, d0d4c14), and Timbre's squared curve (fork 7dbebdc; a cube was offered if it still comes on too fast).
 - **The choir's digital effects at the formant filter's pretty end** (prototype https://claude.ai/artifact/Bw8gPW7e4vDzyXgPXHFek3): Adam was "going to mess around with them some more".
 - **The channel vocoder's Timbre** (fork d912e5a): heard for CPU (no red, fork cfd5317), not yet judged for sound.
