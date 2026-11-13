@@ -273,7 +273,8 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
   const Swarm::Shape swarm = Swarm::GetShape(p.variation);
 
   bool ring = model == VOICE_MODEL_VOCODER && p.variation > 0.0f;
-  float ring_depth = ring ? std::min(p.variation / kRingFade, 1.0f) : 0.0f;
+  float ring_depth = ring ? std::min(std::max(
+      (p.variation - kRingNeutral) / (kRingFade - kRingNeutral), 0.0f), 1.0f) : 0.0f;
   float ring_ratio = kMinRingRatio * powf(kMaxRingRatio / kMinRingRatio, p.variation);
   float ring_increment = ring
       ? std::min(ring_ratio * modulator.oscillator_.midi_to_increment(carrier_note), 0.45f)
