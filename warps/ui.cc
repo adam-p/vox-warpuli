@@ -29,6 +29,7 @@
 #include "warps/ui.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "stmlib/system/system_clock.h"
 #include "stmlib/dsp/units.h"
@@ -54,6 +55,16 @@ const uint32_t kCalibrationHold = 16000;
 // modulator's but the pitch tracker hears none.
 const uint8_t kUntrackedBrightness = 32;
 
+// The main LED goes dark for kNeutralFlash as Timbre turns into the voice
+// model's neutral position (Modulator::timbre_neutral()), if the Timbre knob
+// moved by kTimbreMoved within the last kTimbreMoving, so that a CV moving
+// Timbre does not flash it; not before kNeutralFlashFrom, while the knobs'
+// filters settle after power-up. In the clock's ticks: 100 ms, 500 ms, 1 s.
+const uint32_t kNeutralFlash = 160;
+const uint32_t kTimbreMoving = 800;
+const uint32_t kNeutralFlashFrom = 1600;
+const float kTimbreMoved = 0.003f;
+
 void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   leds_.Init();
   switches_.Init();
@@ -67,6 +78,10 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   last_tap_ = 0;
   freeze_before_tap_ = false;
   modulator_->mutable_parameters()->freeze_switch = false;
+  timbre_pot_ = 0.0f;
+  timbre_moved_ = 0;
+  timbre_neutral_ = false;
+  neutral_flash_ = 0;
 
   carrier_shape_ = settings_->state().carrier_shape;
   UpdateCarrierShape();
@@ -120,15 +135,31 @@ void Ui::Poll() {
         // Main LED: blue when the knob freezes, otherwise the voice model's
         // colour, some with the variation: the vocoder green, dimming as the
         // ring modulation rises; the channel vocoder orange; the choir magenta;
-        // the chords violet; the formant filter white; the whisper cyan,
+        // the chords yellow; the formant filter white; the whisper cyan,
         // brightening as its comb makes it pitched. The freeze switch pulses it.
+        // Dark for a moment as the Timbre knob turns Timbre into its neutral
+        // position (see kNeutralFlash).
         const Parameters& p = modulator_->parameters();
+        const uint32_t now = system_clock.milliseconds();
+        const float timbre_pot = cv_scaler_->timbre_pot();
+        if (fabsf(timbre_pot - timbre_pot_) > kTimbreMoved) {
+          timbre_pot_ = timbre_pot;
+          timbre_moved_ = now;
+        }
+        const bool neutral = modulator_->timbre_neutral();
+        if (neutral && !timbre_neutral_ && now - timbre_moved_ < kTimbreMoving &&
+            now >= kNeutralFlashFrom) {
+          neutral_flash_ = now;
+        }
+        timbre_neutral_ = neutral;
         uint8_t variation = static_cast<uint8_t>(255.0f * p.variation);
-        const uint8_t shift = p.freeze_switch && (system_clock.milliseconds() & 1023) < 512 ? 2 : 0;
+        const uint8_t shift = p.freeze_switch && (now & 1023) < 512 ? 2 : 0;
         auto set_main = [&](uint8_t r, uint8_t g, uint8_t b) {
           leds_.set_main(r >> shift, g >> shift, b >> shift);
         };
-        if (p.freeze) {
+        if (neutral_flash_ && now - neutral_flash_ < kNeutralFlash) {
+          leds_.set_main(0, 0, 0);
+        } else if (p.freeze) {
           set_main(0, 0, 255);
         } else {
           switch (p.voice_model) {
@@ -142,7 +173,7 @@ void Ui::Poll() {
               set_main(255, 0, 255);
               break;
             case VOICE_MODEL_CHORDS:
-              set_main(128, 0, 255);
+              set_main(255, 200, 0);
               break;
             case VOICE_MODEL_FORMANT_FILTER:
               set_main(255, 255, 255);

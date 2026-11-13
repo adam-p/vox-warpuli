@@ -54,12 +54,14 @@ const float kExternalCarrierDrive = 0.514f;
 
 // VOICE_MODEL_VOCODER: ring modulation of the output by a sine at a ratio of
 // the note's frequency, from kMinRingRatio to kMaxRingRatio (exponentially)
-// over the variation, faded in over its first kRingFade. Tied to the note,
+// over the variation, none up to kRingNeutral (Timbre's neutral position,
+// in the pot's flat end), then faded in up to kRingFade. Tied to the note,
 // the ring modulation sounds the same on every note, and plays it in tune at
 // whole ratios (an octave down at half ratios); at a fixed frequency, the
 // output's pitch would be about twice that frequency whatever the note.
 const float kMinRingRatio = 0.125f;
 const float kMaxRingRatio = 4.0f;
+const float kRingNeutral = 0.01f;
 const float kRingFade = 0.1f;
 
 // VOICE_MODEL_CHANNEL_VOCODER: the output trim (-2 dB; ChannelVocoder's
@@ -606,10 +608,33 @@ void Modulator::RenderWhisper(float note, bool tone, float* carrier, size_t size
   }
 }
 
+bool Modulator::timbre_neutral() const {
+  if (parameters_.freeze) {
+    return false;
+  }
+  const float from_noon = fabsf(parameters_.variation - 0.5f);
+  switch (parameters_.voice_model) {
+    case VOICE_MODEL_VOCODER:
+      return parameters_.variation <= kRingNeutral;
+    case VOICE_MODEL_CHANNEL_VOCODER:
+      return from_noon <= kChannelNoon;
+    case VOICE_MODEL_CHOIR:
+      return from_noon <= Swarm::kNoon;
+    case VOICE_MODEL_FORMANT_FILTER:
+      return from_noon <= kFormantNoon;
+    case VOICE_MODEL_WHISPER:
+      return from_noon <= kWhisperNoon;
+    default:
+      return false;
+  }
+}
+
 void Modulator::RingModulate(float note, float* out, size_t size) {
   // out * (dry + wet * cos), at the input's power: the cosine's mean square
   // is 1/2.
-  float depth = min(parameters_.variation / kRingFade, 1.0f);
+  float depth = min(max(
+      (parameters_.variation - kRingNeutral) / (kRingFade - kRingNeutral),
+      0.0f), 1.0f);
   float dry = 1.0f - depth;
   float wet = depth * sqrtf(2.0f);
   float normalization = 1.0f / sqrtf(dry * dry + depth * depth);

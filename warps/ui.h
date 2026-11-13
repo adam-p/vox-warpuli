@@ -104,6 +104,13 @@ class Ui {
   bool freeze_before_tap_;
   uint8_t carrier_shape_;
   bool follow_;
+  // The Timbre knob's position when it last moved, and when (clock ticks):
+  // the main LED flashes as Timbre turns into its neutral position only
+  // while the knob is moving, not on its CV.
+  float timbre_pot_;
+  uint32_t timbre_moved_;
+  bool timbre_neutral_;
+  uint32_t neutral_flash_;  // When the flash started; 0: none.
 
   DISALLOW_COPY_AND_ASSIGN(Ui);
 };

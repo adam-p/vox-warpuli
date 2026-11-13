@@ -26,11 +26,11 @@
 // about noon (0.5), where the internal oscillator plays alone; each side ends
 // in the digital effect, heaviest at the knob's end.
 //
-// Counter-clockwise of noon, the internal oscillator alone:
-// - 0.5 to 0.45: plain;
-// - 0.45 to 0: the digital effect rises.
-// Clockwise of noon, the swarm:
-// - 0.5 to 0.7: unison saws join the internal oscillator, up to kUnison;
+// Within kNoon of noon the internal oscillator plays alone, plain.
+// Counter-clockwise of that, the internal oscillator alone:
+// - 0.475 to 0: the digital effect rises.
+// Clockwise of it, the swarm:
+// - 0.525 to 0.7: unison saws join the internal oscillator, up to kUnison;
 //   their detune spreads to +-kSpread cents and each drifts at random by up
 //   to kDrift cents, towards a new target every 0.1 to 0.4 s;
 // - 0.7 to 0.74: kOctave saws an octave up fade in (the subtler layer
@@ -114,6 +114,8 @@ class Swarm {
   static const int kSaws = kUnison - 1 + 2 * kOctave;
   static_assert(kSaws % 4 == 0, "the swarm renders four saws at a time");
   static const int kStutterSize = 3200;  // The longest slice: 100 ms.
+  // Either side of noon, one plain saw: Timbre's neutral position.
+  static constexpr float kNoon = 0.025f;
 
   // The swarm and its effects at a variation.
   struct Shape {
@@ -133,14 +135,15 @@ class Swarm {
     const float v = variation;
     const bool clockwise = v >= 0.5f;
     Shape s;
-    float join = Clamp((v - 0.5f) / 0.2f);
+    float join = Clamp((v - 0.5f - kNoon) / (0.2f - kNoon));
     s.count = 1.0f + (kUnison - 1) * join;
     s.spread = kSpread * join;
     s.drift = kDrift * join;
     s.up = Clamp((v - 0.7f) / 0.04f);
     s.down = Clamp((v - 0.74f) / 0.04f);
     float digital = kMaxDigital *
-        (clockwise ? Clamp((v - 0.82f) / 0.18f) : Clamp((0.45f - v) / 0.45f));
+        (clockwise ? Clamp((v - 0.82f) / 0.18f)
+            : Clamp((0.5f - kNoon - v) / (0.5f - kNoon)));
     float phaser = clockwise ? Clamp((v - 0.78f) / 0.04f) : 0.0f;
     s.phaser = std::min(1.0f, phaser / 0.2f) * (1.0f - 0.5f * digital);
     s.phaser_feedback = kMaxPhaserFeedback * Clamp((phaser - 0.2f) / 0.8f) *
