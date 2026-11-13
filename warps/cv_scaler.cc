@@ -90,10 +90,15 @@ const float kLevel1Range = 60.0f;
 // a 10 Vpp Eurorack voice (about -20 dBFS RMS) sits around 8:15, quiet
 // line-level speech (about -66 dBFS) around 4:00, with 16 dB to spare. Its
 // CV adds kLevel2CvDbPerVolt to the knob's dB, up to kLevel2MaxDb; at or
-// below kLevel2SilentDb the voice is silent, so with the knob fully
-// counter-clockwise an envelope fades the voice in from nothing. CV inputs
-// read kCvVoltsPerUnit volts for each unit of the ADC away from their 0 V
-// offset.
+// below kLevel2SilentDb the voice is silent. With the knob fully
+// counter-clockwise (below kLevel2EnvelopeOn, until past kLevel2EnvelopeOff)
+// the CV is a VCA instead: the gain in proportion to the voltage, silent at
+// 0 V, unity at kLevel2EnvelopeVolts, so that an envelope fades the voice in
+// from nothing as it would through a VCA (in dB, a 5 V envelope fell 10 dB
+// short and its lower half was inaudible). Just past it, a 5 V CV gives
+// about -2.5 dB, so the change is near seamless. CV inputs read
+// kCvVoltsPerUnit volts for each unit of the ADC away from their 0 V offset
+// (the Level CVs about -1 V to +8 V).
 // The knob's gain above kBoostOnDb asks for the codec's analog boost (see
 // Modulator::kInputBoost), and below kBoostOffDb lets it go: quiet sources
 // get it, losing headroom they do not need.
@@ -102,6 +107,9 @@ const float kLevel2MaxDb = 50.0f;
 const float kLevel2Fade = 0.02f;
 const float kLevel2CvDbPerVolt = 10.0f;
 const float kLevel2SilentDb = -60.0f;
+const float kLevel2EnvelopeOn = 0.004f;
+const float kLevel2EnvelopeOff = 0.006f;
+const float kLevel2EnvelopeVolts = 5.0f;
 const float kCvVoltsPerUnit = 9.1667f;
 const float kBoostOnDb = 20.0f;
 const float kBoostOffDb = 18.0f;
@@ -116,6 +124,7 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   zone_ = 0;
   freeze_cv_ = false;
   boost_ = false;
+  level_2_envelope_ = false;
   transpose_pot_ = 0.0f;
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
@@ -199,11 +208,17 @@ void CvScaler::Read(Parameters* p) {
   }
   float level_2_volts = kCvVoltsPerUnit *
       (calibration_data_->offset[ADC_LEVEL_2_CV] - lp_state_[ADC_LEVEL_2_CV]);
-  float gain_db = level_2_db + kLevel2CvDbPerVolt * level_2_volts;
-  CONSTRAIN(gain_db, kLevel2SilentDb, kLevel2MaxDb);
-  // dB as semitones: a doubling is 6.0206 dB and 12 semitones.
-  p->modulator_gain = gain_db <= kLevel2SilentDb ? 0.0f
-      : SemitonesToRatio(gain_db * (12.0f / 6.0206f));
+  level_2_envelope_ = level_2 <
+      (level_2_envelope_ ? kLevel2EnvelopeOff : kLevel2EnvelopeOn);
+  if (level_2_envelope_) {
+    p->modulator_gain = max(level_2_volts, 0.0f) / kLevel2EnvelopeVolts;
+  } else {
+    float gain_db = level_2_db + kLevel2CvDbPerVolt * level_2_volts;
+    CONSTRAIN(gain_db, kLevel2SilentDb, kLevel2MaxDb);
+    // dB as semitones: a doubling is 6.0206 dB and 12 semitones.
+    p->modulator_gain = gain_db <= kLevel2SilentDb ? 0.0f
+        : SemitonesToRatio(gain_db * (12.0f / 6.0206f));
+  }
   boost_ = level_2_db > (boost_ ? kBoostOffDb : kBoostOnDb);
   p->modulator_boost = boost_;
 

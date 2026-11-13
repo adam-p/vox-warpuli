@@ -92,6 +92,7 @@ class CvScaler {
   bool freeze_;
   int32_t zone_;  // Index in the Algorithm knob's voice model zones.
   bool boost_;  // Parameters::modulator_boost, with its hysteresis.
+  bool level_2_envelope_;  // Level 2's CV is a VCA (kLevel2EnvelopeOn).
   bool freeze_cv_;  // Parameters::freeze_cv, held for the rest of the freeze.
   float transpose_pot_;
   float note_cv_;
