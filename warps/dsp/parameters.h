@@ -48,8 +48,10 @@ enum VoiceModel {
   // frequency.
   VOICE_MODEL_VOCODER,
   // Stock Warps' 20-band vocoder, at 32 kHz (see ChannelVocoder).
-  // Variation: the release time, from fast to slow, the bands frozen from
-  // 0.93.
+  // Variation, about noon (the plain vocoder): counter-clockwise effects on
+  // the band levels (stutter, compression, stepped levels, quantize,
+  // shuffle); clockwise a lengthening release with contrast, partial freeze
+  // and shuffle, the bands frozen at the end (see Modulator).
   VOICE_MODEL_CHANNEL_VOCODER,
   // The internal carrier joined by a swarm of detuned saws. Variation,
   // mirrored about noon (the internal carrier alone): clockwise the swarm,
@@ -62,12 +64,14 @@ enum VoiceModel {
   // each the voicing, from close to open, then an octave below fading in.
   VOICE_MODEL_CHORDS,
   // Two resonators at the voice's first two formants in place of its whole
-  // envelope (see LpcVocoder). Variation: from a talking filter to overtone
-  // singing.
+  // envelope (see LpcVocoder). Variation, about noon (a talking filter):
+  // effects that decay it, "dirty" counter-clockwise and "pretty" clockwise
+  // (see FormantFilter and Modulator).
   VOICE_MODEL_FORMANT_FILTER,
   // Whispered: noise in place of the carrier (internal or input 1), with the
-  // internal saw or swarm under it. Variation: from white noise to noise
-  // comb-filtered at the pitch, pitched.
+  // internal saw or swarm under it. Variation, about noon (the plain
+  // whisper): counter-clockwise a crowd of whispers, fry and smear;
+  // clockwise noise comb-filtered at the pitch, pitched.
   VOICE_MODEL_WHISPER
 };
 
