@@ -52,7 +52,9 @@ typedef struct { short l; short r; } ShortFrame;
 // Input 2, the modulator: each sample averaged with the one before, which
 // nulls half the sample rate (the codec's lowest bit flickers there, at about
 // -88 dBFS on Adam's unit; the rest of its noise is at about -96 dBFS) at the
-// cost of 3 dB at 8 kHz; then a gate; then the gain.
+// cost of 3 dB at 8 kHz; then a gate; then the gain. The aux output's dry
+// voice skips the average (the flicker is inaudible there, even at Level 2's
+// most) but has the same gate and gain.
 //
 // The gate follows the signal's power, rising with a time constant of about
 // 3 ms and falling with one of about 30 ms (on noise, it then sits about 5
@@ -87,10 +89,11 @@ class ModulatorInput {
     level_ *= power_ratio;
   }
 
-  // out: the input at gain. boost: the codec's analog boost is on. fade: the
-  // input's level before the gate, 0 to 1, reached linearly over the block.
+  // out: the input at gain, averaged; dry: the same without the average.
+  // boost: the codec's analog boost is on. fade: the input's level before
+  // the gate, 0 to 1, reached linearly over the block.
   void Process(float gain, bool boost, float fade, const short* in, float* out,
-               size_t in_stride, size_t size) {
+               float* dry, size_t in_stride, size_t size) {
     stmlib::ParameterInterpolator gain_modulation(&gain_, gain, size);
     stmlib::ParameterInterpolator fade_modulation(&fade_, fade, size);
     const float threshold = boost ? kBoostedGateThreshold : kGateThreshold;
@@ -113,7 +116,9 @@ class ModulatorInput {
       } else {
         gate -= kGateClose * gate;
       }
-      out[i] = s * (gate * gain_modulation.Next());
+      const float gated_gain = gate * gain_modulation.Next();
+      out[i] = s * gated_gain;
+      dry[i] = x * gated_gain;
     }
     previous_ = previous;
     level_ = level;
@@ -309,7 +314,7 @@ class Modulator {
   // VOICE_MODEL_VOCODER's ring modulator: a sine as a rotating phasor.
   float ring_cos_;
   float ring_sin_;
-  float buffer_[3][kMaxBlockSize];
+  float buffer_[4][kMaxBlockSize];
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);
 };

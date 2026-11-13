@@ -284,8 +284,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     return;
   }
   float* carrier = buffer_[0];
-  float* modulator = buffer_[1];  // The voice: also the aux output.
-  float* main_output = buffer_[2];
+  float* modulator = buffer_[1];  // The voice.
+  float* aux_output = buffer_[2];  // The voice, dry (see ModulatorInput).
+  float* main_output = buffer_[3];
 
   // Convert audio inputs to float and apply gain, without saturation: the
   // vocoder soft-clips its own output.
@@ -306,6 +307,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       input_fade_,
       input_samples + 1,
       modulator,
+      aux_output,
       2,
       size);
 
@@ -507,12 +509,12 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   model_change_countdown_ = max<int32_t>(0, model_change_countdown_ - static_cast<int32_t>(size));
 
-  // Convert back to integer and clip. The aux output: the voice as the
-  // vocoder hears it (input 2 after Level 2's gain, the boost and the gate),
-  // at input 2's scale, soft-clipped, since Level 2 can raise it by 50 dB.
+  // Convert back to integer and clip. The aux output: the voice, dry (input 2
+  // after Level 2's gain, the boost and the gate), at input 2's scale,
+  // soft-clipped, since Level 2 can raise it by 50 dB.
   for (size_t i = 0; i < size; ++i) {
     output[i].l = Clip16(static_cast<int32_t>(main_output[i] * 32768.0f));
-    output[i].r = Clip16(static_cast<int32_t>(SoftClip(modulator[i]) * 32767.0f));
+    output[i].r = Clip16(static_cast<int32_t>(SoftClip(aux_output[i]) * 32767.0f));
   }
 }
 
