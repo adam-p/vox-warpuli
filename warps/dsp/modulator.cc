@@ -274,7 +274,8 @@ void Modulator::Analyze() {
     float note = 69.0f + 12.0f * log2f(pitch_tracker_.frequency() / 440.0f);
     tracked_note_.store(note, memory_order_relaxed);
   }
-  vocoder_.Analyze(pitch_tracker_.voiced() ? pitch_tracker_.frequency() : 0.0f);
+  vocoder_.Analyze(pitch_tracker_.voiced() ? pitch_tracker_.frequency() : 0.0f,
+                   tracked_note_.load(memory_order_relaxed));
 }
 
 void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
@@ -318,8 +319,16 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     model_change_countdown_ = kModelChangeHold;
   }
   const VoiceModel model = active_model_;
+  // Following, the freeze switch's scan plays the notes kept with the frames
+  // it plays (the channel vocoder's as of the last block); the knob's freeze
+  // follows the live voice.
+  float followed = tracked_note_.load(memory_order_relaxed);
+  if (model == VOICE_MODEL_CHANNEL_VOCODER ? channel_vocoder_->holding() : vocoder_.scanning()) {
+    followed = model == VOICE_MODEL_CHANNEL_VOCODER
+        ? channel_vocoder_->held_note() : vocoder_.scan_note();
+  }
   const float note = parameters_.follow
-      ? tracked_note_.load(memory_order_relaxed) + parameters_.transpose
+      ? followed + parameters_.transpose
       : parameters_.note;
   LpcVocoder::Settings settings;
   // The digital effect: the choir's, and the formant filter's dirty end's.
@@ -483,7 +492,8 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     channel_vocoder_->set_effects(effects);
     channel_vocoder_->set_formant_shift(channel_formant_shift_);
     channel_vocoder_->set_scan(parameters_.freeze_switch, parameters_.freeze_position,
-                               wander_seconds, parameters_.variation);
+                               wander_seconds, parameters_.variation,
+                               tracked_note_.load(memory_order_relaxed));
     channel_vocoder_->Process(modulator, carrier, main_output, size);
     for (size_t i = 0; i < size; ++i) {
       main_output[i] *= kChannelVocoderTrim;

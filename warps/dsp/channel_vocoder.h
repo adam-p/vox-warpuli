@@ -38,6 +38,9 @@
 // with a time constant from kScanGlideShortest to kScanGlideLongest over the
 // glide amount. The bands crossfade between their own levels and the held ones
 // over kScanMixSamples. Until kScanMinFrames are held, the bands stay live.
+// Each frame also keeps the note followed then (set_scan()'s note), played
+// back at the same place and gliding as the levels do (held_note()), so that
+// following the voice, the frozen melody moves with the frozen words.
 //
 // Not stock either, the effects on the band levels (set_effects(), Modulator's
 // Timbre), once per block and in this order: shuffle (each band toward the
@@ -180,6 +183,7 @@ class ChannelVocoder {
     scan_mix_ = 0.0f;
     scan_played_ = 0.0f;
     holding_ = false;
+    note_ = held_note_ = 0.0f;
     std::fill(&held_[0], &held_[kNumBands], 0.0f);
     std::fill(&held_previous_[0], &held_previous_[kNumBands], 0.0f);
 
@@ -208,8 +212,10 @@ class ChannelVocoder {
 
   // scan: whether to scan the ring (the freeze switch); position: 0 to 1;
   // offset_seconds: seconds of voice added to it; glide: 0 to 1.
-  void set_scan(bool scan, float position, float offset_seconds, float glide) {
+  // note: the note followed now (the last voiced pitch), kept with the frames.
+  void set_scan(bool scan, float position, float offset_seconds, float glide, float note) {
     scan_ = scan;
+    note_ = note;
     scan_position_ = position;
     scan_offset_seconds_ = offset_seconds;
     scan_glide_ = glide;
@@ -219,6 +225,8 @@ class ChannelVocoder {
   inline int32_t scan_count() const { return scan_count_; }
   inline bool holding() const { return holding_; }
   inline float scan_played() const { return scan_played_; }
+  // While holding, the note kept with the frames at the place played.
+  inline float held_note() const { return held_note_; }
 
   void Process(
       const float* modulator,
@@ -433,6 +441,7 @@ class ChannelVocoder {
         float level = follower_[i].level() * kScanLevelScale;
         frame[i] = static_cast<uint16_t>(std::min(65535.0f, std::max(0.0f, level)));
       }
+      scan_notes_[scan_write_] = note_;
       scan_write_ = (scan_write_ + 1) % kScanFrames;
       scan_count_ = std::min(scan_count_ + 1, kScanFrames);
     }
@@ -459,6 +468,9 @@ class ChannelVocoder {
       const float target = (a[i] + (b[i] - a[i]) * t) / kScanLevelScale;
       held_[i] += coefficient * (target - held_[i]);
     }
+    const float note_a = scan_notes_[(oldest + index) % kScanFrames];
+    const float note_b = scan_notes_[(oldest + std::min(index + 1, scan_count_ - 1)) % kScanFrames];
+    held_note_ += coefficient * (note_a + (note_b - note_a) * t - held_note_);
   }
 
   // The effects (see the top): frames of kEffectHop samples.
@@ -689,6 +701,9 @@ class ChannelVocoder {
   float scan_offset_seconds_;
   float scan_glide_;
   uint16_t scan_frames_[kScanFrames][kNumBands];
+  float scan_notes_[kScanFrames];
+  float note_;       // set_scan()'s.
+  float held_note_;  // See held_note().
   int32_t scan_write_;
   int32_t scan_count_;
   int32_t scan_samples_;  // Since the last frame.

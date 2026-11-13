@@ -43,7 +43,10 @@
 // the ring stops being written and the frames are played from it, with the
 // carrier as the excitation, at Settings::freeze_position, 0 the oldest and 1
 // the newest, moved by Settings::freeze_offset_seconds of voice (Modulator's
-// wander), reflection coefficients and levels interpolated. Either kind of
+// wander), reflection coefficients and levels interpolated. Each frame also
+// keeps the note followed when it was analyzed (Analyze()'s note), played back
+// at the same place (scan_note()), so that following the voice, the frozen
+// melody moves with the frozen words. Either kind of
 // freeze stays live until it has
 // something to hold: a voiced window, or kScanMinFrames frames. A frame's
 // formants are those found while it was analyzed: only the formant filter finds
@@ -402,6 +405,8 @@ class LpcVocoder {
     grain_playing_ = false;
     scan_write_ = scan_count_ = 0;
     scan_position_ = 0.0f;
+    scanning_ = false;
+    scan_note_ = 0.0f;
     analysis_freeze_scan_ = false;
     analysis_freeze_position_ = 0.0f;
     analysis_freeze_offset_seconds_ = 0.0f;
@@ -575,17 +580,24 @@ class LpcVocoder {
   // True from the end of a hop until Analyze() has run on it.
   bool analysis_pending() const { return analysis_pending_.load(std::memory_order_acquire); }
 
+  // Whether the scan is playing frames from the ring, and the note kept with
+  // them at the place played (see Analyze()'s note).
+  bool scanning() const { return scanning_; }
+  float scan_note() const { return scan_note_; }
+
   // Main loop side, while analysis_pending(): the modulator's last complete
   // hop, the one Analyze() is about to analyze. Process() does not write it
   // before the next hop boundary.
   const float* analysis_modulator_hop() const { return hop_modulator_[analysis_slot_]; }
 
   // Main loop side: analyzes the last complete hop. pitch_hz: the
-  // modulator's pitch over that hop, 0 if unvoiced. Must finish before
+  // modulator's pitch over that hop, 0 if unvoiced; note: the note followed
+  // (the last voiced pitch), kept with the hop's frame in the scan's ring. Must
+  // finish before
   // Process() completes the next hop; if it is late, the frames in use are
   // held for a hop, and an analysis still running when a second hop completes
   // reads a hop buffer that is being overwritten.
-  void Analyze(float pitch_hz) {
+  void Analyze(float pitch_hz, float note) {
     const int slot = analysis_slot_;
     if (!analysis_synthesize_) {
       // No voice: the analyzers keep only their history.
@@ -596,6 +608,7 @@ class LpcVocoder {
     }
     const bool holding = analysis_freeze_ &&
         (analysis_freeze_scan_ ? scan_count_ >= kScanMinFrames : frozen_period_ > 0.0f);
+    scanning_ = holding && analysis_freeze_scan_;
     if (holding) {
       modulator_analyzer_.Push(hop_modulator_[slot]);
       if (analysis_freeze_scan_) {
@@ -632,7 +645,7 @@ class LpcVocoder {
     } else {
       formant_analyzer_.Push(decimated);
     }
-    if (!holding && analyzed_.rms > kFreezeMinRms) KeepScanFrame();
+    if (!holding && analyzed_.rms > kFreezeMinRms) KeepScanFrame(note);
     analysis_pending_.store(false, std::memory_order_release);
   }
 
@@ -805,8 +818,9 @@ class LpcVocoder {
   }
 
   // Analyze() side, not holding: the frame just analyzed joins the ring.
-  void KeepScanFrame() {
+  void KeepScanFrame(float note) {
     ScanFrame& f = scan_frames_[scan_write_];
+    f.note = note;
     const int order = std::min(modulator_order_, kScanOrder);
     for (int i = 0; i < order; ++i) {
       f.k[i] = static_cast<int16_t>(analyzed_.k[i + 1] * 32767.0f);
@@ -840,6 +854,7 @@ class LpcVocoder {
     analyzed_.gain = Lerp(a.gain, b.gain, t);
     analyzed_.rms = Lerp(a.rms, b.rms, t);
     analyzed_.noise = Lerp(a.noise, b.noise, t);
+    scan_note_ = Lerp(a.note, b.note, t);
     for (int i = 0; i < 2; ++i) {
       analyzed_.formant_hz[i] = Lerp(a.formant_hz[i], b.formant_hz[i], t);
       analyzed_.formant_amplitude[i] = Lerp(a.formant_amplitude[i], b.formant_amplitude[i], t);
@@ -1030,6 +1045,7 @@ class LpcVocoder {
   struct ScanFrame {
     int16_t k[kScanOrder];  // k[1..], at full scale 1.
     float gain, rms, noise;
+    float note;  // Analyze()'s.
     float formant_hz[2];
     float formant_amplitude[2];
   };
@@ -1163,6 +1179,8 @@ class LpcVocoder {
   int scan_write_;
   int scan_count_;
   float scan_position_;       // In the ring, as played.
+  bool scanning_;             // Written by Analyze(), read by Modulator.
+  float scan_note_;           // Likewise.
   bool analysis_freeze_scan_;      // Settings::freeze_scan for Analyze().
   float analysis_freeze_position_;  // Settings::freeze_position for Analyze().
   float analysis_freeze_offset_seconds_;  // Settings' for Analyze().
