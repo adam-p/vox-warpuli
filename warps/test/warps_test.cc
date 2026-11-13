@@ -102,6 +102,10 @@ void TestModulator() {
   fclose(fp_in);
 }
 
+// The internal carrier swept over Level 1's range (C1 to C6 and back), heard
+// through the vocoder on a steady voice: a saw at 110 Hz, at about the level
+// the vocoder is tuned for (-32 dBFS RMS). Nothing outputs the bare carrier:
+// the aux output is the voice.
 void TestOscillators() {
   WavWriter wav_writer(2, kSampleRate, 15);
   wav_writer.Open("warps_oscillator.wav");
@@ -112,7 +116,7 @@ void TestOscillators() {
   Parameters* p = modulator.mutable_parameters();
   
   p->carrier_shape = CARRIER_SHAPE_SWARM;
-  p->modulator_gain = 0.0f;
+  p->modulator_gain = 1.0f;
   p->voice_model = VOICE_MODEL_VOCODER;
   p->variation = 0.0f;
   p->modulator_boost = false;
@@ -124,15 +128,20 @@ void TestOscillators() {
   p->freeze_cv = false;
   p->formant_shift = 0.5f;
 
-  ShortFrame input[kBlockSize];
-  ShortFrame zero;
-  zero.l = zero.r = 0;
-  fill(&input[0], &input[kBlockSize], zero);
-
+  float voice_phase = 0.0f;
   while (!wav_writer.done()) {
     float triangle = wav_writer.triangle();
     p->note = 24.0f + triangle * 60.0f;
 
+    ShortFrame input[kBlockSize];
+    for (size_t i = 0; i < kBlockSize; ++i) {
+      input[i].l = 0;
+      input[i].r = static_cast<short>(1400.0f * (2.0f * voice_phase - 1.0f));
+      voice_phase += 110.0f / kSampleRate;
+      if (voice_phase >= 1.0f) {
+        voice_phase -= 1.0f;
+      }
+    }
     ShortFrame output[kBlockSize];
     ProcessBlock(&modulator, input, output);
     wav_writer.WriteFrames((short*)(output), kBlockSize);
