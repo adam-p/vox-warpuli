@@ -89,7 +89,8 @@
 #include "stmlib/dsp/filter.h"
 #include "stmlib/dsp/units.h"
 
-#include "warps/dsp/log2.h"
+// Beside this file, not "warps/dsp/...", as lpc_vocoder.h includes this one.
+#include "log2.h"
 
 namespace warps {
 

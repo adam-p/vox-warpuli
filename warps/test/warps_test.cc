@@ -26,6 +26,7 @@
 
 
 #include <cmath>
+#include <cstdint>  // stmlib/test/wav_writer.h uses it without including it.
 #include <cstdio>
 
 #include "stmlib/test/wav_writer.h"
