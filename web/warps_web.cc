@@ -156,6 +156,8 @@ ShortFrame output[kBlockSize];
   X(freeze_grain_hz, v.grain_length_ ? 2.0f * kSampleRate / v.grain_length_ : 0.0f) \
   X(freeze_switch, p.freeze_switch) \
   X(scan_position, v.scan_position_) \
+  X(scan_holding, scan_holding) \
+  X(scan_note, scan_note) \
   X(scan_frames, v.scan_count_) \
   X(scan_frames_most, LpcVocoder::kScanFrames) \
   X(scan_frames_least, LpcVocoder::kScanMinFrames) \
@@ -269,7 +271,12 @@ EMSCRIPTEN_KEEPALIVE float* warps_diagnostics() {
   const VoiceModel model = p.voice_model;
 
   float tracked = modulator.tracked_note_.load(std::memory_order_relaxed);
-  float carrier_note = p.follow ? tracked + p.transpose : p.note;
+  // As Modulator::Process(): the freeze switch's scan plays the notes kept
+  // with its frames.
+  const bool channel_model = modulator.active_model_ == VOICE_MODEL_CHANNEL_VOCODER;
+  const bool scan_holding = channel_model ? modulator.channel_vocoder_->holding() : v.scanning();
+  const float scan_note = channel_model ? modulator.channel_vocoder_->held_note() : v.scan_note();
+  float carrier_note = p.follow ? (scan_holding ? scan_note : tracked) + p.transpose : p.note;
   const Swarm::Shape swarm = Swarm::GetShape(p.variation);
 
   bool ring = model == VOICE_MODEL_VOCODER && p.variation > 0.0f;

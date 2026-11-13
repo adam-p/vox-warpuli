@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **The freeze switch holds the followed pitch** (fork 8a276d0): with follow on, scanning moves the melody with the words; the knob's freeze still follows the live voice.
 - **The formant filter's dirty end without the stutter** (fork 71ded46): the static Adam disliked was the choir's stutter (found on the pretty-end prototype page); removed, with the output's sample-rate reduction that ran only with it.
 - **Constant zone colours** (fork b0004be): the main LED no longer dims or brightens with Timbre in the vocoder and whisper zones (whisper now full cyan); an LFO on Timbre should no longer look like the freeze switch.
 - **Timbre's neutral flash** (fork cd44af6): the main LED goes dark for 100 ms as the Timbre knob turns into the zone's neutral position (vocoder fully CCW; channel vocoder, choir, formant filter, whisper about noon; none in chords); only while the knob moves, never from Timbre's CV. Whether it is visible, and not too frequent.
@@ -29,4 +30,4 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-- **Pitch follow while frozen** (2026-11-12): "In pitch follow, when frozen, the pitch keeps changing, but this makes the 'frozen' bit seem less frozen ... Can we go back and forth in the frozen pitches while we go back and forth in frozen words(ish)?"
+Nothing open.
