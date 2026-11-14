@@ -4,7 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-Nothing waiting.
+- **The Aux output delayed 26 ms** (fork d27edd9): mixed with the main output, consonants and syllable starts should no longer flam (they were 22 to 28 ms apart in every zone; now within 4 ms in the simulator).
 
 ## Tested
 
@@ -33,4 +33,4 @@ Nothing waiting.
 
 ## Found while testing, to design
 
-- **The main output lags the Aux output** (2026-11-13): "When I mix them it feels like there might be [a delay]." Measured in the simulator on 110 Hz saw bursts: the main output reaches half level 22 to 28 ms after the Aux output in every zone (the LPC analysis window and hop; the channel vocoder's bands about the same), and falls away 36 to 42 ms after it (110 ms in the channel vocoder, its release). Options offered: delay the Aux output to match, or leave it.
+Nothing open.
