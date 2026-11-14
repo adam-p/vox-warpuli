@@ -4,13 +4,15 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **Timbre on the channel vocoder's freeze switch** (fork 8b6b058): Timbre's band effects now work on the held bands as on the live ones (before, Timbre only set the glide between scan places, 5 ms to 2 s, which only showed with the scan moving); the glide is fixed at 50 ms. On a still freeze, the counterclockwise side should colour the held sound (compression, level steps, the mirrored bands) and the clockwise side sharpen it (contrast, bands held at random); the stutter and stepping only show while the scan moves. Whether the 50 ms glide suits a CV scan.
-- **The formant filter's dirty end without the stutter** (fork 71ded46): the static Adam disliked was the choir's stutter (found on the pretty-end prototype page); removed, with the output's sample-rate reduction that ran only with it.
-- **Constant zone colours** (fork b0004be): the main LED no longer dims or brightens with Timbre in the vocoder and whisper zones (whisper now full cyan); an LFO on Timbre should no longer look like the freeze switch.
-- **Timbre's neutral flash** (fork cd44af6): the main LED goes dark for 100 ms as the Timbre knob turns into the zone's neutral position (vocoder fully CCW; channel vocoder, choir, formant filter, whisper about noon; none in chords); only while the knob moves, never from Timbre's CV. Whether it is visible, and not too frequent.
+Nothing waiting.
 
 ## Tested
 
+- **Timbre on the channel vocoder's freeze switch** (fork 8b6b058, diagnostic 80db2b7, 2026-11-13): Timbre's band effects work on the held bands, glide fixed at 50 ms. No yellow or red on the diagnostic build. "It sounds good. Maybe more gentle/subtle than I might pick myself, but... I seem to have a bad tendency to overdo things. Let's live with it."
+- **The formant filter's dirty end without the stutter** (fork 71ded46, 2026-11-13): "Good."
+- **Constant zone colours** (fork b0004be, 2026-11-13): "Good."
+- **Timbre's neutral flash** (fork cd44af6, 2026-11-13): "Works."
+- **Level 2 CV's dB per volt** (2026-11-13), a triangle on the Aux output on the Mordax, the knob set for 2 V peaks: about 0.75 V of CV doubled it to 4 V, about 1.1 V tripled it to 6 V. At 10 dB a volt the bare gain needs 0.60 V and 0.95 V; the Aux output's soft clip adds about 0.7 dB at 4 V and 2 dB at 6 V if full scale is about 8 V peak (assumed), which makes 0.68 V and 1.15 V: within reading accuracy. A cleaner check, if wanted: 0.5 V peaks, where the soft clip stays out of it (double at 0.60 V, ten times at 2.0 V).
 - **The freeze switch holds the followed pitch** (fork 8a276d0, 2026-11-13): with follow on, scanning moves the melody with the words: "Seems good."
 - **An unpatched Algorithm CV** (2026-11-12): the freeze switch still scans with the knob: "Seems okay."
 - **The choir's digital effects at the formant filter's pretty end:** closed 2026-11-12, not at the pretty end ("Okay.").
@@ -21,7 +23,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 - **The chords zone's yellow** (fork cd44af6, 2026-11-12): "Looks somewhat like orange, but they're not next to each other, so that's fine."
 - **The knob's freeze at both Algorithm ends:** Adam (2026-11-12): established earlier with the diagnostic builds.
 - **The Aux output: the dry voice** (fork 3713215, 2026-11-12): "Good."
-- **Level 2 CV as an envelope** (fork 000b4b6, 2026-11-12): with the knob fully CCW the CV is a VCA (0 V silent, 5 V unity). "It's good... as long as the input 2 natural level is eurorack-level." Not checked: the dB-per-volt scale elsewhere on the knob (a sine on the Aux output measured on the Mordax would do it).
+- **Level 2 CV as an envelope** (fork 000b4b6, 2026-11-12): with the knob fully CCW the CV is a VCA (0 V silent, 5 V unity). "It's good... as long as the input 2 natural level is eurorack-level." Its dB-per-volt scale elsewhere on the knob: see Level 2 CV's dB per volt.
 - **Chords zone's noise voice** (2026-11-12): "Sounds fine."
 - **Whisper** (2026-11-12): "Sounds fine. It can get pretty loud, but I think that's just how it is." Earlier (fork e6b64c8): no yellow on the diagnostic build.
 - **Formant filter CPU** (fork e6b64c8, diagnostic build): "Formant still has some yellow flashes, but no red."
