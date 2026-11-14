@@ -33,4 +33,4 @@ Nothing waiting.
 
 ## Found while testing, to design
 
-Nothing open.
+- **The main output lags the Aux output** (2026-11-13): "When I mix them it feels like there might be [a delay]." Measured in the simulator on 110 Hz saw bursts: the main output reaches half level 22 to 28 ms after the Aux output in every zone (the LPC analysis window and hop; the channel vocoder's bands about the same), and falls away 36 to 42 ms after it (110 ms in the channel vocoder, its release). Options offered: delay the Aux output to match, or leave it.
