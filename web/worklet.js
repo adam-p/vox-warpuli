@@ -11,7 +11,10 @@
 // modulator input), {type: 'loop', start, end} (the samples it loops, end
 // excluded; the whole voice until set), {type: 'seek', position} (a sample),
 // {type: 'play', playing}, {type: 'test', index, value} (a variant's test
-// control), {type: 'listen', value} ('main' or 'aux': the output played). To
+// control), {type: 'listen', value} ('main' or 'aux': the output played),
+// {type: 'input1', source, volts, hz} (what is patched into input 1, the
+// carrier input: 'off', 'drums', 'sine', 'saw' or 'gate'; its peak level in
+// volts, full scale taken as 8 V; the oscillators' frequency). To
 // the page: {type: 'ready', tests} (the variant's VARIANT_TESTS), then about
 // 30 times a second {type: 'state', diagnostics, modulatorK, levels,
 // position}: diagnostics by name (see DIAGNOSTICS in warps_web.cc), the
@@ -19,6 +22,47 @@
 // input and of both outputs since the last state.
 
 const kSampleRate = 32000;
+const kInput1FullScaleVolts = 8;
+
+// A drum loop for input 1: two bars at 120 BPM (4 s), kick, snare and hats,
+// peaks at 1. The same every time (its own random numbers).
+function drumLoop() {
+  const step = kSampleRate / 8;  // A sixteenth at 120 BPM.
+  const out = new Float32Array(32 * step);
+  let seed = 1;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
+  const add = (start, length, f) => {
+    for (let i = 0; i < length && start + i < out.length; ++i) out[start + i] += f(i / kSampleRate);
+  };
+  for (let s = 0; s < 32; ++s) {
+    const at = s * step;
+    const beat = s % 16;
+    if ([0, 6, 8, 11].includes(beat)) {
+      let phase = 0;
+      add(at, 0.5 * kSampleRate, (t) => {
+        phase += (45 + 80 * Math.exp(-t / 0.04)) / kSampleRate;
+        return Math.sin(2 * Math.PI * phase) * Math.exp(-t / 0.25);
+      });
+    }
+    if (beat === 4 || beat === 12) {
+      add(at, 0.4 * kSampleRate, (t) => 0.6 * random() * Math.exp(-t / 0.12) +
+          0.5 * Math.sin(2 * Math.PI * 180 * t) * Math.exp(-t / 0.08));
+    }
+    if (beat % 2 === 0 || beat === 15) {
+      let last = 0;
+      add(at, 0.1 * kSampleRate, (t) => {
+        const n = random();
+        const y = n - last;
+        last = n;
+        return 0.25 * y * Math.exp(-t / 0.03);
+      });
+    }
+  }
+  let peak = 0;
+  for (const x of out) peak = Math.max(peak, Math.abs(x));
+  for (let i = 0; i < out.length; ++i) out[i] /= peak;
+  return out;
+}
 
 // An ASCII C string from the module's memory. (AudioWorkletGlobalScope has
 // no TextDecoder.)
@@ -38,6 +82,10 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.loopStart = this.loopEnd = 0;
     this.playing = false;
     this.listen = 'main';
+    this.input1 = {source: 'off', volts: 5, hz: 110};
+    this.input1Phase = 0;
+    this.input1Position = 0;
+    this.drums = null;
     this.pending = [];  // Messages that arrive before the module is ready.
     this.step = kSampleRate / sampleRate;
     this.phase = 0;
@@ -91,6 +139,10 @@ class WarpsProcessor extends AudioWorkletProcessor {
       case 'play': this.playing = message.playing; break;
       case 'test': x.warps_set_test(message.index, message.value); break;
       case 'listen': this.listen = message.value; break;
+      case 'input1':
+        this.input1 = {source: message.source, volts: message.volts, hz: message.hz};
+        if (message.source === 'drums' && !this.drums) this.drums = drumLoop();
+        break;
     }
   }
 
@@ -101,6 +153,26 @@ class WarpsProcessor extends AudioWorkletProcessor {
 
   resetLevels() {
     this.levels = {count: 0, inputPower: 0, inputPeak: 0, outputPower: 0, outputPeak: 0, auxPower: 0, auxPeak: 0, clipped: 0};
+  }
+
+  // The next sample patched into input 1 (this.input1), -1 to 1.
+  nextInput1() {
+    const {source, volts, hz} = this.input1;
+    if (source === 'off') return 0;
+    const scale = volts / kInput1FullScaleVolts;
+    let x = 0;
+    if (source === 'drums') {
+      x = this.drums[this.input1Position];
+      this.input1Position = (this.input1Position + 1) % this.drums.length;
+    } else if (source === 'gate') {
+      x = this.input1Position < kSampleRate ? 1 : 0;  // 1 s high, 1 s low.
+      this.input1Position = (this.input1Position + 1) % (2 * kSampleRate);
+    } else {
+      x = source === 'sine' ? Math.sin(2 * Math.PI * this.input1Phase) : 2 * this.input1Phase - 1;
+      this.input1Phase += hz / kSampleRate;
+      if (this.input1Phase >= 1) this.input1Phase -= 1;
+    }
+    return x * scale;
   }
 
   // The next 32 kHz sample of the output listened to (this.listen).
@@ -117,7 +189,8 @@ class WarpsProcessor extends AudioWorkletProcessor {
         s = Math.max(-1, Math.min(1, s));
         levels.inputPower += s * s;
         levels.inputPeak = Math.max(levels.inputPeak, Math.abs(s));
-        this.input[2 * i] = 0;
+        const s1 = this.playing ? Math.max(-1, Math.min(1, this.nextInput1())) : 0;
+        this.input[2 * i] = Math.round(s1 * 32767);
         this.input[2 * i + 1] = Math.round(s * 32767);
       }
       this.exports.warps_process();

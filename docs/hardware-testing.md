@@ -4,7 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-Nothing waiting.
+- **Input 1's edges work the freeze switch** (test firmware `eurorack/build/warps/warps_trigger_freeze.wav`, fork branch input1-trigger-freeze 27803e8, not for merging): with an internal carrier, a gate into input 1 freezes on its rise and releases on its fall (from about 0.8 V; the button still toggles between edges); input 1 does nothing else in this build. Whether it works through the module's input (probably AC-coupled, unmeasured), with a gate and with a clock; short triggers will only blip. Flash `warps_lpc_vocoder.wav` back afterwards.
 
 ## Tested
 

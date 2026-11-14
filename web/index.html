@@ -170,6 +170,10 @@
       <span>listen to</span><div class="options" id="listen-options"></div>
       <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
       <span>Level 1 CV</span><div class="cv"><input id="level-1-cv" type="range" min="-5" max="5" step="0.0833333" value="0" aria-label="Level 1 CV in volts, 1 V an octave"><span id="level-1-cv-value">0.00 V</span><button id="level-1-cv-zero">0 V</button></div>
+      <span>input 1</span><div class="options" id="input-1-options"></div>
+      <span>input 1 level</span><div class="cv"><input id="input-1-volts" type="range" min="0" max="8" step="0.1" aria-label="Input 1's peak level in volts"><span id="input-1-volts-value"></span></div>
+      <span>input 1 pitch</span><div class="cv"><input id="input-1-note" type="range" min="24" max="84" step="1" aria-label="Input 1's oscillator pitch"><span id="input-1-note-value"></span></div>
+      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a sine or a saw at the pitch, or a gate (1 s high, 1 s low), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 frequency-modulates the saw, replaces the noise, and does nothing to the swarm.</span>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -597,6 +601,42 @@
   });
   const showListen = () => listenButtons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === listenTo)));
   showListen();
+
+  // What is patched into input 1 (page only): see worklet.js.
+  const input1 = {source: store.get('input1Source', 'off'), volts: store.get('input1Volts', 5), note: store.get('input1Note', 45)};
+  const sendInput1 = () => send({type: 'input1', source: input1.source, volts: input1.volts, hz: 440 * 2 ** ((input1.note - 69) / 12)});
+  const input1Buttons = [['off', 'off'], ['drums', 'drums'], ['sine', 'sine'], ['saw', 'saw'], ['gate', 'gate']].map(([text, value]) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      input1.source = value;
+      store.set('input1Source', value);
+      sendInput1();
+      showInput1();
+    });
+    $('input-1-options').appendChild(b);
+    return {b, value};
+  });
+  const showInput1 = () => {
+    input1Buttons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === input1.source)));
+    $('input-1-volts').value = input1.volts;
+    $('input-1-volts-value').textContent = `${Number(input1.volts).toFixed(1)} V`;
+    $('input-1-note').value = input1.note;
+    $('input-1-note-value').textContent = `${noteName(input1.note)} (${(440 * 2 ** ((input1.note - 69) / 12)).toFixed(1)} Hz)`;
+  };
+  $('input-1-volts').addEventListener('input', (e) => {
+    input1.volts = Number(e.target.value);
+    store.set('input1Volts', input1.volts);
+    sendInput1();
+    showInput1();
+  });
+  $('input-1-note').addEventListener('input', (e) => {
+    input1.note = Number(e.target.value);
+    store.set('input1Note', input1.note);
+    sendInput1();
+    showInput1();
+  });
+  showInput1();
 
   const setAlgorithmCv = (volts) => {
     $('algorithm-cv').value = volts;
@@ -1299,6 +1339,7 @@
       };
       pots.forEach((v, i) => setPot(i, v));
       send({type: 'listen', value: listenTo});
+      sendInput1();
       await loadBuiltin();
       setPlaying(true);
       requestAnimationFrame(frame);
