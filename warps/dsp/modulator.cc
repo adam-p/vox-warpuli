@@ -248,6 +248,8 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   channel_vocoder_->Init(sample_rate);
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
+  fill(&aux_delay_[0], &aux_delay_[kAuxDelay], 0);
+  aux_delay_index_ = 0;
   fry_phase_ = fry_envelope_ = 0.0f;
   noise_state_ = 1;
   ring_cos_ = 1.0f;
@@ -517,10 +519,15 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
 
   // Convert back to integer and clip. The aux output: the voice, dry (input 2
   // after Level 2's gain, the boost and the gate), at input 2's scale,
-  // soft-clipped, since Level 2 can raise it by 50 dB.
+  // soft-clipped, since Level 2 can raise it by 50 dB, and delayed to line up
+  // with the main output (kAuxDelay).
   for (size_t i = 0; i < size; ++i) {
     output[i].l = Clip16(static_cast<int32_t>(main_output[i] * 32768.0f));
-    output[i].r = Clip16(static_cast<int32_t>(SoftClip(aux_output[i]) * 32767.0f));
+    output[i].r = aux_delay_[aux_delay_index_];
+    aux_delay_[aux_delay_index_] = Clip16(static_cast<int32_t>(SoftClip(aux_output[i]) * 32767.0f));
+    if (++aux_delay_index_ == kAuxDelay) {
+      aux_delay_index_ = 0;
+    }
   }
 }
 

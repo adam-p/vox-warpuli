@@ -232,6 +232,13 @@ class Modulator {
   inline Parameters* mutable_parameters() { return &parameters_; }
   inline const Parameters& parameters() { return parameters_; }
   
+  // The aux output (the dry voice) is delayed by this many samples (26 ms at
+  // 32 kHz) to line up with the main output: the LPC analysis (its 24 ms
+  // window, run every 8 ms hop and heard from the next) puts the main output's
+  // onsets 22 to 28 ms behind the voice's in every zone, the channel
+  // vocoder's included.
+  static const int32_t kAuxDelay = 832;
+
   // VOICE_MODEL_WHISPER's comb filter delay line: periods up to this many
   // samples (31 Hz); longer ones are taken an octave up.
   static const int kCombSize = 1024;
@@ -320,6 +327,10 @@ class Modulator {
   float ring_cos_;
   float ring_sin_;
   float buffer_[4][kMaxBlockSize];
+
+  // See kAuxDelay: the aux output's samples, oldest at aux_delay_index_.
+  short aux_delay_[kAuxDelay];
+  int32_t aux_delay_index_;
   
   DISALLOW_COPY_AND_ASSIGN(Modulator);
 };
