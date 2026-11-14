@@ -4,10 +4,11 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The Aux output delayed 26 ms** (fork d27edd9): mixed with the main output, consonants and syllable starts should no longer flam (they were 22 to 28 ms apart in every zone; now within 4 ms in the simulator).
+Nothing waiting.
 
 ## Tested
 
+- **The Aux output delayed 26 ms** (fork d27edd9, 2026-11-13): mixed with the main output, onsets line up (within 4 ms in the simulator): "Sounds good."
 - **Timbre on the channel vocoder's freeze switch** (fork 8b6b058, diagnostic 80db2b7, 2026-11-13): Timbre's band effects work on the held bands, glide fixed at 50 ms. No yellow or red on the diagnostic build. "It sounds good. Maybe more gentle/subtle than I might pick myself, but... I seem to have a bad tendency to overdo things. Let's live with it."
 - **The formant filter's dirty end without the stutter** (fork 71ded46, 2026-11-13): "Good."
 - **Constant zone colours** (fork b0004be, 2026-11-13): "Good."
