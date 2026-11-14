@@ -512,7 +512,9 @@ def main():
              (1, 0, 50, 0, 'freeze switch, vocoder (ring modulation), saw', FREEZE_SWITCH),
              (2, 2, 100, 1, 'freeze switch, choir (full swarm, phaser, full digital effect), swarm, following', FREEZE_SWITCH),
              (2, 4, 100, 1, 'freeze switch, formant filter (pretty end, output drive full), swarm, following', FREEZE_SWITCH),
-             (1, 1, 50, 0, 'freeze switch, channel vocoder (bands scanned), saw', FREEZE_SWITCH))
+             (1, 1, 50, 0, 'freeze switch, channel vocoder (bands scanned), saw', FREEZE_SWITCH),
+             (2, 1, 0, 0, 'freeze switch, channel vocoder (dirty end), swarm', FREEZE_SWITCH),
+             (2, 1, 94, 0, 'freeze switch, channel vocoder (singing, Timbre 0.94), swarm', FREEZE_SWITCH))
     deepest_process = deepest_analyze = 0
     for carrier_shape, voice_model, variation_percent, follow, name, *freeze_note in cases:
         process, analyze, rms, process_stack, analyze_stack = run_firmware(

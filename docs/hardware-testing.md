@@ -4,13 +4,14 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The freeze switch holds the followed pitch** (fork 8a276d0): with follow on, scanning moves the melody with the words; the knob's freeze still follows the live voice.
+- **Timbre on the channel vocoder's freeze switch** (fork 8b6b058): Timbre's band effects now work on the held bands as on the live ones (before, Timbre only set the glide between scan places, 5 ms to 2 s, which only showed with the scan moving); the glide is fixed at 50 ms. On a still freeze, the counterclockwise side should colour the held sound (compression, level steps, the mirrored bands) and the clockwise side sharpen it (contrast, bands held at random); the stutter and stepping only show while the scan moves. Whether the 50 ms glide suits a CV scan.
 - **The formant filter's dirty end without the stutter** (fork 71ded46): the static Adam disliked was the choir's stutter (found on the pretty-end prototype page); removed, with the output's sample-rate reduction that ran only with it.
 - **Constant zone colours** (fork b0004be): the main LED no longer dims or brightens with Timbre in the vocoder and whisper zones (whisper now full cyan); an LFO on Timbre should no longer look like the freeze switch.
 - **Timbre's neutral flash** (fork cd44af6): the main LED goes dark for 100 ms as the Timbre knob turns into the zone's neutral position (vocoder fully CCW; channel vocoder, choir, formant filter, whisper about noon; none in chords); only while the knob moves, never from Timbre's CV. Whether it is visible, and not too frequent.
 
 ## Tested
 
+- **The freeze switch holds the followed pitch** (fork 8a276d0, 2026-11-13): with follow on, scanning moves the melody with the words: "Seems good."
 - **An unpatched Algorithm CV** (2026-11-12): the freeze switch still scans with the knob: "Seems okay."
 - **The choir's digital effects at the formant filter's pretty end:** closed 2026-11-12, not at the pretty end ("Okay.").
 - **The formant filter's pretty end** (forks 5e6d88b, d0d4c14, 2026-11-12): "I think it's okay."
