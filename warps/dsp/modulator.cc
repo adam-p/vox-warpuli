@@ -466,9 +466,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     for (size_t i = 0; i < size; ++i) {
       carrier[i] *= carrier_gain;
     }
-    // With the freeze switch, the bands scan their own ring, Timbre the glide,
-    // at the formant shift set before it: the position in the zone is the place
-    // in the voice now.
+    // With the freeze switch, the bands scan their own ring at the formant
+    // shift set before it, Timbre's effects on the held levels as on the live:
+    // the position in the zone is the place in the voice now.
     const float half = 0.5f - kChannelNoon;
     const float dirty = max((half - parameters_.variation) / half, 0.0f);
     const float singing = max((parameters_.variation - 0.5f - kChannelNoon) / half, 0.0f);
@@ -492,8 +492,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     channel_vocoder_->set_effects(effects);
     channel_vocoder_->set_formant_shift(channel_formant_shift_);
     channel_vocoder_->set_scan(parameters_.freeze_switch, parameters_.freeze_position,
-                               wander_seconds, parameters_.variation,
-                               tracked_note_.load(memory_order_relaxed));
+                               wander_seconds, tracked_note_.load(memory_order_relaxed));
     channel_vocoder_->Process(modulator, carrier, main_output, size);
     for (size_t i = 0; i < size; ++i) {
       main_output[i] *= kChannelVocoderTrim;

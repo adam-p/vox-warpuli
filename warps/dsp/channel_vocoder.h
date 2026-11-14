@@ -35,9 +35,10 @@
 // pauses do not. Scanning, the ring stops being written and the bands take their
 // levels from it at the position, 0 the oldest frame and 1 the newest, moved by
 // the offset in seconds of voice, adjacent frames interpolated; they glide there
-// with a time constant from kScanGlideShortest to kScanGlideLongest over the
-// glide amount. The bands crossfade between their own levels and the held ones
-// over kScanMixSamples. Until kScanMinFrames are held, the bands stay live.
+// with the time constant kScanGlideSeconds. The bands crossfade between their
+// own levels and the held ones over kScanMixSamples, and the effects (below)
+// work on the result, held or not. Until kScanMinFrames are held, the bands stay
+// live.
 // Each frame also keeps the note followed then (set_scan()'s note), played
 // back at the same place and gliding as the levels do (held_note()), so that
 // following the voice, the frozen melody moves with the frozen words.
@@ -177,11 +178,13 @@ class ChannelVocoder {
 
     sample_rate_ = sample_rate;
     scan_ = false;
-    scan_position_ = scan_offset_seconds_ = scan_glide_ = 0.0f;
+    scan_position_ = scan_offset_seconds_ = 0.0f;
     scan_write_ = scan_count_ = scan_samples_ = 0;
     scan_power_ = 0.0f;
     scan_mix_ = 0.0f;
     scan_played_ = 0.0f;
+    scan_glide_size_ = 0;
+    scan_glide_coefficient_ = 1.0f;
     holding_ = false;
     note_ = held_note_ = 0.0f;
     std::fill(&held_[0], &held_[kNumBands], 0.0f);
@@ -211,14 +214,13 @@ class ChannelVocoder {
   }
 
   // scan: whether to scan the ring (the freeze switch); position: 0 to 1;
-  // offset_seconds: seconds of voice added to it; glide: 0 to 1.
+  // offset_seconds: seconds of voice added to it.
   // note: the note followed now (the last voiced pitch), kept with the frames.
-  void set_scan(bool scan, float position, float offset_seconds, float glide, float note) {
+  void set_scan(bool scan, float position, float offset_seconds, float note) {
     scan_ = scan;
     note_ = note;
     scan_position_ = position;
     scan_offset_seconds_ = offset_seconds;
-    scan_glide_ = glide;
   }
 
   // Diagnostics: the frames held, whether they are played, and where.
@@ -317,49 +319,31 @@ class ChannelVocoder {
       float* envelope = tmp_;
 
       follower_[i].Process(modulator, envelope, band_size);
-      if (effects_active_) {
-        // Toward the processed level by the weight, then the gain, all ramped
-        // over the block.
-        float weight = effect_weight_previous_[i];
-        float level = effect_level_previous_[i];
-        float gain = effect_gain_previous_[i];
-        const float weight_step = (effect_weight_[i] - weight) * step;
-        const float level_step = (effect_level_[i] - level) * step;
-        const float gain_step = (effect_gain_[i] - gain) * step;
-        for (size_t j = 0; j < band_size; ++j) {
-          weight += weight_step;
-          level += level_step;
-          gain += gain_step;
-          envelope[j] = (envelope[j] + weight * (level - envelope[j])) * gain;
+      if (mix_start >= 1.0f && mix_end >= 1.0f) {
+        if (effects_active_) {
+          ApplyBand<HELD_ONLY, true>(i, envelope, carrier, band_size, mix_start, mix_end, step);
+        } else {
+          ApplyBand<HELD_ONLY, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
         }
+      } else if (mix_start > 0.0f || mix_end > 0.0f) {
+        if (effects_active_) {
+          ApplyBand<HELD_MIXED, true>(i, envelope, carrier, band_size, mix_start, mix_end, step);
+        } else {
+          ApplyBand<HELD_MIXED, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
+        }
+      } else {
+        if (effects_active_) {
+          ApplyBand<HELD_NONE, true>(i, envelope, carrier, band_size, mix_start, mix_end, step);
+        } else {
+          ApplyBand<HELD_NONE, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
+        }
+      }
+      held_previous_[i] = held_[i];
+      if (effects_active_) {
         effect_weight_previous_[i] = effect_weight_[i];
         effect_level_previous_[i] = effect_level_[i];
         effect_gain_previous_[i] = effect_gain_[i];
       }
-      if (mix_start > 0.0f || mix_end > 0.0f) {
-        // Toward the held level, both ramped over the block.
-        const float held_step = (held_[i] - held_previous_[i]) * step;
-        const float mix_band_step = (mix_end - mix_start) * step;
-        float held = held_previous_[i];
-        float mix = mix_start;
-        for (size_t j = 0; j < band_size; ++j) {
-          held += held_step;
-          mix += mix_band_step;
-          envelope[j] += mix * (held - envelope[j]);
-        }
-      }
-      held_previous_[i] = held_[i];
-
-      float vocoder_gain = previous_gain_[i].vocoder;
-      float vocoder_gain_increment = (gain_[i].vocoder - vocoder_gain) * step;
-      float carrier_gain = previous_gain_[i].carrier;
-      float carrier_gain_increment = (gain_[i].carrier - carrier_gain) * step;
-      for (size_t j = 0; j < band_size; ++j) {
-        carrier[j] *= (carrier_gain + vocoder_gain * envelope[j]);
-        vocoder_gain += vocoder_gain_increment;
-        carrier_gain += carrier_gain_increment;
-      }
-
       previous_gain_[i] = gain_[i];
     }
 
@@ -420,14 +404,81 @@ class ChannelVocoder {
   static const int32_t kScanMinFrames = 25;  // 200 ms.
   static constexpr float kScanMinRms = 0.01f;  // -40 dBFS, as LpcVocoder's.
   static constexpr float kScanLevelScale = 8192.0f;  // Levels to 16 bits, up to 8.
-  static constexpr float kScanGlideShortest = 0.005f;  // Seconds.
-  static constexpr float kScanGlideLongest = 2.0f;
+  static constexpr float kScanGlideSeconds = 0.05f;
   static constexpr float kScanMixSamples = 640.0f;  // 20 ms.
 
-  // A band's level for the gains: the follower's peak, toward the held level.
+  // How much of the held levels a block hears (scan_mix_ at its start and end).
+  enum HeldMix {
+    HELD_NONE,
+    HELD_MIXED,
+    HELD_ONLY  // The bands' own envelopes unheard.
+  };
+
+  // Band i's envelope, in one pass: toward the held level (kHeldMix), then
+  // toward the effects' level by their weight and times their gain (kEffects),
+  // then on the carrier; everything ramped over the block.
+  template<HeldMix kHeldMix, bool kEffects>
+  void ApplyBand(
+      int32_t i,
+      const float* envelope,
+      float* carrier,
+      size_t band_size,
+      float mix_start,
+      float mix_end,
+      float step) {
+    float held = held_previous_[i];
+    float mix = mix_start;
+    const float held_step = (held_[i] - held_previous_[i]) * step;
+    const float mix_step = (mix_end - mix_start) * step;
+    float weight = effect_weight_previous_[i];
+    float level = effect_level_previous_[i];
+    float gain = effect_gain_previous_[i];
+    const float weight_step = (effect_weight_[i] - weight) * step;
+    const float level_step = (effect_level_[i] - level) * step;
+    const float gain_step = (effect_gain_[i] - gain) * step;
+    float vocoder_gain = previous_gain_[i].vocoder;
+    const float vocoder_gain_increment = (gain_[i].vocoder - vocoder_gain) * step;
+    float carrier_gain = previous_gain_[i].carrier;
+    const float carrier_gain_increment = (gain_[i].carrier - carrier_gain) * step;
+    for (size_t j = 0; j < band_size; ++j) {
+      float e;
+      if (kHeldMix == HELD_ONLY) {
+        held += held_step;
+        e = held;
+      } else if (kHeldMix == HELD_MIXED) {
+        held += held_step;
+        mix += mix_step;
+        e = envelope[j];
+        e += mix * (held - e);
+      } else {
+        e = envelope[j];
+      }
+      if (kEffects) {
+        weight += weight_step;
+        level += level_step;
+        gain += gain_step;
+        e = (e + weight * (level - e)) * gain;
+      }
+      carrier[j] *= (carrier_gain + vocoder_gain * e);
+      vocoder_gain += vocoder_gain_increment;
+      carrier_gain += carrier_gain_increment;
+    }
+  }
+
+  // A band's level for the gains: the follower's peak toward the held level,
+  // or that put through the effects.
   inline float BandLevel(int32_t band, float mix) const {
-    const float live = effects_active_ ? processed_[band] : follower_[band].peak();
+    if (effects_active_) {
+      return processed_[band];
+    }
+    const float live = follower_[band].peak();
     return live + mix * (held_[band] - live);
+  }
+
+  // A band's level for the effects: the follower's toward the held level.
+  inline float SourceLevel(int32_t band) const {
+    const float live = follower_[band].level();
+    return live + scan_mix_ * (held_[band] - live);
   }
 
   // Not holding: every kScanHop samples, the bands' levels join the ring if the
@@ -461,9 +512,11 @@ class ChannelVocoder {
     const int32_t oldest = (scan_write_ - scan_count_ + kScanFrames) % kScanFrames;
     const uint16_t* a = scan_frames_[(oldest + index) % kScanFrames];
     const uint16_t* b = scan_frames_[(oldest + std::min(index + 1, scan_count_ - 1)) % kScanFrames];
-    const float glide_seconds = kScanGlideShortest *
-        powf(kScanGlideLongest / kScanGlideShortest, scan_glide_);
-    const float coefficient = start ? 1.0f : 1.0f - expf(-static_cast<float>(size) / (glide_seconds * sample_rate_));
+    if (size != scan_glide_size_) {
+      scan_glide_size_ = size;
+      scan_glide_coefficient_ = 1.0f - expf(-static_cast<float>(size) / (kScanGlideSeconds * sample_rate_));
+    }
+    const float coefficient = start ? 1.0f : scan_glide_coefficient_;
     for (int32_t i = 0; i < kNumBands; ++i) {
       const float target = (a[i] + (b[i] - a[i]) * t) / kScanLevelScale;
       held_[i] += coefficient * (target - held_[i]);
@@ -486,15 +539,14 @@ class ChannelVocoder {
 
   void ProcessEffects(size_t size) {
     const Effects& e = effects_;
-    // The freeze switch's held levels replace the bands' own.
-    effects_active_ = !holding_ && (e.shuffle > 0.0f || e.stepped > 0.0f || e.stutter > 0.0f ||
+    effects_active_ = (e.shuffle > 0.0f || e.stepped > 0.0f || e.stutter > 0.0f ||
         e.partial_freeze > 0.0f || e.contrast > 0.0f || e.compression > 0.0f ||
         e.quantize > 0.0f || stutter_mix_ > 0.001f || partial_active_);
     if (!effects_active_) {
       for (int32_t i = 0; i < kNumBands; ++i) {
         effect_weight_previous_[i] = 0.0f;
         effect_gain_[i] = effect_gain_previous_[i] = 1.0f;
-        effect_level_previous_[i] = follower_[i].level();
+        effect_level_previous_[i] = SourceLevel(i);
       }
       return;
     }
@@ -506,8 +558,8 @@ class ChannelVocoder {
 
     float x[kNumBands];
     for (int32_t i = 0; i < kNumBands; ++i) {
-      const float own = follower_[i].level();
-      x[i] = own + e.shuffle * (follower_[kNumBands - 1 - i].level() - own);
+      const float own = SourceLevel(i);
+      x[i] = own + e.shuffle * (SourceLevel(kNumBands - 1 - i) - own);
     }
 
     if (frame && --step_countdown_ <= 0) {
@@ -699,7 +751,6 @@ class ChannelVocoder {
   bool scan_;
   float scan_position_;
   float scan_offset_seconds_;
-  float scan_glide_;
   uint16_t scan_frames_[kScanFrames][kNumBands];
   float scan_notes_[kScanFrames];
   float note_;       // set_scan()'s.
@@ -711,6 +762,8 @@ class ChannelVocoder {
   bool holding_;
   float scan_mix_;        // 0 the bands' own levels, 1 the held.
   float scan_played_;     // The place played, 0 to 1.
+  size_t scan_glide_size_;        // The block size scan_glide_coefficient_ is for.
+  float scan_glide_coefficient_;  // Per block, for kScanGlideSeconds.
   float held_[kNumBands];
   float held_previous_[kNumBands];  // At the start of the block.
 
