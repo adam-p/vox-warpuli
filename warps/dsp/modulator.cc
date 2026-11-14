@@ -248,6 +248,9 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   channel_vocoder_->Init(sample_rate);
   fill(&comb_[0], &comb_[kCombSize], 0.0f);
   comb_write_ = 0;
+  trigger_coefficient_ = expf(-2.0f * M_PI_F * kTriggerHighPassHz / sample_rate);
+  trigger_high_pass_ = trigger_previous_ = 0.0f;
+  trigger_edge_ = 0;
   fill(&aux_delay_[0], &aux_delay_[kAuxDelay], 0);
   aux_delay_index_ = 0;
   fry_phase_ = fry_envelope_ = 0.0f;
@@ -284,6 +287,27 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   if (bypass_) {
     copy(&input[0], &input[size], &output[0]);
     return;
+  }
+  // TEST FIRMWARE (branch input1-trigger-freeze): with an internal carrier,
+  // input 1's edges work the freeze switch, and input 1 does nothing else.
+  // Input 1 is high-passed (kTriggerHighPassHz), so that a gate leaves a
+  // spike at each edge whether it reaches the codec AC-coupled or not; a
+  // spike past +kTriggerThreshold freezes, past -kTriggerThreshold releases
+  // (each once, so that the button still toggles between edges).
+  const bool trigger_input = parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL;
+  if (trigger_input) {
+    for (size_t i = 0; i < size; ++i) {
+      const float x = static_cast<float>(input[i].l) / 32768.0f;
+      trigger_high_pass_ = trigger_coefficient_ * (trigger_high_pass_ + x - trigger_previous_);
+      trigger_previous_ = x;
+      if (trigger_high_pass_ > kTriggerThreshold && trigger_edge_ != 1) {
+        trigger_edge_ = 1;
+        parameters_.freeze_switch = true;
+      } else if (trigger_high_pass_ < -kTriggerThreshold && trigger_edge_ != -1) {
+        trigger_edge_ = -1;
+        parameters_.freeze_switch = false;
+      }
+    }
   }
   float* carrier = buffer_[0];
   float* modulator = buffer_[1];  // The voice.
@@ -362,9 +386,10 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         carrier[i] *= kInternalCarrierGain;
       }
     } else {
-      // Scale phase-modulation input.
+      // Scale phase-modulation input. (Test firmware: none; input 1 is the
+      // freeze switch's trigger.)
       for (size_t i = 0; i < size; ++i) {
-        internal_modulation_[i] = static_cast<float>(input[i].l) / 32768.0f;
+        internal_modulation_[i] = trigger_input ? 0.0f : static_cast<float>(input[i].l) / 32768.0f;
       }
       float carrier_gain = kInternalCarrierGain * oscillator_.Render(
           shape == CARRIER_SHAPE_NOISE ? OSCILLATOR_SHAPE_NOISE : OSCILLATOR_SHAPE_SAW,

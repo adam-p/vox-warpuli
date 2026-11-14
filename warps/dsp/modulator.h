@@ -266,6 +266,14 @@ class Modulator {
   void RenderWhisper(float note, bool tone, float* carrier, size_t size);
   void RingModulate(float note, float* out, size_t size);
 
+  // Test firmware: input 1's edges work the freeze switch (see Process()).
+  static constexpr float kTriggerHighPassHz = 16.0f;
+  static constexpr float kTriggerThreshold = 0.1f;  // About 0.8 V.
+  float trigger_coefficient_;
+  float trigger_high_pass_;
+  float trigger_previous_;
+  int32_t trigger_edge_;  // 1 after a rise, -1 after a fall, 0 neither yet.
+
   bool bypass_;
   
   Parameters parameters_;
