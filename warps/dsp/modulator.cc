@@ -250,7 +250,7 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   comb_write_ = 0;
   trigger_coefficient_ = expf(-2.0f * M_PI_F * kTriggerHighPassHz / sample_rate);
   trigger_high_pass_ = trigger_previous_ = 0.0f;
-  trigger_edge_ = 0;
+  trigger_armed_ = true;
   fill(&aux_delay_[0], &aux_delay_[kAuxDelay], 0);
   aux_delay_index_ = 0;
   fry_phase_ = fry_envelope_ = 0.0f;
@@ -289,23 +289,23 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     return;
   }
   // TEST FIRMWARE (branch input1-trigger-freeze): with an internal carrier,
-  // input 1's edges work the freeze switch, and input 1 does nothing else.
-  // Input 1 is high-passed (kTriggerHighPassHz), so that a gate leaves a
-  // spike at each edge whether it reaches the codec AC-coupled or not; a
-  // spike past +kTriggerThreshold freezes, past -kTriggerThreshold releases
-  // (each once, so that the button still toggles between edges).
+  // a trigger in input 1 toggles the freeze switch, as a tap of the button
+  // does, and input 1 does nothing else. Input 1 is high-passed
+  // (kTriggerHighPassHz), so that a rising edge leaves a spike whether it
+  // reaches the codec AC-coupled or not; a spike past +kTriggerThreshold
+  // toggles, and the next waits until the high-passed input is back under
+  // kTriggerRearm. Falling edges do nothing, so a gate toggles on its rise.
   const bool trigger_input = parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL;
   if (trigger_input) {
     for (size_t i = 0; i < size; ++i) {
       const float x = static_cast<float>(input[i].l) / 32768.0f;
       trigger_high_pass_ = trigger_coefficient_ * (trigger_high_pass_ + x - trigger_previous_);
       trigger_previous_ = x;
-      if (trigger_high_pass_ > kTriggerThreshold && trigger_edge_ != 1) {
-        trigger_edge_ = 1;
-        parameters_.freeze_switch = true;
-      } else if (trigger_high_pass_ < -kTriggerThreshold && trigger_edge_ != -1) {
-        trigger_edge_ = -1;
-        parameters_.freeze_switch = false;
+      if (trigger_armed_ && trigger_high_pass_ > kTriggerThreshold) {
+        trigger_armed_ = false;
+        parameters_.freeze_switch = !parameters_.freeze_switch;
+      } else if (!trigger_armed_ && trigger_high_pass_ < kTriggerRearm) {
+        trigger_armed_ = true;
       }
     }
   }
