@@ -367,7 +367,8 @@ def measure(emulator, name, args, calls):
 def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent, follow,
                  freeze_note=None):
     """Runs the bench input through the firmware's Modulator block by block,
-    with the chord on input 1 (left) and the modulator on input 2 (right).
+    with the chord on input 1 (left; silent with an internal carrier, where
+    input 1 works the freeze switch) and the modulator on input 2 (right).
     With freeze_note, freezes at the start of the measured half: in the
     vocoder, playing the voice at that note; or with FREEZE_SWITCH, the switch
     in the zone. A freeze runs the input six times over, so that it has
@@ -377,7 +378,7 @@ def run_firmware(listing, inputs, carrier_shape, voice_model, variation_percent,
     the stack's depth in Process() and in Analyze()."""
     emu = Emulator(listing, FIRMWARE['elf'])
     frames = np.empty((len(inputs['modulator']), 2), np.int16)
-    frames[:, 0] = np.round(inputs['carrier'] * 32768)
+    frames[:, 0] = np.round(inputs['carrier'] * 32768) if carrier_shape == 0 else 0
     frames[:, 1] = np.clip(np.round(inputs['modulator'] * 32768), -32768, 32767)
     if freeze_note is not None:
         frames = np.tile(frames, (6, 1))
@@ -484,7 +485,7 @@ def main():
     ratio = HARDWARE_RATIO['lpc']
     print(f'\nFirmware: the fork\'s Modulator at 32 kHz, {FIRMWARE_BLOCK}-sample blocks, '
           f'formant shift on (model cycles x {ratio})')
-    # (warps::CarrierShape, warps::VoiceModel, variation in percent, whether the
+    # (warps::CarrierShape (4: FM), warps::VoiceModel, variation in percent, whether the
     # pitch follows the voice, name, and for a freeze, its note)
     cases = ((0, 0, 0, 0, 'vocoder, external carrier'),
              (1, 0, 50, 0, 'vocoder (ring modulation), saw'),
@@ -507,6 +508,12 @@ def main():
              (2, 4, 100, 1, 'formant filter (pretty end, output drive full), swarm, following'),
              (1, 5, 100, 0, 'whisper (full comb), saw under it'),
              (2, 5, 100, 0, 'whisper (full comb), swarm under it'),
+             (4, 0, 0, 1, 'vocoder, FM, following'),
+             (4, 1, 0, 0, 'channel vocoder (dirty end), FM'),
+             (4, 2, 100, 1, 'choir (full swarm, phaser, full digital effect), FM, following'),
+             (4, 3, 66, 0, 'chords (major, open, octave below: 4 FM voices), FM'),
+             (4, 4, 100, 1, 'formant filter (pretty end, output drive full), FM, following'),
+             (4, 5, 100, 0, 'whisper (full comb), FM under it'),
              (1, 0, 0, 0, 'freeze at C3, saw', 48),
              (1, 0, 0, 0, 'freeze at B5 (a grain every 32 samples), saw', 83),
              (1, 0, 50, 0, 'freeze switch, vocoder (ring modulation), saw', FREEZE_SWITCH),

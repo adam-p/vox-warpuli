@@ -6,6 +6,8 @@
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'carrier', value} (a CarrierShape), {type: 'follow', value} (0 or 1),
 // {type: 'freeze', value} (the freeze switch, 0 or 1),
+// {type: 'fm_ratio', value} (an index in kFmRatios), {type: 'freeze_on_gate',
+// value} (0 or 1),
 // {type: 'algorithm_cv', value} (volts), {type: 'level_1_cv', value} (volts),
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
 // modulator input), {type: 'loop', start, end} (the samples it loops, end
@@ -123,6 +125,8 @@ class WarpsProcessor extends AudioWorkletProcessor {
       case 'carrier': x.warps_set_carrier(message.value); break;
       case 'follow': x.warps_set_follow(message.value); break;
       case 'freeze': x.warps_set_freeze(message.value); break;
+      case 'fm_ratio': x.warps_set_fm_ratio(message.value); break;
+      case 'freeze_on_gate': x.warps_set_freeze_on_gate(message.value); break;
       case 'algorithm_cv': x.warps_set_algorithm_cv(message.value); break;
       case 'level_1_cv': x.warps_set_level_1_cv(message.value); break;
       case 'voice':

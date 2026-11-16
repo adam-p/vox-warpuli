@@ -94,6 +94,8 @@ ShortFrame output[kBlockSize];
   X(follow, p.follow) \
   X(transpose, p.transpose) \
   X(carrier_shape, p.carrier_shape) \
+  X(fm_ratio, p.fm_ratio) \
+  X(freeze_on_gate, p.freeze_on_gate) \
   X(modulator_gain_db, 20.0f * log10f(std::max(p.modulator_gain, 1e-6f))) \
   X(input_boost, modulator.input_boost()) \
   X(tracker_frequency, modulator.pitch_tracker_.frequency()) \
@@ -229,6 +231,19 @@ EMSCRIPTEN_KEEPALIVE void warps_set_button(int pressed) {
 EMSCRIPTEN_KEEPALIVE void warps_set_carrier(int shape) {
   ui.carrier_shape_ = shape;
   ui.UpdateCarrierShape();
+}
+
+// The button's hold settings (see Ui): the FM carrier's ratio (an index in
+// kFmRatios) and whether a gate in input 1 holds the freeze switch (or each
+// trigger toggles it).
+EMSCRIPTEN_KEEPALIVE void warps_set_fm_ratio(int ratio) {
+  ui.fm_ratio_ = ratio;
+  ui.UpdateFmRatio();
+}
+
+EMSCRIPTEN_KEEPALIVE void warps_set_freeze_on_gate(int gate) {
+  ui.freeze_on_gate_ = gate != 0;
+  ui.UpdateFreezeOnGate();
 }
 
 EMSCRIPTEN_KEEPALIVE void warps_set_follow(int follow) {

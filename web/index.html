@@ -160,20 +160,22 @@
     </div>
     <div class="strip" id="zones" aria-label="Algorithm zones"></div>
     <div class="row">
-      <button id="button" aria-label="Button: tap to freeze, double-tap for the pitch, hold for the next carrier"><span class="led" id="osc-led"></span></button>
-      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s: the next carrier, saw → swarm → noise → external (silent: input 1 unpatched); hold 10 s: calibration</span></div>
+      <button id="button" aria-label="Button: tap to freeze, double-tap for the pitch, hold for the next carrier, hold and turn Timbre or Algorithm for their settings"><span class="led" id="osc-led"></span></button>
+      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s and let go: the next carrier, saw → swarm → noise → FM → external (silent: input 1 unpatched); hold 10 s: calibration. Hold and turn Timbre: the FM carrier's ratio (×0.5 to ×3, six steps); hold and turn Algorithm: how input 1 works the freeze switch (gate left of noon, trigger right). While held, the main LED shows the setting and blinks dark at each step; on release the knob picks up its usual job once it passes back where it was. Here, the controls below set them too.</span></div>
     </div>
     <div class="direct" id="direct" aria-label="What the button does, as separate controls, and the output played">
       <span>carrier</span><div class="options" id="carrier-options"></div>
       <span>pitch</span><div class="options" id="pitch-options"></div>
       <span>freeze</span><div class="options" id="freeze-options"></div>
+      <span>FM ratio</span><div class="options" id="fm-ratio-options"></div>
+      <span>input 1 freeze</span><div class="options" id="freeze-method-options"></div>
       <span>listen to</span><div class="options" id="listen-options"></div>
       <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
       <span>Level 1 CV</span><div class="cv"><input id="level-1-cv" type="range" min="-5" max="5" step="0.0833333" value="0" aria-label="Level 1 CV in volts, 1 V an octave"><span id="level-1-cv-value">0.00 V</span><button id="level-1-cv-zero">0 V</button></div>
       <span>input 1</span><div class="options" id="input-1-options"></div>
       <span>input 1 level</span><div class="cv"><input id="input-1-volts" type="range" min="0" max="8" step="0.1" aria-label="Input 1's peak level in volts"><span id="input-1-volts-value"></span></div>
       <span>input 1 pitch</span><div class="cv"><input id="input-1-note" type="range" min="24" max="84" step="1" aria-label="Input 1's oscillator pitch"><span id="input-1-note-value"></span></div>
-      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a sine or a saw at the pitch, a gate (1 s high, 1 s low) or a trigger (10 ms, every second), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 frequency-modulates the saw, replaces the noise, and does nothing to the swarm.</span>
+      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a sine or a saw at the pitch, a gate (1 s high, 1 s low) or a trigger (10 ms, every second), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 works the freeze switch: each trigger toggles it, or a gate holds it while high (input 1 freeze, above; from about 0.8 V).</span>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -274,7 +276,8 @@
   const kChords = [['unison', [], []], ['fifth', [1.5], [3]], ['fifth and octave', [1.5, 2], [2, 3]],
                    ['major', [1.25, 1.5], [1.5, 2.5]], ['minor', [1.2, 1.5], [1.5, 2.4]],
                    ['sus4', [4 / 3, 1.5], [1.5, 8 / 3]]];
-  const kCarriers = ['external', 'saw', 'swarm', 'noise'];
+  const kCarriers = ['external', 'saw', 'swarm', 'noise', 'FM'];
+  const kFmRatios = ['×0.5', '×1', '×1.41', '×1.5', '×2', '×3'];
   const kNoteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   // Display only, for the strips' layout and ticks: cv_scaler.cc's zones
   // (kFreezeRelease 0.97, six zones, freeze from kFreezeThreshold 0.98),
@@ -580,7 +583,9 @@
     });
     choiceRows.push(() => buttons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(Number(current()) === value))));
   }
-  choices('carrier-options', [['saw', 1], ['swarm', 2], ['noise', 3], ['external', 0]], 'carrier', () => d.carrier_shape);
+  choices('carrier-options', [['saw', 1], ['swarm', 2], ['noise', 3], ['FM', 4], ['external', 0]], 'carrier', () => d.carrier_shape);
+  choices('fm-ratio-options', kFmRatios.map((r, i) => [r, i]), 'fm_ratio', () => d.fm_ratio);
+  choices('freeze-method-options', [['trigger', 0], ['gate', 1]], 'freeze_on_gate', () => d.freeze_on_gate);
   choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
   choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
 
@@ -1095,7 +1100,8 @@
       if (i === 2 && d) shown = `${d.freeze ? 'freeze' : kModels[d.voice_model]}, ${shown}`;
       lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
     });
-    if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}`);
+    if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}, FM ratio: ${kFmRatios[d.fm_ratio]}, input 1 freeze: ${d.freeze_on_gate ? 'gate' : 'trigger'}`);
+    lines.push(`input 1: ${input1.source}` + (input1.source === 'off' ? '' : `, ${Number(input1.volts).toFixed(1)} V` + (['sine', 'saw'].includes(input1.source) ? `, ${noteName(input1.note)}` : '')));
     lines.push(`listening to: the ${listenTo} output`);
     const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
     lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);

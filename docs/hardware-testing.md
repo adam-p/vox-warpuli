@@ -4,7 +4,10 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-Nothing waiting.
+- **The FM carrier** (fork fb7ba96): fifth on the button's hold (saw, swarm, noise, FM, external); its sound in each zone; whether the small LED's amber reads differently from the swarm's yellow. CPU with the diagnostic build (`warps_diag_late.wav`, diagnostic 1da0326), the channel vocoder's dirty end with FM the heaviest (modelled 70%).
+- **The button's hold steps the carrier on release** (fork fb7ba96), not at the second while held.
+- **Hold and turn Timbre: the FM ratio; hold and turn Algorithm: gate or trigger** (fork fb7ba96): the main LED's colours and the dark blink at each step; the knob's pickup on release (Timbre or the zone stays until the knob passes back through its place); the freeze switch back as it was; both settings kept over a power cycle.
+- **Input 1 works the freeze switch** in the main firmware (fork fb7ba96): trigger and gate, as on the test builds.
 
 ## Tested
 
