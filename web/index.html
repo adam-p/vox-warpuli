@@ -173,7 +173,7 @@
       <span>input 1</span><div class="options" id="input-1-options"></div>
       <span>input 1 level</span><div class="cv"><input id="input-1-volts" type="range" min="0" max="8" step="0.1" aria-label="Input 1's peak level in volts"><span id="input-1-volts-value"></span></div>
       <span>input 1 pitch</span><div class="cv"><input id="input-1-note" type="range" min="24" max="84" step="1" aria-label="Input 1's oscillator pitch"><span id="input-1-note-value"></span></div>
-      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a sine or a saw at the pitch, or a gate (1 s high, 1 s low), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 frequency-modulates the saw, replaces the noise, and does nothing to the swarm.</span>
+      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a sine or a saw at the pitch, a gate (1 s high, 1 s low) or a trigger (10 ms, every second), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 frequency-modulates the saw, replaces the noise, and does nothing to the swarm.</span>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -605,7 +605,7 @@
   // What is patched into input 1 (page only): see worklet.js.
   const input1 = {source: store.get('input1Source', 'off'), volts: store.get('input1Volts', 5), note: store.get('input1Note', 45)};
   const sendInput1 = () => send({type: 'input1', source: input1.source, volts: input1.volts, hz: 440 * 2 ** ((input1.note - 69) / 12)});
-  const input1Buttons = [['off', 'off'], ['drums', 'drums'], ['sine', 'sine'], ['saw', 'saw'], ['gate', 'gate']].map(([text, value]) => {
+  const input1Buttons = [['off', 'off'], ['drums', 'drums'], ['sine', 'sine'], ['saw', 'saw'], ['gate', 'gate'], ['trigger', 'trigger']].map(([text, value]) => {
     const b = document.createElement('button');
     b.textContent = text;
     b.addEventListener('click', () => {

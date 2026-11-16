@@ -13,7 +13,7 @@
 // {type: 'play', playing}, {type: 'test', index, value} (a variant's test
 // control), {type: 'listen', value} ('main' or 'aux': the output played),
 // {type: 'input1', source, volts, hz} (what is patched into input 1, the
-// carrier input: 'off', 'drums', 'sine', 'saw' or 'gate'; its peak level in
+// carrier input: 'off', 'drums', 'sine', 'saw', 'gate' or 'trigger'; its peak level in
 // volts, full scale taken as 8 V; the oscillators' frequency). To
 // the page: {type: 'ready', tests} (the variant's VARIANT_TESTS), then about
 // 30 times a second {type: 'state', diagnostics, modulatorK, levels,
@@ -167,6 +167,9 @@ class WarpsProcessor extends AudioWorkletProcessor {
     } else if (source === 'gate') {
       x = this.input1Position < kSampleRate ? 1 : 0;  // 1 s high, 1 s low.
       this.input1Position = (this.input1Position + 1) % (2 * kSampleRate);
+    } else if (source === 'trigger') {
+      x = this.input1Position < 0.01 * kSampleRate ? 1 : 0;  // 10 ms every second.
+      this.input1Position = (this.input1Position + 1) % kSampleRate;
     } else {
       x = source === 'sine' ? Math.sin(2 * Math.PI * this.input1Phase) : 2 * this.input1Phase - 1;
       this.input1Phase += hz / kSampleRate;
