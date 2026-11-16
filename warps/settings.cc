@@ -45,6 +45,8 @@ void Settings::Init() {
     data_.calibration_data.offset[3] = 0.505f;
     data_.state.carrier_shape = 1;
     data_.state.follow = 0;
+    data_.state.fm_ratio_plus_one = 0;
+    data_.state.freeze_on_gate = 0;
     freshly_baked_ = true;
     Save();
   }

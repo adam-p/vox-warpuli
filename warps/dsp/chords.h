@@ -29,7 +29,8 @@
 //   drifting at random by up to kDrift cents, towards a new target every 0.1
 //   to 0.4 s;
 // - CHORD_VOICE_NOISE: uniform noise through a feedback comb filter at the
-//   note's period (kCombFeedback), pitched.
+//   note's period (kCombFeedback), pitched;
+// - CHORD_VOICE_FM: the FM carrier's voice (FmVoice, set_fm_shape()).
 //
 // A value from 0 to 1 picks one of kChords in equal steps, and within its
 // step the voicing: close below kOpenFrom, open (the upper notes spread over
@@ -41,7 +42,8 @@
 // Levels move with a time constant of kFadeSeconds; a slot whose pitch
 // changes fades out to kSwitchLevel, takes its new pitch, and fades back in.
 // The sum is held at one saw's level (the notes are mostly uncorrelated);
-// the saws are then low-passed as Oscillator's saw is.
+// the saws are then low-passed as Oscillator's saw is (not the combs or the
+// FM voices).
 
 #ifndef WARPS_DSP_CHORDS_H_
 #define WARPS_DSP_CHORDS_H_
@@ -53,12 +55,15 @@
 #include "stmlib/dsp/units.h"
 #include "stmlib/utils/random.h"
 
+#include "warps/dsp/fm_voice.h"
+
 namespace warps {
 
 enum ChordVoice {
   CHORD_VOICE_SAW,
   CHORD_VOICE_SWARM,
-  CHORD_VOICE_NOISE
+  CHORD_VOICE_NOISE,
+  CHORD_VOICE_FM
 };
 
 class Chords {
@@ -107,7 +112,10 @@ class Chords {
       }
       std::fill(&comb_[n][0], &comb_[n][kCombSize], 0.0f);
       comb_live_[n] = false;
+      fm_[n].Init();
     }
+    fm_shape_.ratio = 1.0f;
+    fm_shape_.index = fm_shape_.feedback = 0.0f;
     comb_write_ = 0;
     noise_state_ = 1;
     fade_ = 1.0f - expf(-1.0f / (kFadeSeconds * sample_rate));
@@ -174,6 +182,16 @@ class Chords {
       for (size_t i = 0; i < size; ++i) out[i] *= normalization;
       return;
     }
+    if (voice == CHORD_VOICE_FM) {
+      for (int n = 0; n < kSlots; ++n) {
+        if (sounding[n]) {
+          fm_[n].Render(std::min(0.45f, root_increment * ratio_[n]), fm_shape_,
+                        start[n], end[n], out, size);
+        }
+      }
+      for (size_t i = 0; i < size; ++i) out[i] *= normalization;
+      return;
+    }
     std::fill(&comb_live_[0], &comb_live_[kSlots], false);
     for (int n = 0; n < kSlots; ++n) {
       if (!sounding[n]) continue;
@@ -191,6 +209,9 @@ class Chords {
     }
     lp_state_ = lp;
   }
+
+  // CHORD_VOICE_FM's shape, for the next Render().
+  void set_fm_shape(const FmShape& shape) { fm_shape_ = shape; }
 
   // For the page: the chord, whether open, and the sub-octave's level.
   int chord() const { return chord_; }
@@ -352,6 +373,8 @@ class Chords {
   float ratio_[kSlots];  // The slot's pitch, kept while it fades out.
   float comb_[kSlots][kCombSize];
   bool comb_live_[kSlots];  // The slot's comb was sounding last block.
+  FmVoice fm_[kSlots];
+  FmShape fm_shape_;
   int32_t comb_write_;
   uint32_t noise_state_;
   float fade_;

@@ -38,7 +38,8 @@ enum CarrierShape {
   CARRIER_SHAPE_EXTERNAL,
   CARRIER_SHAPE_SAW,    // Oscillator's saw.
   CARRIER_SHAPE_SWARM,  // Eight detuned, drifting saws (Chords' unison).
-  CARRIER_SHAPE_NOISE   // Oscillator's noise.
+  CARRIER_SHAPE_NOISE,  // Oscillator's noise.
+  CARRIER_SHAPE_FM      // Two-operator FM (FmVoice), at Parameters::fm_ratio.
 };
 
 enum VoiceModel {
@@ -86,6 +87,9 @@ struct Parameters {
   // The button's: hold the modulator's recent frames, in any zone, the zone
   // keeping its carrier and its variation.
   bool freeze_switch;
+  // With an internal carrier, input 1 works the freeze switch: a gate holds
+  // it while high, or else each trigger toggles it.
+  bool freeze_on_gate;
   float freeze_position;  // The position in them, 0 the oldest to 1 the newest.
   bool freeze_cv;         // The Algorithm CV is setting freeze_position.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.
@@ -99,6 +103,7 @@ struct Parameters {
   float transpose;
 
   int32_t carrier_shape;  // CarrierShape.
+  int32_t fm_ratio;       // CARRIER_SHAPE_FM's, an index in kFmRatios.
 };
 
 }  // namespace warps

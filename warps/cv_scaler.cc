@@ -112,6 +112,8 @@ const float kLevel2EnvelopeOff = 0.006f;
 const float kLevel2EnvelopeVolts = 5.0f;
 const float kCvVoltsPerUnit = 9.1667f;
 const float kBoostOnDb = 20.0f;
+// A locked knob picks up within this of its parameter's value (see Lock()).
+const float kPickupMargin = 0.005f;
 const float kBoostOffDb = 18.0f;
 
 void CvScaler::Init(CalibrationData* calibration_data) {
@@ -129,6 +131,44 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   note_cv_ = 0.0f;
   note_pot_ = 0.0f;
   fill(&lp_state_[0], &lp_state_[ADC_LAST], 0.0f);
+  for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
+    locked_[i] = held_[i] = picking_up_[i] = false;
+    locked_value_[i] = 0.0f;
+    pickup_side_[i] = 0;
+  }
+}
+
+void CvScaler::Lock(LockedPot pot) {
+  if (!locked_[pot]) {
+    locked_[pot] = true;
+    picking_up_[pot] = false;
+    locked_value_[pot] = lp_state_[pot == LOCKED_POT_ALGORITHM ? ADC_ALGORITHM_POT : ADC_PARAMETER_POT];
+  }
+  held_[pot] = true;
+}
+
+void CvScaler::Unlock(LockedPot pot, bool pickup) {
+  held_[pot] = false;
+  if (pickup) {
+    picking_up_[pot] = true;
+    pickup_side_[pot] = 0;
+  } else if (!picking_up_[pot]) {
+    locked_[pot] = false;
+  }
+}
+
+float CvScaler::PotValue(LockedPot pot, int32_t adc) {
+  const float value = lp_state_[adc];
+  if (locked_[pot] && picking_up_[pot] && !held_[pot]) {
+    const float away = value - locked_value_[pot];
+    const int32_t side = away > 0.0f ? 1 : -1;
+    if (fabsf(away) < kPickupMargin || (pickup_side_[pot] && side != pickup_side_[pot])) {
+      locked_[pot] = false;
+    } else {
+      pickup_side_[pot] = side;
+    }
+  }
+  return locked_[pot] ? locked_value_[pot] : value;
 }
 
 #define FILTER(NAME, lp_coefficient) \
@@ -137,28 +177,21 @@ void CvScaler::Init(CalibrationData* calibration_data) {
     lp_state_[ADC_ ## NAME ## _CV] += lp_coefficient * (adc_.float_value(ADC_ ## NAME ## _CV) - lp_state_[ADC_ ## NAME ## _CV]); \
   }
 
-#define BIND(destination, NAME, scale, lp_coefficient, attenuate) \
-  { \
-    FILTER(NAME, lp_coefficient); \
-    float pot = lp_state_[ADC_ ## NAME ## _POT]; \
-    float cv = calibration_data_->offset[ADC_ ## NAME ## _CV] - lp_state_[ADC_ ## NAME ## _CV]; \
-    float value = attenuate ? (pot * pot * cv * scale) : (pot + cv * scale); \
-    CONSTRAIN(value, 0.0f, 1.0f); \
-    destination = value; \
-  }
-
 void CvScaler::Read(Parameters* p) {
   // Modulation parameters.
   // The Level 1 knob and CV are the internal oscillator's pitch (below); the
   // external carrier has a fixed gain.
   FILTER(LEVEL_1, 0.08f);
   FILTER(LEVEL_2, 0.08f);
-  BIND(p->variation, PARAMETER, 2.0f, 0.08f, false);
+  FILTER(PARAMETER, 0.08f);
+  p->variation = PotValue(LOCKED_POT_TIMBRE, ADC_PARAMETER_POT) +
+      2.0f * (calibration_data_->offset[ADC_PARAMETER_CV] - lp_state_[ADC_PARAMETER_CV]);
+  CONSTRAIN(p->variation, 0.0f, 1.0f);
 
   // Algorithm: the knob alone chooses the voice model (or freeze); the CV
   // moves the formant shift within its zone.
   FILTER(ALGORITHM, 0.08f);
-  float algorithm = lp_state_[ADC_ALGORITHM_POT];
+  float algorithm = PotValue(LOCKED_POT_ALGORITHM, ADC_ALGORITHM_POT);
   float algorithm_cv = calibration_data_->offset[ADC_ALGORITHM_CV] - lp_state_[ADC_ALGORITHM_CV];
   const float freeze_end = freeze_ ? kFreezeRelease : kFreezeEnd;
   freeze_ = algorithm <= freeze_end || algorithm >= 1.0f - freeze_end;

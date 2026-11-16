@@ -37,6 +37,7 @@
 
 #include "warps/dsp/channel_vocoder.h"
 #include "warps/dsp/chords.h"
+#include "warps/dsp/fm_voice.h"
 #include "warps/dsp/lpc_vocoder.h"
 #include "warps/dsp/oscillator.h"
 #include "warps/dsp/parameters.h"
@@ -265,6 +266,10 @@ class Modulator {
  private:
   void RenderWhisper(float note, bool tone, float* carrier, size_t size);
   void RingModulate(float note, float* out, size_t size);
+  // CARRIER_SHAPE_FM's shape for this block (its movement advanced).
+  FmShape FmCarrierShape(size_t size);
+  // With an internal carrier, input 1 works the freeze switch.
+  void FreezeFromInput1(const ShortFrame* input, size_t size);
 
   bool bypass_;
   
@@ -289,6 +294,8 @@ class Modulator {
   std::atomic<bool> codec_boost_;
   std::atomic<bool> codec_boost_applied_;
   Oscillator oscillator_;
+  FmVoice fm_voice_;          // CARRIER_SHAPE_FM's.
+  float fm_movement_phase_;   // Its index's sweep (kFmMovementHz).
   Swarm swarm_;  // VOICE_MODEL_CHOIR's.
   // VOICE_MODEL_CHORDS' chord, and the swarm carrier (its unison). Given to
   // Init().
@@ -300,7 +307,6 @@ class Modulator {
   // by Process().
   std::atomic<float> tracked_note_;
 
-  float internal_modulation_[kMaxBlockSize];
   float swarm_sum_[kMaxBlockSize];  // The swarm's saws, before they are scaled.
   float comb_[kCombSize];
   int32_t comb_write_;
@@ -326,6 +332,13 @@ class Modulator {
   // VOICE_MODEL_VOCODER's ring modulator: a sine as a rotating phasor.
   float ring_cos_;
   float ring_sin_;
+
+  // Input 1 working the freeze switch (FreezeFromInput1()).
+  float trigger_coefficient_;
+  float trigger_high_pass_;
+  float trigger_previous_;
+  bool trigger_rise_armed_;  // Back under kTriggerRearm since the last rise.
+  bool trigger_fall_armed_;
   float buffer_[4][kMaxBlockSize];
 
   // See kAuxDelay: the aux output's samples, oldest at aux_delay_index_.

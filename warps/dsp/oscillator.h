@@ -54,12 +54,11 @@ class Oscillator {
   float Render(
       OscillatorShape shape,
       float note,
-      float* modulation,
       float* out,
       size_t size) {
     return shape == OSCILLATOR_SHAPE_NOISE
-        ? RenderNoise(note, modulation, out, size)
-        : RenderSaw(note, modulation, out, size);
+        ? RenderNoise(note, out, size)
+        : RenderSaw(note, out, size);
   }
 
   // Phase increment per sample, from MIDI note -48 up to 12 kHz.
@@ -73,14 +72,8 @@ class Oscillator {
   }
 
  private:
-  float Duck(
-      const float* internal,
-      const float* external,
-      float* destination,
-      size_t size);
-
-  float RenderSaw(float, float*, float*, size_t);
-  float RenderNoise(float, float*, float*, size_t);
+  float RenderSaw(float, float*, size_t);
+  float RenderNoise(float, float*, size_t);
   
   static inline float ThisBlepSample(float t) {
     return 0.5f * t * t;
@@ -95,7 +88,6 @@ class Oscillator {
   float next_sample_;
   float lp_state_;
 
-  float external_input_level_;
   float one_hertz_;
   float max_increment_;
   float saw_lp_coefficient_;

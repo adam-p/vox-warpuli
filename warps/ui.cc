@@ -43,13 +43,28 @@ using namespace stmlib;
 
 // The button: a press toggles the freeze switch at once, for playing it in time.
 // A second press within kDoubleTap puts the switch back and toggles whether the
-// pitch follows the modulator's. Held for kCarrierHold, it puts the switch back
-// and steps the carrier; held for kCalibrationHold (with both Level CV jacks
+// pitch follows the modulator's. Released after kCarrierHold, it puts the switch
+// back and steps the carrier; held for kCalibrationHold (with both Level CV jacks
 // unpatched), starts calibration. In the clock's ticks (see Poll()): 250 ms, 1 s
 // and 10 s.
+//
+// Held, it borrows the Algorithm and Timbre knobs: their parameters stay as
+// they were at the press. Turned past kBorrowMoved, a knob sets its setting
+// instead, and the hold neither steps the carrier nor starts calibration, and
+// puts the freeze switch back: Timbre the FM carrier's ratio (kFmRatios, in
+// kNumFmRatios equal steps), Algorithm how input 1 works the freeze switch
+// (gate counter-clockwise of noon, triggers clockwise), each step taken
+// kSettingHysteresis past its edge. On release, a turned knob picks up its
+// parameter once it passes back through its value (CvScaler::Unlock()).
 const uint32_t kDoubleTap = 400;
 const uint32_t kCarrierHold = 1600;
 const uint32_t kCalibrationHold = 16000;
+const float kBorrowMoved = 0.02f;
+const float kSettingHysteresis = 0.02f;
+// The FM carrier's ratio until one is chosen: x2.
+const int32_t kDefaultFmRatio = 4;
+// The main LED goes dark for kSettingFlash as a setting changes.
+const uint32_t kSettingFlash = 160;  // 100 ms.
 
 // The small LED's brightness, of 255, while the pitch follows the
 // modulator's but the pitch tracker hears none.
@@ -83,10 +98,28 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   timbre_neutral_ = false;
   neutral_flash_ = 0;
 
+  for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
+    press_pots_[i] = 0.0f;
+    borrowed_[i] = false;
+  }
+  last_borrowed_ = LOCKED_POT_TIMBRE;
+  hold_borrowed_ = false;
+  setting_changed_ = false;
+  setting_flash_ = 0;
+
   carrier_shape_ = settings_->state().carrier_shape;
+  if (carrier_shape_ > CARRIER_SHAPE_FM) {
+    carrier_shape_ = CARRIER_SHAPE_SAW;
+  }
   UpdateCarrierShape();
   follow_ = settings_->state().follow != 0;
   UpdateFollow();
+  const uint8_t fm_ratio_plus_one = settings_->state().fm_ratio_plus_one;
+  fm_ratio_ = fm_ratio_plus_one && fm_ratio_plus_one <= kNumFmRatios
+      ? fm_ratio_plus_one - 1 : kDefaultFmRatio;
+  UpdateFmRatio();
+  freeze_on_gate_ = settings_->state().freeze_on_gate != 0;
+  UpdateFreezeOnGate();
 }
 
 void Ui::UpdateCarrierShape() {
@@ -99,6 +132,82 @@ void Ui::UpdateFollow() {
   settings_->mutable_state()->follow = follow_ ? 1 : 0;
 }
 
+void Ui::UpdateFmRatio() {
+  modulator_->mutable_parameters()->fm_ratio = fm_ratio_;
+  settings_->mutable_state()->fm_ratio_plus_one = static_cast<uint8_t>(fm_ratio_ + 1);
+}
+
+void Ui::UpdateFreezeOnGate() {
+  modulator_->mutable_parameters()->freeze_on_gate = freeze_on_gate_;
+  settings_->mutable_state()->freeze_on_gate = freeze_on_gate_ ? 1 : 0;
+}
+
+void Ui::PollBorrowedKnobs(uint32_t now) {
+  const float pots[LOCKED_POT_LAST] = { cv_scaler_->algorithm_pot(), cv_scaler_->timbre_pot() };
+  for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
+    if (!borrowed_[i] && fabsf(pots[i] - press_pots_[i]) > kBorrowMoved) {
+      borrowed_[i] = true;
+      if (!hold_borrowed_ && tap_pending_) {
+        modulator_->mutable_parameters()->freeze_switch = freeze_before_tap_;
+      }
+      hold_borrowed_ = true;
+      tap_pending_ = false;
+      tap_recent_ = false;
+    }
+    if (!borrowed_[i]) {
+      continue;
+    }
+    if (i == LOCKED_POT_TIMBRE) {
+      // The step the knob is in, unless within kSettingHysteresis of the
+      // current step's edges.
+      const float step = 1.0f / kNumFmRatios;
+      const float low = fm_ratio_ * step - kSettingHysteresis;
+      const float high = (fm_ratio_ + 1) * step + kSettingHysteresis;
+      if (pots[i] < low || pots[i] > high) {
+        int32_t ratio = static_cast<int32_t>(pots[i] * kNumFmRatios);
+        CONSTRAIN(ratio, 0, kNumFmRatios - 1);
+        if (ratio != fm_ratio_) {
+          fm_ratio_ = ratio;
+          UpdateFmRatio();
+          setting_changed_ = true;
+          setting_flash_ = now;
+        }
+      }
+    } else {
+      const bool gate = freeze_on_gate_
+          ? pots[i] < 0.5f + kSettingHysteresis
+          : pots[i] < 0.5f - kSettingHysteresis;
+      if (gate != freeze_on_gate_) {
+        freeze_on_gate_ = gate;
+        UpdateFreezeOnGate();
+        setting_changed_ = true;
+        setting_flash_ = now;
+      }
+    }
+    if (fabsf(pots[i] - press_pots_[i]) > kBorrowMoved) {
+      last_borrowed_ = static_cast<LockedPot>(i);
+      press_pots_[i] = pots[i];
+    }
+  }
+}
+
+void Ui::ShowSetting(uint32_t now) {
+  if (setting_flash_ && now - setting_flash_ < kSettingFlash) {
+    leds_.set_main(0, 0, 0);
+  } else if (last_borrowed_ == LOCKED_POT_TIMBRE) {
+    // The ratio: red, yellow, green, cyan, blue, magenta from x0.5 to x3.
+    static const uint8_t kRatioColours[kNumFmRatios][3] = {
+      { 255, 0, 0 }, { 255, 200, 0 }, { 0, 255, 0 },
+      { 0, 255, 255 }, { 0, 0, 255 }, { 255, 0, 255 } };
+    const uint8_t* c = kRatioColours[fm_ratio_];
+    leds_.set_main(c[0], c[1], c[2]);
+  } else if (freeze_on_gate_) {
+    leds_.set_main(255, 255, 255);  // Gate: white.
+  } else {
+    leds_.set_main(255, 80, 0);  // Triggers: orange.
+  }
+}
+
 void Ui::Poll() {
   // Called at 1.6kHz instead of 1kHz, so the "milliseconds" clock actually runs
   // 1.6x faster. Not a big deal since it is used only for controlling LED
@@ -108,24 +217,40 @@ void Ui::Poll() {
   if (switches_.just_pressed(0)) {
     queue_.AddEvent(CONTROL_SWITCH, 0, 0);
     press_time_ = system_clock.milliseconds();
-  }
-  
-  if (switches_.pressed(0) && press_time_) {
-    if (tap_pending_ && (system_clock.milliseconds() - press_time_) >= kCarrierHold) {
-      queue_.AddEvent(CONTROL_SWITCH, 2, 0);
-      tap_pending_ = false;
+    if (mode_ == UI_MODE_NORMAL) {
+      press_pots_[LOCKED_POT_ALGORITHM] = cv_scaler_->algorithm_pot();
+      press_pots_[LOCKED_POT_TIMBRE] = cv_scaler_->timbre_pot();
+      for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
+        borrowed_[i] = false;
+        cv_scaler_->Lock(static_cast<LockedPot>(i));
+      }
+      hold_borrowed_ = false;
+      setting_changed_ = false;
     }
-    if (cv_scaler_->ready_for_calibration() && (system_clock.milliseconds() - press_time_) >= kCalibrationHold) {
+  }
+
+  if (switches_.pressed(0) && press_time_) {
+    if (mode_ == UI_MODE_NORMAL) {
+      PollBorrowedKnobs(system_clock.milliseconds());
+    }
+    if (!hold_borrowed_ && cv_scaler_->ready_for_calibration() &&
+        (system_clock.milliseconds() - press_time_) >= kCalibrationHold) {
       queue_.AddEvent(CONTROL_SWITCH, 1, 0);
       press_time_ = 0;
     }
   }
-  
-  if (switches_.released(0) && press_time_) {
-    queue_.AddEvent(
-        CONTROL_SWITCH,
-        0,
-        system_clock.milliseconds() - press_time_ + 1);
+
+  if (switches_.released(0)) {
+    for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
+      cv_scaler_->Unlock(static_cast<LockedPot>(i), borrowed_[i]);
+      borrowed_[i] = false;
+    }
+    if (press_time_) {
+      queue_.AddEvent(
+          CONTROL_SWITCH,
+          0,
+          system_clock.milliseconds() - press_time_ + 1);
+    }
   }
   
   bool blink = (system_clock.milliseconds() & 127) > 64;
@@ -155,7 +280,9 @@ void Ui::Poll() {
         auto set_main = [&](uint8_t r, uint8_t g, uint8_t b) {
           leds_.set_main(r >> shift, g >> shift, b >> shift);
         };
-        if (neutral_flash_ && now - neutral_flash_ < kNeutralFlash) {
+        if (hold_borrowed_ && switches_.pressed(0)) {
+          ShowSetting(now);
+        } else if (neutral_flash_ && now - neutral_flash_ < kNeutralFlash) {
           leds_.set_main(0, 0, 0);
         } else if (p.freeze) {
           set_main(0, 0, 255);
@@ -182,14 +309,18 @@ void Ui::Poll() {
           }
         }
         // Small LED: the carrier, off for the external, green for the saw,
-        // yellow for the swarm, red for the noise; dimmed while the pitch
-        // follows the modulator's and the pitch tracker hears none.
+        // yellow for the swarm, red for the noise, amber for the FM; dimmed
+        // while the pitch follows the modulator's and the pitch tracker hears
+        // none.
         uint8_t brightness = follow_ && !modulator_->tracking()
             ? kUntrackedBrightness : 255;
-        leds_.set_osc(
-            carrier_shape_ >= CARRIER_SHAPE_SWARM ? brightness : 0,
-            carrier_shape_ == CARRIER_SHAPE_SAW ||
-                carrier_shape_ == CARRIER_SHAPE_SWARM ? brightness : 0);
+        switch (carrier_shape_) {
+          case CARRIER_SHAPE_SAW: leds_.set_osc(0, brightness); break;
+          case CARRIER_SHAPE_SWARM: leds_.set_osc(brightness, brightness); break;
+          case CARRIER_SHAPE_NOISE: leds_.set_osc(brightness, 0); break;
+          case CARRIER_SHAPE_FM: leds_.set_osc(brightness, brightness >> 2); break;
+          default: leds_.set_osc(0, 0); break;
+        }
       }
       break;
     
@@ -256,14 +387,6 @@ default:
       }
       break;
 
-    case 2:
-      modulator_->mutable_parameters()->freeze_switch = freeze_before_tap_;
-      tap_recent_ = false;
-      carrier_shape_ = (carrier_shape_ + 1) & 3;
-      UpdateCarrierShape();
-      settings_->Save();
-      break;
-
     case 1:
       tap_pending_ = false;
       StartCalibration();
@@ -275,6 +398,18 @@ default:
 }
 
 void Ui::OnSwitchReleased(const Event& e) {
+  if (hold_borrowed_) {
+    if (setting_changed_) {
+      settings_->Save();
+    }
+  } else if (tap_pending_ && static_cast<uint32_t>(e.data - 1) >= kCarrierHold) {
+    // A hold: the freeze switch back, and the next carrier.
+    modulator_->mutable_parameters()->freeze_switch = freeze_before_tap_;
+    tap_recent_ = false;
+    carrier_shape_ = (carrier_shape_ + 1) % (CARRIER_SHAPE_FM + 1);
+    UpdateCarrierShape();
+    settings_->Save();
+  }
   tap_pending_ = false;
 }
 

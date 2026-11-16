@@ -36,11 +36,12 @@
 #include "warps/drivers/leds.h"
 #include "warps/drivers/switches.h"
 
+#include "warps/cv_scaler.h"
+
 #include "warps/dsp/modulator.h"
 
 namespace warps {
 
-class CvScaler;
 class Settings;
 
 enum UiMode {
@@ -83,6 +84,13 @@ class Ui {
 
   void UpdateCarrierShape();
   void UpdateFollow();
+  void UpdateFmRatio();
+  void UpdateFreezeOnGate();
+  // While the button is held: a knob turned past kBorrowMoved is borrowed
+  // for its setting.
+  void PollBorrowedKnobs(uint32_t now);
+  // The main LED while a knob is borrowed: its setting.
+  void ShowSetting(uint32_t now);
 
   stmlib::EventQueue<16> queue_;
 
@@ -104,6 +112,16 @@ class Ui {
   bool freeze_before_tap_;
   uint8_t carrier_shape_;
   bool follow_;
+  int32_t fm_ratio_;     // Parameters::fm_ratio.
+  bool freeze_on_gate_;  // Parameters::freeze_on_gate.
+  // The knobs' positions at the press; which knobs this hold has borrowed,
+  // and the last one turned; whether a setting changed (saved on release).
+  float press_pots_[LOCKED_POT_LAST];
+  bool borrowed_[LOCKED_POT_LAST];
+  LockedPot last_borrowed_;
+  bool hold_borrowed_;  // This hold borrowed a knob (read on release).
+  bool setting_changed_;
+  uint32_t setting_flash_;  // When a setting last changed (clock ticks); 0: none.
   // The Timbre knob's position when it last moved, and when (clock ticks):
   // the main LED flashes as Timbre turns into its neutral position only
   // while the knob is moving, not on its CV.

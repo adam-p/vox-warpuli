@@ -47,6 +47,27 @@ const int kCarrierOrder = 4;
 // LpcVocoder's excitation gain is set for.
 const float kInternalCarrierGain = 0.26f;
 
+// CARRIER_SHAPE_FM (FmVoice): its index in radians, swept down by up to
+// kFmMovement and back every 1 / kFmMovementHz seconds; its modulator's
+// feedback in radians. Not whitened: whitening so predictable a carrier
+// reaches about 54 dB of gain, and lags a jump of the note by a hop or two,
+// long enough for jumps up to burst by about 12 dB. kFmTrim brings it, so
+// unwhitened, to about the saw's level.
+const float kFmIndex = 2.4f;
+const float kFmFeedback = 0.75f;
+const float kFmMovement = 0.4f;
+const float kFmMovementHz = 0.25f;
+const float kFmTrim = 0.355f;  // -9 dB.
+
+// With an internal carrier, input 1 works the freeze switch (see
+// FreezeFromInput1()): high-passed at kTriggerHighPassHz, so that an edge
+// leaves a spike whether it reaches the codec AC-coupled or not; a spike past
+// kTriggerThreshold (about 0.8 V) is an edge, and the next edge the same way
+// waits until the high-passed input is back within kTriggerRearm.
+const float kTriggerHighPassHz = 16.0f;
+const float kTriggerThreshold = 0.1f;
+const float kTriggerRearm = 0.05f;
+
 // Input 1's amplifier drive for the external carrier: a gain of 0.42, which
 // brings a standard 10 Vpp saw (the input's full scale is 16 Vpp) to RMS
 // 0.15, as kInternalCarrierGain does for the internal oscillators.
@@ -250,6 +271,11 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   comb_write_ = 0;
   fill(&aux_delay_[0], &aux_delay_[kAuxDelay], 0);
   aux_delay_index_ = 0;
+  fm_voice_.Init();
+  fm_movement_phase_ = 0.0f;
+  trigger_coefficient_ = expf(-2.0f * M_PI_F * kTriggerHighPassHz / sample_rate);
+  trigger_high_pass_ = trigger_previous_ = 0.0f;
+  trigger_rise_armed_ = trigger_fall_armed_ = true;
   fry_phase_ = fry_envelope_ = 0.0f;
   noise_state_ = 1;
   ring_cos_ = 1.0f;
@@ -302,6 +328,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         2,
         size);
   }
+  if (parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL) {
+    FreezeFromInput1(input, size);
+  }
   SwitchBoost();
   modulator_input_.Process(
       parameters_.modulator_gain / (input_boost_ ? kInputBoost : 1.0f),
@@ -343,6 +372,16 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     formant_trim = FormantEffects(parameters_.variation, settings.formant_effects, &swarm_shape);
   }
   const CarrierShape shape = static_cast<CarrierShape>(parameters_.carrier_shape);
+  // The internal noise is white but for its resonance, which whitening would
+  // flatten; the FM carrier is not whitened either (see kFmIndex). The
+  // whisper's noise and the chords' combs replace the noise and are whitened;
+  // so is the choir's carrier, once the swarm's saws join it (their low
+  // harmonics, unwhitened, would come out about 12 dB louder).
+  const bool whiten = shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM ||
+      model == VOICE_MODEL_WHISPER ||
+      (model == VOICE_MODEL_CHORDS && shape != CARRIER_SHAPE_FM) ||
+      (model == VOICE_MODEL_CHOIR && parameters_.variation >
+          (shape == CARRIER_SHAPE_FM ? 0.5f + Swarm::kNoon : 0.5f));
 
   // The internal carriers.
   if (shape != CARRIER_SHAPE_EXTERNAL) {
@@ -351,7 +390,11 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       // the swarm, Chords' unison. At a saw's level.
       ChordVoice voice = shape == CARRIER_SHAPE_SAW ? CHORD_VOICE_SAW
           : shape == CARRIER_SHAPE_SWARM ? CHORD_VOICE_SWARM
+          : shape == CARRIER_SHAPE_FM ? CHORD_VOICE_FM
           : CHORD_VOICE_NOISE;
+      if (shape == CARRIER_SHAPE_FM) {
+        chords_->set_fm_shape(FmCarrierShape(size));
+      }
       chords_->Render(
           oscillator_.midi_to_increment(note),
           model == VOICE_MODEL_CHORDS ? parameters_.variation : 0.0f,
@@ -361,19 +404,27 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       for (size_t i = 0; i < size; ++i) {
         carrier[i] *= kInternalCarrierGain;
       }
+    } else if (shape == CARRIER_SHAPE_FM) {
+      fill(&carrier[0], &carrier[size], 0.0f);
+      fm_voice_.Render(min(0.45f, oscillator_.midi_to_increment(note)), FmCarrierShape(size),
+                       kInternalCarrierGain, kInternalCarrierGain, carrier, size);
     } else {
-      // Scale phase-modulation input.
-      for (size_t i = 0; i < size; ++i) {
-        internal_modulation_[i] = static_cast<float>(input[i].l) / 32768.0f;
-      }
       float carrier_gain = kInternalCarrierGain * oscillator_.Render(
           shape == CARRIER_SHAPE_NOISE ? OSCILLATOR_SHAPE_NOISE : OSCILLATOR_SHAPE_SAW,
           note,
-          internal_modulation_,
           carrier,
           size);
       for (size_t i = 0; i < size; ++i) {
         carrier[i] *= carrier_gain;
+      }
+    }
+    // kFmTrim where the FM carrier is the LPC vocoder's (or the whisper's
+    // tone): not the channel vocoder's, which never whitens, nor in the choir
+    // whitened among the swarm's saws.
+    if (shape == CARRIER_SHAPE_FM && model != VOICE_MODEL_CHANNEL_VOCODER &&
+        !(model == VOICE_MODEL_CHOIR && whiten)) {
+      for (size_t i = 0; i < size; ++i) {
+        carrier[i] *= kFmTrim;
       }
     }
     if (model == VOICE_MODEL_CHOIR) {
@@ -393,8 +444,8 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
 
   if (model == VOICE_MODEL_WHISPER) {
-    RenderWhisper(note, shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM,
-                  carrier, size);
+    RenderWhisper(note, shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM ||
+                  shape == CARRIER_SHAPE_FM, carrier, size);
   }
 
   // The freeze switch's wander (see kWanderSeconds).
@@ -421,18 +472,13 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   settings.freeze_offset_seconds = wander_seconds;
   settings.carrier_changing = model_change_countdown_ > 0;
   if (note < kLowNote && model != VOICE_MODEL_WHISPER &&
-      (shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM)) {
+      (shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM ||
+       shape == CARRIER_SHAPE_FM)) {
     settings.excitation_trim = SemitonesToRatio(
         kLowNoteSemitonesPerSemitone * (max(note, kLowestTrimmedNote) - kLowNote));
   }
   settings.freeze_period = 1.0f / oscillator_.midi_to_increment(note);
-  // The internal noise is white but for its resonance, which whitening would
-  // flatten. The whisper's noise and the chords' combs replace it and are
-  // whitened; so is the choir's, once the swarm's saws join it (their low
-  // harmonics, unwhitened, would come out about 12 dB louder).
-  settings.whiten_carrier = shape != CARRIER_SHAPE_NOISE ||
-      model == VOICE_MODEL_WHISPER || model == VOICE_MODEL_CHORDS ||
-      (model == VOICE_MODEL_CHOIR && parameters_.variation > 0.5f);
+  settings.whiten_carrier = whiten;
   if (model == VOICE_MODEL_FORMANT_FILTER) {
     settings.formant_period = 1.0f / oscillator_.midi_to_increment(note);
   }
@@ -564,6 +610,45 @@ void Modulator::SwitchBoost() {
     case BOOST_FADING_IN:
       boost_switch_ = BOOST_STEADY;
       break;
+  }
+}
+
+FmShape Modulator::FmCarrierShape(size_t size) {
+  fm_movement_phase_ += size * kFmMovementHz / sample_rate_;
+  if (fm_movement_phase_ >= 1.0f) {
+    fm_movement_phase_ -= 1.0f;
+  }
+  const float sweep = 0.5f * (1.0f - cosf(2.0f * M_PI_F * fm_movement_phase_));
+  FmShape fm;
+  fm.ratio = kFmRatios[max(0, min(kNumFmRatios - 1, static_cast<int>(parameters_.fm_ratio)))];
+  fm.index = kFmIndex * (1.0f - kFmMovement * sweep);
+  fm.feedback = kFmFeedback;
+  return fm;
+}
+
+void Modulator::FreezeFromInput1(const ShortFrame* input, size_t size) {
+  // A rise freezes (with a gate) or toggles the freeze switch (with
+  // triggers), as a tap of the button does; with a gate, a fall releases it.
+  // Each once per edge, so that the button still works between edges.
+  const bool gate = parameters_.freeze_on_gate;
+  for (size_t i = 0; i < size; ++i) {
+    const float x = static_cast<float>(input[i].l) / 32768.0f;
+    trigger_high_pass_ = trigger_coefficient_ * (trigger_high_pass_ + x - trigger_previous_);
+    trigger_previous_ = x;
+    if (trigger_rise_armed_ && trigger_high_pass_ > kTriggerThreshold) {
+      trigger_rise_armed_ = false;
+      parameters_.freeze_switch = gate ? true : !parameters_.freeze_switch;
+    } else if (!trigger_rise_armed_ && trigger_high_pass_ < kTriggerRearm) {
+      trigger_rise_armed_ = true;
+    }
+    if (trigger_fall_armed_ && trigger_high_pass_ < -kTriggerThreshold) {
+      trigger_fall_armed_ = false;
+      if (gate) {
+        parameters_.freeze_switch = false;
+      }
+    } else if (!trigger_fall_armed_ && trigger_high_pass_ > -kTriggerRearm) {
+      trigger_fall_armed_ = true;
+    }
   }
 }
 

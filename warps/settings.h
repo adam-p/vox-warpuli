@@ -49,12 +49,15 @@ struct State {
   // firmware's byte for its easter egg mode, keeping its layout so that its
   // saved calibration still loads.
   uint8_t follow;
+  // Parameters::fm_ratio + 1, so that 0, which the 2 bytes of padding these
+  // replace held, means none chosen yet (Ui's default).
+  uint8_t fm_ratio_plus_one;
+  uint8_t freeze_on_gate;  // Parameters::freeze_on_gate.
 };
 
 struct SettingsData {
   CalibrationData calibration_data; // 60 bytes
-  State state;  // 2 bytes
-  uint8_t padding[2];
+  State state;  // 4 bytes
 };
 
 class Settings {
