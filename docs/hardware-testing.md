@@ -4,10 +4,11 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **A trigger in input 1 toggles the freeze switch** (test firmware `eurorack/build/warps/warps_trigger_toggle.wav`, fork branch input1-trigger-freeze f451839, not for merging): with an internal carrier, each rising edge from about 0.8 V toggles the freeze, as a tap of the button does; falling edges do nothing, so a gate toggles on its rise; input 1 does nothing else in this build. Flash `warps_lpc_vocoder.wav` back afterwards.
+Nothing waiting.
 
 ## Tested
 
+- **A trigger in input 1 toggles the freeze switch** (test firmware warps_trigger_toggle.wav, fork branch input1-trigger-freeze f451839, 2026-11-15): "The gate and trigger freezes on the module get weird and interesting at audio rates. I'll have more to say about that later."
 - **Input 1's edges work the freeze switch** (test firmware warps_trigger_freeze.wav, fork branch input1-trigger-freeze 27803e8, 2026-11-13): "Works well. I tried it with button-press triggers, flicking a joystick, LFO, and audio-rate. All seemed correct."
 - **The Aux output delayed 26 ms** (fork d27edd9, 2026-11-13): mixed with the main output, onsets line up (within 4 ms in the simulator): "Sounds good."
 - **Timbre on the channel vocoder's freeze switch** (fork 8b6b058, diagnostic 80db2b7, 2026-11-13): Timbre's band effects work on the held bands, glide fixed at 50 ms. No yellow or red on the diagnostic build. "It sounds good. Maybe more gentle/subtle than I might pick myself, but... I seem to have a bad tendency to overdo things. Let's live with it."
