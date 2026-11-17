@@ -53,7 +53,7 @@ const float kInternalCarrierGain = 0.26f;
 // reaches about 54 dB of gain, and lags a jump of the note by a hop or two,
 // long enough for jumps up to burst by about 12 dB. kFmTrim brings it, so
 // unwhitened, to about the saw's level.
-const float kFmIndex = 2.4f;
+const float kFmIndex = 4.8f;
 const float kFmFeedback = 0.75f;
 const float kFmMovement = 0.4f;
 const float kFmMovementHz = 0.25f;
