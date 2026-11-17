@@ -20,3 +20,13 @@ The freeze switch stores no wave. Every 8 ms hop it keeps a description of the v
 - The one true grain in the firmware is the knob's freeze at either end of the Algorithm knob: two pitch periods of the voice's own excitation, repeated at the pitch. That is why it sounds different from the freeze switch.
 
 Code: `LpcVocoder`'s scan ring (`ScanFrame`, `KeepScanFrame()`, `ScanFrames()` in `warps/dsp/lpc_vocoder.h`); the channel vocoder's ring of band levels (`warps/dsp/channel_vocoder.h`), the same idea with 20 band levels in place of the filter.
+
+## The vocoder is 26 ms late, and the dry voice has to wait for it
+
+Adam (2026-11-13), mixing the two outputs on the module: "Is there a delay between main output and aux output? When I mix them it feels like there might be." There was: the main output's onsets came 22 to 28 ms after the Aux output's dry voice in every zone, measured in the simulator on saw bursts.
+
+Where it comes from: the LPC vocoder can only describe a sound it has heard. Each analysis looks at the last 24 ms of voice, runs every 8 ms hop, and is heard from the hop after it. A new sound is half way into the window before it dominates the analysis, then waits for the hop to end and the next to begin: about 26 ms before the output reaches half its level. The channel vocoder, a filter bank with envelope followers rather than an analysis, comes out about the same (28 ms). Shrinking it means a shorter window or analyses more often: the first coarsens the vocoder's view of the voice, the second costs CPU the module doesn't have.
+
+On its own the delay is inaudible: you don't hear your voice through the vocoder at the same time as directly, and the followed pitch trails the output's own envelope by only about 8 ms (renders with more pitch lag sounded the same). Mixed with the dry voice, though, 26 ms is just short enough to be heard as one event and just long enough to smear: every consonant and syllable start flams.
+
+The fix went the other way: delay the dry voice to match. The Aux output now goes through 26 ms of delay line (832 16-bit samples, 1.7 KB), which lines the two up within 4 ms in every zone. The cost: as a monitor of the singer, the Aux output is now 26 ms late. Adam on the module: "Sounds good."
