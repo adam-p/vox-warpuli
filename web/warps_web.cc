@@ -72,6 +72,8 @@ Modulator modulator;
 ChannelVocoder channel_vocoder;
 Chords chords;
 bool codec_boost = false;  // The codec's line input gain on input 2.
+// Page only: the freeze switch's Wander stopped (see warps_set_wander()).
+bool wander_off = false;
 Settings settings;
 Ui ui;
 
@@ -206,6 +208,11 @@ EMSCRIPTEN_KEEPALIVE void warps_process() {
     }
   }
   cv_scaler.Read(modulator.mutable_parameters());
+  if (wander_off) {
+    // As if the held place had just moved: Wander stays at none.
+    modulator.wander_idle_ = 0;
+    modulator.wander_amount_ = 0.0f;
+  }
   modulator.Process(input, output, kBlockSize);
   ui.Poll();
   ui.DoEvents();
@@ -244,6 +251,12 @@ EMSCRIPTEN_KEEPALIVE void warps_set_fm_ratio(int ratio) {
 EMSCRIPTEN_KEEPALIVE void warps_set_freeze_on_gate(int gate) {
   ui.freeze_on_gate_ = gate != 0;
   ui.UpdateFreezeOnGate();
+}
+
+// Page only, not on the module: 1 stops the freeze switch's Wander, so that
+// the held place stays exactly where it is.
+EMSCRIPTEN_KEEPALIVE void warps_set_wander(int on) {
+  wander_off = on == 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void warps_set_follow(int follow) {

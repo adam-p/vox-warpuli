@@ -167,6 +167,7 @@
       <span>carrier</span><div class="options" id="carrier-options"></div>
       <span>pitch</span><div class="options" id="pitch-options"></div>
       <span>freeze</span><div class="options" id="freeze-options"></div>
+      <span>wander</span><div class="options" id="wander-options"></div>
       <span>FM ratio</span><div class="options" id="fm-ratio-options"></div>
       <span>input 1 freeze</span><div class="options" id="freeze-method-options"></div>
       <span>listen to</span><div class="options" id="listen-options"></div>
@@ -588,6 +589,22 @@
   choices('freeze-method-options', [['trigger', 0], ['gate', 1]], 'freeze_on_gate', () => d.freeze_on_gate);
   choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
   choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
+  // Page only: the freeze switch's Wander (its held place drifting ±31 ms over
+  // 10 s once left alone), on as on the module, or stopped.
+  let wanderOn = 1;
+  const wanderButtons = [['on', 1], ['stopped (page only)', 0]].map(([text, value]) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      wanderOn = value;
+      send({type: 'wander', value});
+      showWander();
+    });
+    $('wander-options').appendChild(b);
+    return {b, value};
+  });
+  const showWander = () => wanderButtons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === wanderOn)));
+  showWander();
 
   // The output the page plays, mono (page only): the main output or the aux
   // output, which carries the voice.
@@ -1345,6 +1362,7 @@
       };
       pots.forEach((v, i) => setPot(i, v));
       send({type: 'listen', value: listenTo});
+      send({type: 'wander', value: wanderOn});
       sendInput1();
       await loadBuiltin();
       setPlaying(true);
