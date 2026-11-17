@@ -161,7 +161,7 @@
     <div class="strip" id="zones" aria-label="Algorithm zones"></div>
     <div class="row">
       <button id="button" aria-label="Button: tap to freeze, double-tap for the pitch, hold for the next carrier, hold and turn Timbre or Algorithm for their settings"><span class="led" id="osc-led"></span></button>
-      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s and let go: the next carrier, saw → swarm → noise → FM → external (silent: input 1 unpatched); hold 10 s: calibration. Hold and turn Timbre: the FM carrier's ratio (×0.5 to ×3, six steps); hold and turn Algorithm: how input 1 works the freeze switch (gate left of noon, trigger right). While held, the main LED shows the setting and blinks dark at each step; on release the knob picks up its usual job once it passes back where it was. Here, the controls below set them too.</span></div>
+      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s and let go: the next carrier, saw → swarm → noise → FM → external (silent: input 1 unpatched); hold 10 s: calibration. Hold and turn Timbre: the FM carrier's ratio (×0.5 to ×5, eleven steps); hold and turn Algorithm: how input 1 works the freeze switch (gate left of noon, trigger right). While held, the main LED shows the setting and blinks dark at each step; on release the knob picks up its usual job once it passes back where it was. Here, the controls below set them too.</span></div>
     </div>
     <div class="direct" id="direct" aria-label="What the button does, as separate controls, and the output played">
       <span>carrier</span><div class="options" id="carrier-options"></div>
@@ -278,7 +278,7 @@
                    ['major', [1.25, 1.5], [1.5, 2.5]], ['minor', [1.2, 1.5], [1.5, 2.4]],
                    ['sus4', [4 / 3, 1.5], [1.5, 8 / 3]]];
   const kCarriers = ['external', 'saw', 'swarm', 'noise', 'FM'];
-  const kFmRatios = ['×0.5', '×1', '×1.41', '×1.5', '×2', '×3'];
+  const kFmRatios = ['×0.5', '×0.71', '×1', '×1.41', '×1.5', '×2', '×2.76', '×3', '×3.5', '×4', '×5'];
   const kNoteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   // Display only, for the strips' layout and ticks: cv_scaler.cc's zones
   // (kFreezeRelease 0.97, six zones, freeze from kFreezeThreshold 0.98),
