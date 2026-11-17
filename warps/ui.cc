@@ -62,7 +62,7 @@ const uint32_t kCalibrationHold = 16000;
 const float kBorrowMoved = 0.02f;
 const float kSettingHysteresis = 0.02f;
 // The FM carrier's ratio until one is chosen: x2.
-const int32_t kDefaultFmRatio = 4;
+const int32_t kDefaultFmRatio = 5;
 // The main LED goes dark for kSettingFlash as a setting changes.
 const uint32_t kSettingFlash = 160;  // 100 ms.
 
@@ -195,10 +195,11 @@ void Ui::ShowSetting(uint32_t now) {
   if (setting_flash_ && now - setting_flash_ < kSettingFlash) {
     leds_.set_main(0, 0, 0);
   } else if (last_borrowed_ == LOCKED_POT_TIMBRE) {
-    // The ratio: red, yellow, green, cyan, blue, magenta from x0.5 to x3.
+    // The ratio: round the colour wheel from red at x0.5 to magenta at x5.
     static const uint8_t kRatioColours[kNumFmRatios][3] = {
-      { 255, 0, 0 }, { 255, 200, 0 }, { 0, 255, 0 },
-      { 0, 255, 255 }, { 0, 0, 255 }, { 255, 0, 255 } };
+      { 255, 0, 0 }, { 255, 100, 0 }, { 255, 200, 0 }, { 150, 255, 0 }, { 0, 255, 0 },
+      { 0, 255, 150 }, { 0, 255, 255 }, { 0, 120, 255 }, { 0, 0, 255 }, { 150, 0, 255 },
+      { 255, 0, 255 } };
     const uint8_t* c = kRatioColours[fm_ratio_];
     leds_.set_main(c[0], c[1], c[2]);
   } else if (freeze_on_gate_) {

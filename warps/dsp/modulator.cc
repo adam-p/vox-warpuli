@@ -55,8 +55,10 @@ const float kInternalCarrierGain = 0.26f;
 // unwhitened, to about the saw's level.
 const float kFmIndex = 4.8f;
 const float kFmFeedback = 0.75f;
-const float kFmMovement = 0.4f;
-const float kFmMovementHz = 0.25f;
+const float kFmMovement = 0.2f;
+// Every 10.7 s: near the freeze switch's Wander's 10 s (kWanderHz) but not
+// on it, so that the two line up only every 2.5 minutes or so.
+const float kFmMovementHz = 1.0f / 10.7f;
 const float kFmTrim = 0.355f;  // -9 dB.
 
 // With an internal carrier, input 1 works the freeze switch (see

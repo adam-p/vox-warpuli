@@ -42,10 +42,12 @@ namespace warps {
 const float kFmVoiceLevel = 0.816f;
 
 // The ratios of the modulator's frequency to the carrier's, chosen with
-// Parameters::fm_ratio: harmonic but for x1.41 (inharmonic, the same at every
-// note).
-const int kNumFmRatios = 6;
-const float kFmRatios[kNumFmRatios] = { 0.5f, 1.0f, 1.41421356f, 1.5f, 2.0f, 3.0f };
+// Parameters::fm_ratio: on the note's harmonics (x1, x2, x3, x4, x5) or the
+// octave below's (x0.5, x1.5, x3.5), or inharmonic but the same at every note
+// (x0.71, x1.41, x2.76).
+const int kNumFmRatios = 11;
+const float kFmRatios[kNumFmRatios] = {
+  0.5f, 0.70710678f, 1.0f, 1.41421356f, 1.5f, 2.0f, 2.76f, 3.0f, 3.5f, 4.0f, 5.0f };
 
 struct FmShape {
   float ratio;
