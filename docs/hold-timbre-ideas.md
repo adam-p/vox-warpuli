@@ -1,0 +1,155 @@
+# Warps LPC: ideas for hold+Timbre
+
+A brainstorm (2026-11-17) for Adam's request: "Do some brainstorming about what hold+timbre could do. Go broad and deep". Nothing here is built or prototyped. Once something is decided, the decision and its reasons go to `design-history.md`; anything set aside that a fork-er might want goes to `forker-notes.md`.
+
+## Where hold+Timbre stands
+
+- **Now:** hold the button and turn Timbre past 0.02, and Timbre picks the FM carrier's ratio (eleven steps, ×0.5 to ×5). With the saw, swarm, noise or external carrier it changes nothing you can hear.
+- **Adam's starting points:**
+  - "I'd like us to think about shift+timbre for the other internal oscillators. Different wave shapes for saw seems obvious...?"
+  - "I think that hold+timbre can/should always have a not-quite-performance effect -- it's a pretty easy gesture."
+  - "I feel like hold+anything is more of a patch-time configuration thing than a performance-time thing -- although that's less true for hold+timbre."
+  - On the module: "Holding is generally a bit fiddly. But fine."
+- **What the gesture already gives any setting:**
+  - It is heard as the knob turns.
+  - The main LED shows it while held.
+  - It is saved over a power cycle.
+  - Timbre's own job picks up again once the knob passes back through its place.
+  - A press taps the freeze switch, but the knob moving undoes that.
+
+## What shapes the ideas
+
+1. **Whitening keeps a carrier's pattern of harmonics but erases its tilt.** The carrier's order-4 whitening (`LpcVocoder::Whiten()`) flattens the broad slope of the spectrum and keeps the detail. I modelled it on carriers at 110 Hz (scratchpad `hold_timbre/whitening_survival.py`: pre-emphasis 0.95, order 4, a 768-sample window), comparing harmonics 1 to 50 against the plain saw's:
+
+   | Change to the saw | Before whitening | After whitening |
+   |---|---|---|
+   | Darker (one-pole low-pass at 800 Hz) | 13.8 dB tilt | −0.9 dB: gone |
+   | Brighter (+6 dB an octave) | −16.4 dB tilt | −6.6 dB: mostly gone |
+   | Square (pulse 50%) | even harmonics missing | the same |
+   | Pulse 25% | every fourth harmonic missing | the same |
+   | Pulse 10% | harmonics differ by 12.5 dB (standard deviation) | 12.5 dB |
+   | Hard sync ×4.3 | harmonics differ by 8.0 dB | 8.1 dB |
+
+   The saw and swarm are whitened in every LPC zone. Noise, FM and the external carrier are not whitened in the 🟩 vocoder and ⬜ formant filter zones, and the 🟧 channel vocoder never whitens (the details are `whiten` in `Modulator::Process()`). So **brightness ideas only work on noise, FM, the external carrier, or in the 🟧 channel vocoder**. Ideas that change which harmonics are there, or their pattern, work everywhere.
+
+2. **CPU: only the 🟧 channel vocoder is tight.** Modelled worst blocks there, with a limit of about 72%: saw 68%, FM 70%, external 62%, swarm 72%. So the swarm has no room, though changing its constants costs nothing. Every other zone is at 50% or under.
+
+3. **Three vocoder settings already exist, and no control reaches them.** They are in `LpcVocoder::Settings`: `sibilance` (noise blended into unvoiced frames, fixed at 1), `dispersion` (an 8-stage all-pass smearing the excitation, fixed at 0, never heard) and `tone` (the output shelf, fixed at 0.25). They would cost nothing to try.
+
+4. **Saved settings have no free byte.** `State` is 4 bytes, all used, saved with the calibration (64 bytes together), and the flash load checks the size. A new setting either grows the block, which loses the calibration once unless `Settings::Init()` first tries the old size (a few lines), or packs into spare bits. The FM ratio needs only 4 bits of its byte.
+
+5. **The 🟨 chords zone plays every note with the carrier.** A carrier setting therefore reaches up to 4 notes: 4 saws, or 28 with the swarm. Its cost multiplies there.
+
+6. **Continuous settings suit a fiddly hold better than steps do.** No exact landing is needed, and turning one while holding is the "not-quite-performance" part. Neutral at noon (today's sound) with something different either way matches how Timbre already works in the zones, and noon is easy to find again.
+
+## Four ways to organize it
+
+- **A. The carrier's own knob.** Each carrier gets its own setting, saved separately; the FM ratio is already this. One meaning to remember: "hold+Timbre changes the carrier", and the small LED shows which carrier is on. My recommendation.
+- **B. One setting for every carrier.** Simplest to remember, but the FM ratio would have to move or share the knob.
+- **C. A second Timbre per zone.** Six hidden values, and sweeping Algorithm changes what the hold does. Adam: "hidden modes might as well not exist. Almost." Not recommended.
+- **D. A plus the other knobs.** Level 1 and Level 2 could be borrowed the way Algorithm and Timbre are (`CvScaler::Lock`), each doing something near its own job:
+  - Timbre: the carrier's character.
+  - Level 1 (the pitch): glide or vibrato.
+  - Level 2 (the voice's level): sibilance or the voice's gate.
+  - Algorithm: input 1's freeze mode, as now.
+
+  This gives the ideas that suit every carrier (below) a home without taking Timbre from the carriers.
+
+## Ideas per carrier
+
+Ranks are by expected sound and usefulness: high, medium or low.
+
+### Saw
+
+| Idea | What you'd hear | Survives whitening | Cost | Rank |
+|---|---|---|---|---|
+| **Pulse width** (counter-clockwise of noon: square, narrowing to about 5%) | Square: hollow, clarinet-like; with the even harmonics gone, every other point of the voice's formants is missing, so speech goes hollow and nasal. Narrow: thin, reedy, buzzy. | Yes | Trivial (polyBLEP at both edges) | High |
+| **Hard sync** (clockwise: slave ×1 to ×8) | A fixed resonance at the slave's frequency: a second, fixed mouth under the voice's. ×2 to ×3 a nasal honk, ×6 to ×8 a whistly, metallic lead. It may fight intelligibility; that's what to listen for. | Yes | Small (polyBLEP at the reset) | High |
+| **Breath** (noise gated by the saw's cycle, louder in one half of each period) | Breathy, airy singing: the way a real voice mixes air into its buzz. | Yes (it fills between harmonics) | Small | Medium-high; better for every carrier (see below) |
+| **Sub-octave** mixed in | Weight under the voice. Overlaps the 🟨 chords zone's octave below and the ⬜ formant filter's sub. | Yes | Small | Medium-low |
+| **Glottal pulse** (a Rosenberg or LF model, open quotient) | It mostly changes the tilt, which whitening erases: close to the saw. | Mostly no | Small | Low |
+| **Two detuned saws** | The swarm already does this. | Yes | Small | Low |
+
+Proposed: **noon is today's saw, counter-clockwise is pulse width, clockwise is hard sync.**
+
+### Swarm
+
+Today: eight saws spread ±12 cents (`kSpread`), each drifting up to 6 cents (`kDrift`).
+
+| Idea | What you'd hear | Cost | Rank |
+|---|---|---|---|
+| **Calm to wild** (spread and drift together): counter-clockwise narrows to slow beating, clockwise widens to about ±50 cents with faster, larger drift | Calm: one big, slowly phasing saw. Wild: seasick, detuned tape, a cluster. | None: constants | High |
+| **Registers**: the saws stacked in octaves (two each at −1, 0, +1, +2) or fifths | An organ-like stack. Overlaps the 🟨 chords zone. | None | Medium |
+
+Proposed: **calm to wild, noon today.** It is the one setting the swarm can afford in the 🟧 channel vocoder.
+
+### Noise
+
+Today: white noise plus a resonant peak at four times the note. The peak is audible in the simulator but not on the module (parked).
+
+| Idea | What you'd hear | Survives | Cost | Rank |
+|---|---|---|---|---|
+| **Density**: counter-clockwise thins the noise to sparse random impulses (dust or velvet noise, from about 20 a second up to white) | Each impulse rings the voice's filter, so the voice comes out as a hail of tiny clicks, each shaped like the vowel of the moment: a crackling radio, vinyl dust, a Geiger counter, rain that talks. Freeze it and scan for a crackling held vowel. | Yes | Trivial | **High: the most original of the lot** |
+| **Pitched noise**: clockwise gates the noise in short bursts once per period of the note | A rasping, reedy pitched noise, between a whisper and a buzz: air through a reed. It gives the noise carrier the pitch the module doesn't hear now. | Yes | Trivial | Medium-high |
+| **Colour**: brown to blue | Wind and rumble to hiss. Heard only where noise isn't whitened (🟩, ⬜, 🟧). | Partly | Trivial | Medium |
+
+Proposed: **density counter-clockwise, white at noon, pitched clockwise.**
+
+### FM
+
+Keep the ratio. Adam on the module: "I enjoy the range of sounds (including the inharmonics)."
+
+### External
+
+| Idea | What you'd hear | Cost | Rank |
+|---|---|---|---|
+| **Whitened**: counter-clockwise whitens it, which today it isn't in the 🟩 vocoder and ⬜ formant filter | Today a dark pad makes a dark vocoder; whitened, any carrier comes out as bright and intelligible as the saw, its own colour gone and its harmonic pattern kept. A real patch-time choice. | None: the code exists (it is `whiten_carrier`) | High |
+| **Drive**: clockwise soft-clips, then folds, the carrier before the vocoder | A sine or dull oscillator gains harmonics, and with them intelligibility; a pad grows grit. | Small | Medium-high |
+| **Octave down** (a flip-flop on zero crossings, as octave pedals do) | A sub under monophonic carriers; chords glitch. | Small | Medium-low |
+| **Blend with the internal saw** at the Level 1 or followed pitch | Thickens a thin external carrier. | Small | Medium |
+
+Proposed: **whitened counter-clockwise, as now at noon, drive clockwise.**
+
+## Ideas for every carrier
+
+These don't belong to one carrier, so they need option B or D. With D, glide and vibrato fit hold+Level 1, and sibilance fits hold+Level 2.
+
+| Idea | What you'd hear | Cost | Rank |
+|---|---|---|---|
+| **Glide**: the note slews over 0 to about 1 s | With a sequence, portamento. Following, it smooths the pitch tracker's jumps and makes a lazy singer. Reaches everything tuned to the note (ring modulation, the whisper's comb, the formant filter's overtones). | Trivial | High |
+| **Vibrato with a delayed onset**: about 5.5 Hz, up to about ±50 cents, fading in once a note has been held about 300 ms, restarting at each new note | The way singers bloom into vibrato on a held note. A straight sequence comes out sung. | Trivial | High |
+| **Humanize**: jitter and shimmer (period and level varying cycle to cycle), with period-doubling at the end | Natural to hoarse; at the end, vocal fry and growl (a subharmonic). | Each oscillator needs a per-cycle hook (saw, the swarm's eight, FM, the chords' voices); CPU small | Medium-high |
+| **Breath** (as for the saw, on any pitched carrier) | Airy, breathy. | Small | Medium-high |
+| **Sibilance** (exists): 0 to 2 | Counter-clockwise, the consonants' hiss is gone: only the vowels, a hummed, very musical vocoder. Clockwise, exaggerated "s" and "t". LPC zones only. | None | Medium: utility |
+| **Dispersion** (exists, never heard): 0 to 1 | The all-pass chain smears each pulse of the carrier into a chirp: zappy, spring-like, laser. At full, each period becomes a sweep. | None | Unknown: the first thing to listen to, since it's free |
+| **Tone** (exists): the output shelf, dark to bright | Utility. Adam has found high tones painful at the formant filter's pretty end. | None | Medium-low |
+| **Smear** (the whisper's, in every LPC zone): the frames slewed over 20 ms to 2 s | A talking pad, underwater speech. Overlaps the whisper's smear and the channel vocoder's release. | Small | Medium |
+| **Syllable-held pitch** (follow mode): the followed note held through each syllable | Each syllable one note: a stepped melody, a robot that changes note only on a syllable. The onset detector exists on the fork branch `aux-triggers`. | Small (Analyze) | Medium-high, follow only |
+| **Syllable pluck**: the carrier's level struck at each syllable onset and decaying; hold+Timbre sets the decay | Staccato, plucked talking; with the noise carrier, percussive speech. | Small | Medium-high |
+| **Dry voice blended into the main output** | Utility; a mixer does it. | Small | Low |
+
+## Bigger than a setting
+
+- **The voice as its own carrier:** the knob freeze's grain, run live. The voice's own excitation, re-pitched to Level 1 or a sequence, so your own voice, with its own rasp, sings the sequence: a crude harmonizer or autotune. It would be a sixth carrier on the button's hold, not a setting. The knob freeze builds its grain once, in one heavy hop (Analyze about 6 to 7 ms of its 8), so a live version needs a cheaper method: pitch-synchronous overlap-add of the analysis's prediction error. The sound potential is high, and so is the work.
+- **A talking string:** a Karplus-Strong string plucked at each syllable onset, as a carrier: a talking harp. Adam liked the plucks prototype (2026-11-08) but heard it as disharmonious in follow mode; plucking per syllable at the followed note would avoid that.
+
+## My picks
+
+- **hold+Timbre, the carrier's own knob (A),** all with today's sound at noon:
+  - Saw: pulse width counter-clockwise, hard sync clockwise.
+  - Swarm: calm to wild.
+  - Noise: density counter-clockwise, pitched clockwise.
+  - FM: the ratio, as now.
+  - External: whitened counter-clockwise, drive clockwise.
+- **If the other knobs are borrowed too (D):** hold+Level 1 for glide counter-clockwise and vibrato clockwise, none at noon; hold+Level 2 for sibilance.
+- **Prototype order:**
+  1. The free ones, in a simulator page: dispersion, sibilance, the swarm's spread and drift, the external carrier's whitening.
+  2. The saw's pulse width and sync, and the noise's density and pitched bursts.
+  3. Glide and vibrato.
+- **The LED while held:** continuous settings need a continuous display. For example the carrier's colour fading towards white on one side of noon and towards red on the other, dark for 100 ms when crossing noon, as Timbre's neutral flash does.
+
+## To decide
+
+1. How to organize it: A, B, or D.
+2. Two-sided settings with today's sound at noon, or one-sided?
+3. Which ideas to prototype first.
