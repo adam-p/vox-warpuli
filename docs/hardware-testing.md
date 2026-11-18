@@ -4,11 +4,11 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The module powers up with the freeze switch off** (fork d135500), every time, whatever is patched into input 1, and input 1's triggers work from about 1 s after power-up.
 - **Hold and turn Algorithm shows trigger green** (fork d135500), gate still white.
 
 ## Tested
 
+- **The module powers up with the freeze switch off** (fork d135500, 2026-11-17): "No longers starts up frozen."
 - **The FM carrier at depth 0.6, movement 0.2 every 10.7 s, and its eleven ratios** (fork 4231686, 2026-11-17): "Sounds good. I don't see diag flashing anywhere with FM carrier (all algos, all timbre positions)." The ratios: "Good. I enjoy the range of sounds (including the inharmonics)." Earlier, the small LED's amber against the swarm's yellow: "Amber doesn't read much different, but it's probably okay." (2026-11-15).
 - **The button's hold steps the carrier on release** (fork 4231686, 2026-11-17): "Holding is generally a bit fiddly. But fine."
 - **Hold and turn Timbre (the FM ratio) and Algorithm (gate or trigger)** (fork 4231686, 2026-11-17): "Works." Trigger's orange looked like the chords zone's yellow on the same half of the knob: green since fork d135500.
