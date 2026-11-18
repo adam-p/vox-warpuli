@@ -205,7 +205,7 @@ void Ui::ShowSetting(uint32_t now) {
   } else if (freeze_on_gate_) {
     leds_.set_main(255, 255, 255);  // Gate: white.
   } else {
-    leds_.set_main(255, 80, 0);  // Triggers: orange.
+    leds_.set_main(0, 255, 0);  // Triggers: green.
   }
 }
 

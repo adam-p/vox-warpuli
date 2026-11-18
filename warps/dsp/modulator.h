@@ -268,7 +268,8 @@ class Modulator {
   void RingModulate(float note, float* out, size_t size);
   // CARRIER_SHAPE_FM's shape for this block (its movement advanced).
   FmShape FmCarrierShape(size_t size);
-  // With an internal carrier, input 1 works the freeze switch.
+  // With an internal carrier, input 1 works the freeze switch. Runs every
+  // block, whatever the carrier.
   void FreezeFromInput1(const ShortFrame* input, size_t size);
 
   bool bypass_;
@@ -339,6 +340,7 @@ class Modulator {
   float trigger_previous_;
   bool trigger_rise_armed_;  // Back under kTriggerRearm since the last rise.
   bool trigger_fall_armed_;
+  size_t trigger_hold_off_;  // Samples left before an edge can count.
   float buffer_[4][kMaxBlockSize];
 
   // See kAuxDelay: the aux output's samples, oldest at aux_delay_index_.
