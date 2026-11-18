@@ -25,7 +25,7 @@ The firmware is the `lpc-vocoder` branch of the `eurorack` repository (Mutable I
 | The freeze switch's Wander | `kWanderSeconds`, `kWanderHz` in `warps/dsp/modulator.cc` | ±31 ms of voice, every 10 s |
 | The FM carrier's depth, feedback and movement | `kFmIndex`, `kFmFeedback`, `kFmMovement`, `kFmMovementHz` in `warps/dsp/modulator.cc` | index 4.8 radians, feedback 0.75 radians, depth down 20% and back every 10.7 s |
 | The FM carrier's ratios | `kFmRatios` in `warps/dsp/fm_voice.h` (and the LED colours in `warps/ui.cc`) | eleven, ×0.5 to ×5 |
-| Input 1's freeze trigger | `kTriggerThreshold`, `kTriggerHighPassHz` in `warps/dsp/modulator.cc` | about 0.8 V; edges through a 16 Hz high-pass |
+| Input 1's freeze trigger | `kTriggerThreshold`, `kTriggerHighPassHz`, `kTriggerHoldOffSeconds` in `warps/dsp/modulator.cc` | about 0.8 V; edges through a 16 Hz high-pass; none for 1 s after power-up |
 | The Aux output's delay | `kAuxDelay` in `warps/dsp/modulator.h` | 26 ms, to line up with the main output |
 | The button's timings | `kDoubleTap`, `kCarrierHold`, `kCalibrationHold` in `warps/ui.cc` | 250 ms, 1 s, 10 s |
 | The vocoder's detail | `kModulatorOrder`, `kCarrierOrder` in `warps/dsp/modulator.cc` | 40 and 4 |
