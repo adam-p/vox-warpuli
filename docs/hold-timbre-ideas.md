@@ -2,7 +2,14 @@
 
 A brainstorm (2026-11-17) for Adam's request: "Do some brainstorming about what hold+timbre could do. Go broad and deep". Nothing here is built or prototyped. Once something is decided, the decision and its reasons go to `design-history.md`; anything set aside that a fork-er might want goes to `forker-notes.md`.
 
-## Where hold+Timbre stands
+## Prototype
+
+Adam (2026-11-17): "Don't worry too much about how to organize it yet. We'll start with assuming all the knobs, split in half. (So, noon, etc.)" and "prototype everything that might sound interesting, without worrying about how to put it on knobs."
+
+The page https://claude.ai/artifact/B4EQCwPbmPpN6k8Ns6r7ZT (fork d135500 plus scratchpad `variant_hold_timbre`: `patch.py`, `warps/dsp/hold_timbre_prototype.h`, `page.py`, `check.py`, `calibrate.py`, `browser_check.mjs`) has 34 test controls in six groups (saw, swarm, noise, external carrier, every carrier, syllables). At their defaults it is sample-identical to the firmware for every carrier in every zone. Where a control moves the level, it is matched within about 1 dB on fortuneteller in the vocoder zone. The syllable pluck and the talking string are matched at the pluck instead, then decay.
+
+Left out: the glottal pulse (whitening erases what it changes), two detuned saws (the swarm), the dry voice blend (a mixer does it) and the voice as its own carrier (too big for a page). Found while building it: `sibilance` over 1 took the square root of a negative number in `LpcVocoder::Process()`; and `dispersion` at its old strength (8 stages, up to 0.75) changed nothing measurable, so the page has 16 stages up to 0.95.
+
 
 - **Now:** hold the button and turn Timbre past 0.02, and Timbre picks the FM carrier's ratio (eleven steps, ×0.5 to ×5). With the saw, swarm, noise or external carrier it changes nothing you can hear.
 - **Adam's starting points:**

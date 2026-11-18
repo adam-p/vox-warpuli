@@ -30,7 +30,7 @@
 #endif
 
 // The page's test controls' values (see VARIANT_TESTS), for a variant's code.
-const int kMaxTests = 16;
+const int kMaxTests = 48;
 float web_tests[kMaxTests];
 
 #define private public

@@ -93,6 +93,7 @@
   #test-controls input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
   .options { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
   #test-controls .options { grid-column: 2 / 4; }
+  #test-controls .test-heading { grid-column: 1 / 4; margin: 10px 0 0; font-size: 0.95em; }
   .options button[aria-pressed=true] { color: var(--ground); background: var(--accent); border-color: var(--accent); }
   .cv { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .cv input { flex: 1; min-width: 0; accent-color: var(--accent); }
@@ -510,10 +511,18 @@
 
   // A variant's test controls (VARIANT_TESTS in warps_web.cc): a slider from
   // 0 to 1, or for "name:option,option,..." buttons sending the option's index.
+  // An entry starting with "#" is a heading over the controls after it, and
+  // takes no index.
   function buildTests(spec) {
     const box = $('test-controls');
     box.innerHTML = '';
-    const tests = spec.split(';').filter((t) => t);
+    const entries = spec.split(';').filter((t) => t);
+    const headings = {};  // Index of the control each heading comes before.
+    const tests = [];
+    for (const entry of entries) {
+      if (entry.startsWith('#')) headings[tests.length] = entry.slice(1).trim();
+      else tests.push(entry);
+    }
     $('tests').hidden = !tests.length;
     testSettings = tests.map((test) => {
       const [name, options] = test.split(':');
@@ -521,6 +530,12 @@
       return {name: sliderName, value: options ? options.split(',')[0] : Number(initial || 0).toFixed(3)};
     });
     tests.forEach((test, index) => {
+      if (headings[index] !== undefined) {
+        const heading = document.createElement('h3');
+        heading.className = 'test-heading';
+        heading.textContent = headings[index];
+        box.appendChild(heading);
+      }
       const [fullName, options] = test.split(':');
       const [name, initial] = fullName.split('=');
       const label = document.createElement('span');
