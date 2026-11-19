@@ -42,4 +42,4 @@ Nothing.
 
 ## Found while testing, to design
 
-Nothing open.
+- **The zone stuck after hold+Algorithm** (fork d135500, 2026-11-18). Adam: "I got into a state where the knob stayed channel-coloured even when I turned it to other zones. It cleared... I think when I manually tapped the button. Not sure." Reproduced in the simulator: it is the knob's pickup after hold+Algorithm. Choosing trigger puts the knob clockwise of noon; on release the zone stays as it was at the press (the channel vocoder, about 10 o'clock) until the knob passes back through that place, so turning among the clockwise zones never picks it up. A tap does not clear it (the knob passing back through does). Options offered: Algorithm jumps on release and Timbre keeps its pickup (recommended), both jump, or both keep pickup with the LED showing a pickup pending.
