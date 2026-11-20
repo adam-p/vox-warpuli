@@ -54,8 +54,9 @@ using namespace stmlib;
 // puts the freeze switch back: Timbre the FM carrier's ratio (kFmRatios, in
 // kNumFmRatios equal steps), Algorithm how input 1 works the freeze switch
 // (gate counter-clockwise of noon, triggers clockwise), each step taken
-// kSettingHysteresis past its edge. On release, a turned knob picks up its
-// parameter once it passes back through its value (CvScaler::Unlock()).
+// kSettingHysteresis past its edge. On release, both knobs' parameters
+// follow the knobs again at once, from wherever they were turned to: a zone
+// or Timbre jumps rather than waiting for the knob to come back to it.
 const uint32_t kDoubleTap = 400;
 const uint32_t kCarrierHold = 1600;
 const uint32_t kCalibrationHold = 16000;
@@ -243,7 +244,7 @@ void Ui::Poll() {
 
   if (switches_.released(0)) {
     for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
-      cv_scaler_->Unlock(static_cast<LockedPot>(i), borrowed_[i]);
+      cv_scaler_->Unlock(static_cast<LockedPot>(i));
       borrowed_[i] = false;
     }
     if (press_time_) {

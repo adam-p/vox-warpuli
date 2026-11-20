@@ -83,13 +83,10 @@ class CvScaler {
   inline float timbre_pot() const { return lp_state_[ADC_PARAMETER_POT]; }
   inline float algorithm_pot() const { return lp_state_[ADC_ALGORITHM_POT]; }
 
-  // Lock(): the knob's parameter keeps its value from now (or from an
-  // earlier lock still picking up). Unlock(): with pickup, the parameter
-  // follows the knob again once it passes back through that value (or is
-  // within kPickupMargin of it), so that it does not jump; otherwise at once,
-  // unless an earlier unlock is still picking up.
+  // Lock(): the knob's parameter keeps its value from now. Unlock(): the
+  // parameter follows the knob again at once, from wherever it was turned to.
   void Lock(LockedPot pot);
-  void Unlock(LockedPot pot, bool pickup);
+  void Unlock(LockedPot pot);
 
   inline bool ready_for_calibration() const {
     return adc_.float_value(ADC_LEVEL_2_CV) > 0.8f && \
@@ -113,10 +110,7 @@ class CvScaler {
 
   float lp_state_[ADC_LAST];
   bool locked_[LOCKED_POT_LAST];
-  bool held_[LOCKED_POT_LAST];        // Between Lock() and Unlock().
-  bool picking_up_[LOCKED_POT_LAST];  // Unlocked with pickup, not yet picked up.
   float locked_value_[LOCKED_POT_LAST];
-  int32_t pickup_side_[LOCKED_POT_LAST];  // The knob's side of it: 1, -1, 0 not yet.
   bool freeze_;
   int32_t zone_;  // Index in the Algorithm knob's voice model zones.
   bool boost_;  // Parameters::modulator_boost, with its hysteresis.

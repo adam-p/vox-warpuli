@@ -112,8 +112,6 @@ const float kLevel2EnvelopeOff = 0.006f;
 const float kLevel2EnvelopeVolts = 5.0f;
 const float kCvVoltsPerUnit = 9.1667f;
 const float kBoostOnDb = 20.0f;
-// A locked knob picks up within this of its parameter's value (see Lock()).
-const float kPickupMargin = 0.005f;
 const float kBoostOffDb = 18.0f;
 
 void CvScaler::Init(CalibrationData* calibration_data) {
@@ -132,43 +130,22 @@ void CvScaler::Init(CalibrationData* calibration_data) {
   note_pot_ = 0.0f;
   fill(&lp_state_[0], &lp_state_[ADC_LAST], 0.0f);
   for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
-    locked_[i] = held_[i] = picking_up_[i] = false;
+    locked_[i] = false;
     locked_value_[i] = 0.0f;
-    pickup_side_[i] = 0;
   }
 }
 
 void CvScaler::Lock(LockedPot pot) {
-  if (!locked_[pot]) {
-    locked_[pot] = true;
-    picking_up_[pot] = false;
-    locked_value_[pot] = lp_state_[pot == LOCKED_POT_ALGORITHM ? ADC_ALGORITHM_POT : ADC_PARAMETER_POT];
-  }
-  held_[pot] = true;
+  locked_[pot] = true;
+  locked_value_[pot] = lp_state_[pot == LOCKED_POT_ALGORITHM ? ADC_ALGORITHM_POT : ADC_PARAMETER_POT];
 }
 
-void CvScaler::Unlock(LockedPot pot, bool pickup) {
-  held_[pot] = false;
-  if (pickup) {
-    picking_up_[pot] = true;
-    pickup_side_[pot] = 0;
-  } else if (!picking_up_[pot]) {
-    locked_[pot] = false;
-  }
+void CvScaler::Unlock(LockedPot pot) {
+  locked_[pot] = false;
 }
 
 float CvScaler::PotValue(LockedPot pot, int32_t adc) {
-  const float value = lp_state_[adc];
-  if (locked_[pot] && picking_up_[pot] && !held_[pot]) {
-    const float away = value - locked_value_[pot];
-    const int32_t side = away > 0.0f ? 1 : -1;
-    if (fabsf(away) < kPickupMargin || (pickup_side_[pot] && side != pickup_side_[pot])) {
-      locked_[pot] = false;
-    } else {
-      pickup_side_[pot] = side;
-    }
-  }
-  return locked_[pot] ? locked_value_[pot] : value;
+  return locked_[pot] ? locked_value_[pot] : lp_state_[adc];
 }
 
 #define FILTER(NAME, lp_coefficient) \
