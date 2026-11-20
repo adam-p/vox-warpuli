@@ -177,7 +177,7 @@
       <span>input 1</span><div class="options" id="input-1-options"></div>
       <span>input 1 level</span><div class="cv"><input id="input-1-volts" type="range" min="0" max="8" step="0.1" aria-label="Input 1's peak level in volts"><span id="input-1-volts-value"></span></div>
       <span>input 1 pitch</span><div class="cv"><input id="input-1-note" type="range" min="24" max="84" step="1" aria-label="Input 1's oscillator pitch"><span id="input-1-note-value"></span></div>
-      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a sine or a saw at the pitch, a gate (1 s high, 1 s low) or a trigger (10 ms, every second), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 works the freeze switch: each trigger toggles it, or a gate holds it while high (input 1 freeze, above; from about 0.8 V).</span>
+      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a denser one (hats on every sixteenth, a shaker, claps, toms), a saw at the pitch, a pad (four minor chords, two seconds each, on the pitch as the root, detuned saws through a slowly sweeping low-pass), plucks (the same chords arpeggiated in eighths, bright and decaying), a gate (1 s high, 1 s low) or a trigger (10 ms, every second; the gate and trigger are for the freeze switch and are silent as a carrier), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 works the freeze switch: each trigger toggles it, or a gate holds it while high (input 1 freeze, above; from about 0.8 V).</span>
     </div>
     <div class="keyboard-head">
       <button id="octave-down" aria-label="Octave down">−</button>
@@ -640,9 +640,11 @@
   showListen();
 
   // What is patched into input 1 (page only): see worklet.js.
-  const input1 = {source: store.get('input1Source', 'off'), volts: store.get('input1Volts', 5), note: store.get('input1Note', 45)};
+  const kInput1Sources = ['off', 'drums', 'dense drums', 'saw', 'pad', 'plucks', 'gate', 'trigger'];
+  const storedSource = store.get('input1Source', 'off');
+  const input1 = {source: kInput1Sources.includes(storedSource) ? storedSource : 'off', volts: store.get('input1Volts', 5), note: store.get('input1Note', 45)};
   const sendInput1 = () => send({type: 'input1', source: input1.source, volts: input1.volts, hz: 440 * 2 ** ((input1.note - 69) / 12)});
-  const input1Buttons = [['off', 'off'], ['drums', 'drums'], ['sine', 'sine'], ['saw', 'saw'], ['gate', 'gate'], ['trigger', 'trigger']].map(([text, value]) => {
+  const input1Buttons = kInput1Sources.map((value) => [value, value]).map(([text, value]) => {
     const b = document.createElement('button');
     b.textContent = text;
     b.addEventListener('click', () => {
@@ -1133,7 +1135,7 @@
       lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
     });
     if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}, FM ratio: ${kFmRatios[d.fm_ratio]}, input 1 freeze: ${d.freeze_on_gate ? 'gate' : 'trigger'}`);
-    lines.push(`input 1: ${input1.source}` + (input1.source === 'off' ? '' : `, ${Number(input1.volts).toFixed(1)} V` + (['sine', 'saw'].includes(input1.source) ? `, ${noteName(input1.note)}` : '')));
+    lines.push(`input 1: ${input1.source}` + (input1.source === 'off' ? '' : `, ${Number(input1.volts).toFixed(1)} V` + (['saw', 'pad', 'plucks'].includes(input1.source) ? `, ${noteName(input1.note)}` : '')));
     lines.push(`listening to: the ${listenTo} output`);
     const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
     lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);
