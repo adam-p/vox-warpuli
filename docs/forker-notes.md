@@ -62,6 +62,15 @@ Rounding the followed pitch to a semitone before the carrier plays it, in `Modul
 
 Unwanted on the main output (it is autotune, an aesthetic choice), but it is what makes a bare carrier that follows a voice sound in tune. Following a singer, the carrier's pitch is within a median 4 cents of the singer's (the tracker against vocadito's annotations: a median 7 to 9 cents), so the sourness of an unsnapped bare carrier is the singing itself: against each singer's own best-fit tuning, a third of the notes are more than 20 cents off, which a voice carries and a bare saw exposes. See "The outputs" in `design-history.md`.
 
+### The knobs' pickup after a hold
+
+Held, the button borrows Algorithm and Timbre for its settings; on release they jump to where they point (`CvScaler::Unlock()`), so a hold that left a knob far from its place moves the zone or Timbre there at once. That jump is bad for performing. Adam: "That knob behaviour change really affects its performance-ability -- because big jumps aren't okay." The pickup it replaced (forks fb7ba96 to d135500):
+
+- **At the press:** each borrowed knob's parameter keeps the value it had (`Lock()`: the filtered knob reading).
+- **On release, for a knob that was turned:** the parameter stays at that value until the knob reaches it again. That is when the knob is within 0.005 of it, or has crossed it: record which side of the value the knob is on at the first reading after release, and pick up when the side changes, so that a fast turn past the value still counts. A knob that wasn't turned picks up at once.
+- **A press while a pickup is pending must not cancel it.** Keep "held" apart from "locked", so that a tap neither re-locks at the knob's new place nor releases early.
+- **What went wrong on the module:** choosing a setting by which half or step of the knob (trigger clockwise of noon) left the knob far from its zone. Turning among the zones on that side never crossed the old place, so the zone and its LED colour stuck, with nothing to show a pickup was pending. A fork that brings the pickup back may want the LED to show it (for example a slow dim blink), or settings changed by a small turn from where the knob was rather than by where it points.
+
 ### Stereo
 
 Analysed, not built. Mono in with stereo out is cheap: one analysis, with the swarm's saws, the chord's notes, the whisper's crowd and the freeze's Wander spread per side, and a detuned second carrier for the LPC zones. Stereo in (internal carriers only) is expensive: two analyses, the RAM is short, and the external carrier goes. Both cost the Aux output's dry voice. See "Stereo (not built)" in `design-history.md`.

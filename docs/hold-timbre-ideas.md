@@ -49,6 +49,32 @@ Left out: the glottal pulse (whitening erases what it changes), two detuned saws
 
 6. **Continuous settings suit a fiddly hold better than steps do.** No exact landing is needed, and turning one while holding is the "not-quite-performance" part. Neutral at noon (today's sound) with something different either way matches how Timbre already works in the zones, and noon is easy to find again.
 
+## Listening notes (prototype version 3, 2026-11-19)
+
+Adam: "Having all these controls makes me wish we were doing this on a module with like 20 knobs and 20 CV jacks. But constraints are fun too! (I guess.)"
+
+- **Saw:**
+  - Pulse: "I still don't love the pulse, although adjusting pulse width does have a bit effect on its intelligibility, etc."
+  - Hard sync: "okay at low levels, but gets painful. It's maybe more of a distortion effect."
+  - Sub octave: "nice."
+- **Swarm:**
+  - Spread: "cool."
+  - Drift: "very subtle. Like, I can barely hear the effect. It's okay, but I'm not sure it needs to be adjustable."
+  - Registers: "Enjoyable."
+- **Noise:** "Some of those get painful. But maybe it's me."
+  - Density: "cool."
+  - Bursts: "okay."
+  - Colour: "I don't mind colour towards the brown end, but the blue end is painful. I think I'd always leave it in the middle, but I could see it being useful."
+  - Peak: "Meh."
+- **External carrier:**
+  - Whitened: "helps intelligibility a lot." Not loudness: on the saw source the page matches the whitened carrier's level to the unwhitened one's within about 0.4 dB (other sources may differ by a few dB).
+  - Drive: "depends on what the carrier is. So, from 'meh' to 'good'. Doesn't wipe out the character of the carrier, which is good."
+  - Fold: "Also depends on the carrier -- sometimes better than the drive, sometimes worse. Although with external carrier modification there's always going to be the question: why not do it before sending it to the module?"
+  - Octave down: "Sometimes nice, sometimes distortion. At some point (~0.3) it kind of wipes out the tune of the pad carrier." (The flip-flop follows the strongest zero crossings, so a chord's several notes give it no one pitch to halve.)
+  - Saw blend: dropped. "In many algos this is a very clean version of the voice, so it sounds a lot like mixing in the raw voice -- but not quite." It dominates early in the blend, and clashes with an external carrier whose pitch moves (the pad), since the saw plays Level 1's note. Following the external carrier's pitch would need a second pitch tracker on input 1. "I think we don't have this -- it's too much like just mixing in the raw voice. (Though in a world of infinite controls I'd probably keep it.)"
+- **Syllables:** "It doesn't work well."
+- **Every carrier:** "Oh my goodness. There's some really good stuff here, and it varies a lot with... every other variable -- carrier, algo, timbre, wav file, other experimental settings. I'll get back to this later."
+
 ## The pickup (removed)
 
 Since fork 6c9f1e7 a borrowed knob's parameter jumps to where the knob points when the button lets go (Adam: "Just have the knob adapt the new position after un-shifting. It's just less confusing."). What follows is why, and what the pickup meant while it lasted.
@@ -59,7 +85,7 @@ What it meant for any hold+ setting, and what jumping changes:
 
 - A setting chosen by where the knob points (a half, a step) leaves the knob there. The further that is from the knob's place before the hold, the longer its parameter waits. A setting nudged by a small turn, or one whose neutral is near where the knob usually sits, leaves less to pick up.
 - Every knob borrowed adds a parameter that can be waiting. Borrowing Level 1 or Level 2 as well (option D below) would add two more, and Level 2 waiting would hold the voice's level.
-- With the jump, a hold+ setting chosen far from the knob's usual place moves the sound there on release: on Timbre, mid-performance, an abrupt change. Settings with today's sound at noon, set by small turns, keep that jump small.
+- With the jump, a hold+ setting chosen far from the knob's usual place moves the sound there on release: on Timbre, mid-performance, an abrupt change. Settings with today's sound at noon, set by small turns, keep that jump small. Adam (2026-11-19): "That knob behaviour change really affects its performance-ability -- because big jumps aren't okay. I'm fine with that, but it's worth noting. And this is one of the many things that a modder might want to change." (The pickup is described for fork-ers in `forker-notes.md`.)
 - The other alternatives, not chosen:
   - The LED shows a pickup pending: more for the LED to say.
   - A setting changes by turning relative to where the knob was at the press, rather than by where it points: no fixed place on the knob to find a value.
