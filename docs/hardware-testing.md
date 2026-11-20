@@ -4,7 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-Nothing.
+- **The knobs jump on release after a hold** (fork 6c9f1e7): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
@@ -42,4 +42,3 @@ Nothing.
 
 ## Found while testing, to design
 
-- **The zone stuck after hold+Algorithm** (fork d135500, 2026-11-18). Adam: "I got into a state where the knob stayed channel-coloured even when I turned it to other zones. It cleared... I think when I manually tapped the button. Not sure." Reproduced in the simulator: it is the knob's pickup after hold+Algorithm. Choosing trigger puts the knob clockwise of noon; on release the zone stays as it was at the press (the channel vocoder, about 10 o'clock) until the knob passes back through that place, so turning among the clockwise zones never picks it up. A tap does not clear it (the knob passing back through does). Options offered: Algorithm jumps on release and Timbre keeps its pickup (recommended), both jump, or both keep pickup with the LED showing a pickup pending. Adam: "Make a note of that to think about later, but probably it's probably a case of 'not great, but the best possible'. However, it has implications for any hold+ features." Parked; see "The pickup" in `hold-timbre-ideas.md`.

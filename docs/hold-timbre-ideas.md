@@ -49,16 +49,18 @@ Left out: the glottal pulse (whitening erases what it changes), two detuned saws
 
 6. **Continuous settings suit a fiddly hold better than steps do.** No exact landing is needed, and turning one while holding is the "not-quite-performance" part. Neutral at noon (today's sound) with something different either way matches how Timbre already works in the zones, and noon is easy to find again.
 
-## The pickup
+## The pickup (removed)
 
-When the button lets go of a knob it borrowed, the knob's own parameter keeps the value it had at the press until the knob passes back through that place (`CvScaler::Unlock()`), so that letting go doesn't jump the sound. On the module (2026-11-18) this left the zone stuck. Setting trigger had put Algorithm clockwise of noon, the zone had been the channel vocoder's, and turning among the clockwise zones never passed back through it. Nothing shows that a pickup is pending, and a tap doesn't clear it. Adam: "probably it's probably a case of 'not great, but the best possible'. However, it has implications for any hold+ features."
+Since fork 6c9f1e7 a borrowed knob's parameter jumps to where the knob points when the button lets go (Adam: "Just have the knob adapt the new position after un-shifting. It's just less confusing."). What follows is why, and what the pickup meant while it lasted.
 
-What it means for any hold+ setting:
+Until then, when the button let go of a knob it borrowed, the knob's own parameter kept the value it had at the press until the knob passed back through that place, so that letting go didn't jump the sound. On the module (2026-11-18) this left the zone stuck. Setting trigger had put Algorithm clockwise of noon, the zone had been the channel vocoder's, and turning among the clockwise zones never passed back through it. Nothing shows that a pickup is pending, and a tap doesn't clear it. Adam: "probably it's probably a case of 'not great, but the best possible'. However, it has implications for any hold+ features."
+
+What it meant for any hold+ setting, and what jumping changes:
 
 - A setting chosen by where the knob points (a half, a step) leaves the knob there. The further that is from the knob's place before the hold, the longer its parameter waits. A setting nudged by a small turn, or one whose neutral is near where the knob usually sits, leaves less to pick up.
 - Every knob borrowed adds a parameter that can be waiting. Borrowing Level 1 or Level 2 as well (option D below) would add two more, and Level 2 waiting would hold the voice's level.
-- Each alternative has a cost:
-  - The parameter jumps to the knob on release: abrupt, and on Timbre mid-performance.
+- With the jump, a hold+ setting chosen far from the knob's usual place moves the sound there on release: on Timbre, mid-performance, an abrupt change. Settings with today's sound at noon, set by small turns, keep that jump small.
+- The other alternatives, not chosen:
   - The LED shows a pickup pending: more for the LED to say.
   - A setting changes by turning relative to where the knob was at the press, rather than by where it points: no fixed place on the knob to find a value.
 

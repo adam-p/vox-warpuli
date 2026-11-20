@@ -162,7 +162,7 @@
     <div class="strip" id="zones" aria-label="Algorithm zones"></div>
     <div class="row">
       <button id="button" aria-label="Button: tap to freeze, double-tap for the pitch, hold for the next carrier, hold and turn Timbre or Algorithm for their settings"><span class="led" id="osc-led"></span></button>
-      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s and let go: the next carrier, saw → swarm → noise → FM → external (silent: input 1 unpatched); hold 10 s: calibration. Hold and turn Timbre: the FM carrier's ratio (×0.5 to ×5, eleven steps); hold and turn Algorithm: how input 1 works the freeze switch (gate left of noon, trigger right). While held, the main LED shows the setting and blinks dark at each step; on release the knob picks up its usual job once it passes back where it was. Here, the controls below set them too.</span></div>
+      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s and let go: the next carrier, saw → swarm → noise → FM → external (silent: input 1 unpatched); hold 10 s: calibration. Hold and turn Timbre: the FM carrier's ratio (×0.5 to ×5, eleven steps); hold and turn Algorithm: how input 1 works the freeze switch (gate left of noon, trigger right). While held, the main LED shows the setting and blinks dark at each step; on release each knob goes back to its usual job at once, from where it now points. Here, the controls below set them too.</span></div>
     </div>
     <div class="direct" id="direct" aria-label="What the button does, as separate controls, and the output played">
       <span>carrier</span><div class="options" id="carrier-options"></div>
@@ -323,6 +323,9 @@
     status.textContent = text ? `${forkLabel} · ${text}` : forkLabel;
     status.classList.toggle('error', !!error);
   };
+  // Any script error, on the page rather than only in the console.
+  window.addEventListener('error', (e) => setStatus(`error: ${e.message}`, true));
+  window.addEventListener('unhandledrejection', (e) => setStatus(`error: ${e.reason && e.reason.message || e.reason}`, true));
   const store = {
     get(key, fallback) {
       try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
@@ -1302,7 +1305,10 @@
   $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
   async function loadBuiltin() {
     const name = $('builtin').value;
-    await loadVoice(await (await fetch(`voices/${name}.wav`)).arrayBuffer(), name);
+    setStatus(`loading the voice ${name}…`);
+    const bytes = await (await fetch(`voices/${name}.wav`)).arrayBuffer();
+    setStatus(`decoding the voice ${name} (${(bytes.byteLength / 1e6).toFixed(1)} MB)…`);
+    await loadVoice(bytes, name);
   }
   function setPlaying(p) {
     playing = p;
@@ -1347,9 +1353,24 @@
       await context.audioWorklet.addModule(URL.createObjectURL(new Blob([text], {type: 'text/javascript'})));
     }
   }
+  // The audio's state in the status line; a browser can leave it suspended
+  // (on a phone, after a call or another app), and then any tap resumes it.
+  function showAudioState() {
+    if (!context) return;
+    if (context.state === 'running') setStatus(`${context.sampleRate / 1000} kHz`);
+    else setStatus(`audio ${context.state}: tap anywhere to resume`, true);
+  }
+  const resumeOnTap = () => {
+    if (context && context.state !== 'running') context.resume().then(showAudioState, showAudioState);
+  };
+  document.addEventListener('pointerdown', resumeOnTap, true);
+  document.addEventListener('keydown', resumeOnTap, true);
+  let starting = false;
   async function start() {
+    if (starting) return;
+    starting = true;
     $('start').hidden = true;
-    setStatus('starting…');
+    setStatus('starting the audio…');
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     try {
       context = new AudioContext({sampleRate: 32000, latencyHint: 'interactive'});
@@ -1357,8 +1378,11 @@
       context = new AudioContext({latencyHint: 'interactive'});
     }
     context.resume();
+    context.addEventListener('statechange', showAudioState);
     try {
+      setStatus('loading the firmware…');
       const wasm = await (await fetch('warps.wasm')).arrayBuffer();
+      setStatus('starting the firmware…');
       await addWorklet();
       node = new AudioWorkletNode(context, 'warps', {
         numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {wasm},
@@ -1374,7 +1398,7 @@
       node.port.onmessage = (e) => {
         const m = e.data;
         if (m.type === 'state') showState(m);
-        else if (m.type === 'ready') { timbreLayout = ''; buildTests(m.tests); setStatus(`${context.sampleRate / 1000} kHz`); }
+        else if (m.type === 'ready') { timbreLayout = ''; buildTests(m.tests); }
         else if (m.type === 'error') setStatus(`firmware: ${m.message}`, true);
       };
       pots.forEach((v, i) => setPot(i, v));
@@ -1383,11 +1407,13 @@
       sendInput1();
       await loadBuiltin();
       setPlaying(true);
+      showAudioState();
       requestAnimationFrame(frame);
     } catch (e) {
       setStatus(e.message || String(e), true);
     }
   }
+  $('start').addEventListener('pointerup', start);
   $('start').addEventListener('click', start);
   pots.forEach((v, i) => setPot(i, v));
   document.addEventListener('visibilitychange', () => {
