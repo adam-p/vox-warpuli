@@ -130,6 +130,16 @@ Three sizes:
 
 Adam (2026-11-23): "Size 1, yes."
 
+Adam, on scope: "we need to wrap this up soon, and we need to not let 'unbounded flexibility' turn into 'never get it to v1'."
+
+**Prototype version 4** (Timbre packages, https://claude.ai/artifact/CxbXE8vyAmUakxSqCFxNxp, on fork 6c9f1e7). One package for each side of Timbre, in every zone, coming in from 0.04 off noon to full at the side's end, in proportion to the turn. Its zone effect setting either replaces the zone's own Timbre effect on that side (the default) or keeps it under the package. Replaced means the zone sits at its neutral place, except in the 🟪 choir clockwise, where it keeps the swarm, octaves and phaser and loses only the digital effect. 🟨 Chords always keeps its chord. The packages' starting amounts:
+
+- **Rough:** breath 0.5, shimmer 0.6, jitter 0.8, and fry 0.3 over the second half of the turn.
+- **Sub:** fry 0.5, and the octave under 0.6 (new: a square at half the note at the carrier's level, on any pitched carrier, not only the saw).
+- **Hum:** smear 0.4 (in the ⬜ formant filter its own smear of F1 and F2, since the LPC vocoder's came out 8 to 12 dB loud there), fry 0.2.
+
+In the 🟪 choir the carrier shaping now acts on the whole swarm, after it, so it is heard clockwise. With the packages at "as now", the page matches the firmware sample for sample (every carrier and zone, at neutral and both ends). Replaced, each package is within about 2 dB of the zone at neutral Timbre, except the 🟪 choir and 🟨 chords clockwise with FM, about 4 to 6 dB below, as the ends are today.
+
 ## The pickup (removed)
 
 Since fork 6c9f1e7 a borrowed knob's parameter jumps to where the knob points when the button lets go (Adam: "Just have the knob adapt the new position after un-shifting. It's just less confusing."). What follows is why, and what the pickup meant while it lasted.
