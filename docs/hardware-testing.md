@@ -42,4 +42,4 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-Nothing open.
+- **A red diagnostic flash while trying modulation** (2026-11-22, to reproduce): "I saw some diag red flash yesterday while messing with modulation." What was patched to which input is not yet known.

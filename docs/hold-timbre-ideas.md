@@ -75,6 +75,59 @@ Adam: "Having all these controls makes me wish we were doing this on a module wi
 - **Syllables:** "It doesn't work well."
 - **Every carrier:** "Oh my goodness. There's some really good stuff here, and it varies a lot with... every other variable -- carrier, algo, timbre, wav file, other experimental settings. I'll get back to this later."
 
+## Listening notes, every carrier (prototype version 3, 2026-11-23)
+
+Adam: "I'm not sure how I should be approaching these. Maybe I'll make listening notes and give a score out of 5."
+
+- **Breath, 3/5:** "I think it's cool, but probably not a whole knob for it. Maybe folded into some of the distortion."
+  - 🟩 Vocoder: "Makes it sound somewhat more evil. Interesting."
+  - 🟧 Channel vocoder: "Makes it sound roomy and echo-y. Also makes the voice sound less robotic, which... could be good, but loses some of the character of the voice." Above about half, too much high frequency to enjoy.
+  - 🟪 Choir counter-clockwise and 🟨 chords: "Makes it sound lower pitch; loses some of the high-ness. Makes it sound more realistic (again, mixed bag)."
+  - 🟪 Choir clockwise and 🩵 whisper: no audible effect. The breath is shaped onto the internal carrier alone. Clockwise in the choir, 24 more saws and the octave layers join it after the breath; the whisper's excitation is its own noise, with the carrier only under it.
+  - ⬜ Formant filter: "Somewhat noisy. Bit of a lower pitch feel."
+- **Glide, 1/5:** "I think its utility is mostly with pitch-follow, since it's not that hard to slew incoming level-1 pitch. I could see that being valuable to someone, sometime, but not _that_ important." It didn't sound great on the recordings he tried.
+- **Vibrato, 2/5:** "Maybe, slightly, okay. Not terribly noticeable." Uses: "add a little singer-ly feeling to spoken words that have a level-1 pitch melody", and vibrato on followed singing. It also makes the carrier's low-level pitch between words vibrate, which makes that noise more noticeable.
+- **Jitter, 1/5 alone:** "Quite subtle, with the range in the page." "I can see it used as part of a distortion package, but it's not much of anything by itself."
+- **Shimmer, 2/5 alone:** "Again, could be part of a distortion package. It's pretty good. A lot of noise, bit of harmonic. Kind of a lower, coarser noise than breath gives."
+- **Fry, 3/5:** "a nice sounding sub-octave-ish thing. I could see it being part of a pretty package (but could also fit in with dirty)."
+  - 🟩 Vocoder, Timbre at noon, saw: "Adds kind of a subharmonic. At the midpoint it kind of sounds like a lower and higher voice happening. At the far end the original higher harmonics are just about fully occluded."
+  - 🟧 Channel vocoder a little clockwise, swarm: "Also adds some lower harmonic(s), but it interacts interestingly with the higher stuff. Also feels like it adds some noise timbre, but controlled."
+  - The other octaves down, by other means: the fry makes every other period of the carrier quieter, so the octave below comes from the carrier itself, before the voice shapes it. The saw's sub octave (this prototype) adds a square at half the note to the carrier. The ⬜ formant filter's subharmonic adds a sine or square one or two octaves down to the output. The 🩵 whisper's fry (counter-clockwise Timbre) is its noise in bursts, at a rate down to three octaves under the note.
+- **Sibilance, 0/5 in the formant filter:** "It's a tiny bit interesting, but mostly makes it sound worse." Not yet tried in the other zones. It acts in every zone that the LPC vocoder voices: 🟩 vocoder, 🟪 choir, 🟨 chords, ⬜ formant filter, 🩵 whisper (where it does nothing, the excitation being noise already), and the 🟧 channel vocoder only while frozen. The slider's 0.5 is today's firmware.
+- **Dispersion, 2/5 alone:** "Even with Level 1 low it's hard to hear much of a difference. But some." Moving the slider: "I can hear the diff, but it's not a nice effect." "I almost think that this value is just better at higher than zero -- just as an improvement and not as an effect." It could go in a pretty or a dirty package; he doesn't know which.
+- **Tone, 1/5 alone:** "Effect is minor. The low end is muted and not great. Mid and high are okay, but not much of anything."
+- **Smear, about 3/5:** "Certainly noticeable."
+  - 🟩 Vocoder, saw, at about 0.2: "it's like a combination of a speech impediment and something weird happening in the throat."
+  - 🟪 Choir: "Different than vocoder-saw, probably better."
+  - "Also kind of talking-through-a-harmonica feeling in some places. Or kazoo."
+  - Towards the slider's end: "has a tendency to make imperfections more obvious, which isn't great", and "sometimes feels like humming" (good).
+  - "Probably more pretty than dirty, but it's still kind of distortion. I suspect that the degree of it we already have is probably enough, though I could see someone wanting this at some point." Today it is in the 🩵 whisper's counter-clockwise Timbre.
+- **Syllables**, tried again: "It just misses too many and then stuff that should be there disappears."
+
+### Adam's idea: hold+ chooses what Timbre does
+
+"Maybe there will be categories of effects from these sliders -- like, 'distortion' and... uh... other things."
+
+"Maybe the shift+turn stuff is config for what's on timbre -- which is the knob that is performable and CV-controlable. So, like, we're in a particular algo zone, we're at a particular point in the timbre knob (maybe, or maybe CCW or CW, or something), and then shift+blah changes the colour of where we are. So instead of our current 'digital distortion' at either end of the Choir algo, maybe something else can be dialed in."
+
+In detail, loosely: per zone and Timbre position (interpolating between positions), hold+Level 1 selects one of the effects and hold+Level 2 sets its depth. For example: Choir, Timbre fully counter-clockwise, hold+Level 1 at 09:00 for breath, Level 2 fully clockwise for its most; then Level 1 at 10:00 to do the same for fry. Or: Level 1 sets the counter-clockwise end's effects and Level 2 the clockwise end's, each level knob's own halves being dirty and pretty.
+
+His reservations: the user could pile on more than the CPU can handle ("maybe the 'late diag' build becomes standard"), and "it might be more work than I'm willing to do (I want to move on to other projects)."
+
+What stands against the full version:
+
+- **Level 2 as the depth repeats Timbre,** which already sweeps from noon to each end.
+- **Hidden state:** about ten depths for each zone's two ends, more with positions between, and one RGB LED to show them. Afterwards there is no way to see what an end holds short of dialing it again.
+- **The jump on release:** a borrowed knob's parameter goes to where the knob points (fork 6c9f1e7). Level 1 is the note and Level 2 the voice's level, so choosing an effect with them leaves the pitch or the level wherever the choice was.
+- **Storage:** six zones, two ends, ten depths is 120 bytes; the settings (`State`) are 4 bytes beside the calibration in a 64-byte block. It would need its own flash sector.
+- **CPU:** not measured. The every-carrier group's effects are each a few operations a sample (dispersion the most, 16 all-pass stages); the risk is in combining them with the per-carrier ones and the zones' own end effects.
+
+Three sizes:
+
+1. **Fixed packages:** design each zone's ends from these effects, by listening, replacing the end effects that sound weakest. No new controls and no hidden state. The packages have to be designed and liked for 2 and 3 as well, so this is a step towards them, not a dead end.
+2. **Chosen packages:** a few packages per zone end (say four, each with an LED colour), hold+ choosing which one the end Timbre is on uses, Timbre still the depth. Six zones, two ends, 2 bits each: 3 bytes, so `State` grows to 8 bytes (loading the old size first, so the calibration isn't lost).
+3. **The full editor,** as above.
+
 ## The pickup (removed)
 
 Since fork 6c9f1e7 a borrowed knob's parameter jumps to where the knob points when the button lets go (Adam: "Just have the knob adapt the new position after un-shifting. It's just less confusing."). What follows is why, and what the pickup meant while it lasted.
@@ -201,3 +254,4 @@ These don't belong to one carrier, so they need option B or D. With D, glide and
 1. How to organize it: A, B, or D.
 2. Two-sided settings with today's sound at noon, or one-sided?
 3. Which ideas to prototype first.
+4. Adam's idea of hold+ choosing what Timbre does: fixed packages, chosen packages, or the full editor (see the every-carrier listening notes).
