@@ -94,7 +94,7 @@ Adam: "I'm not sure how I should be approaching these. Maybe I'll make listening
   - 🟧 Channel vocoder a little clockwise, swarm: "Also adds some lower harmonic(s), but it interacts interestingly with the higher stuff. Also feels like it adds some noise timbre, but controlled."
   - The other octaves down, by other means: the fry makes every other period of the carrier quieter, so the octave below comes from the carrier itself, before the voice shapes it. The saw's sub octave (this prototype) adds a square at half the note to the carrier. The ⬜ formant filter's subharmonic adds a sine or square one or two octaves down to the output. The 🩵 whisper's fry (counter-clockwise Timbre) is its noise in bursts, at a rate down to three octaves under the note.
 - **Sibilance, 0/5 in the formant filter:** "It's a tiny bit interesting, but mostly makes it sound worse." Not yet tried in the other zones. It acts in every zone that the LPC vocoder voices: 🟩 vocoder, 🟪 choir, 🟨 chords, ⬜ formant filter, 🩵 whisper (where it does nothing, the excitation being noise already), and the 🟧 channel vocoder only while frozen. The slider's 0.5 is today's firmware.
-- **Dispersion, 2/5 alone:** "Even with Level 1 low it's hard to hear much of a difference. But some." Moving the slider: "I can hear the diff, but it's not a nice effect." "I almost think that this value is just better at higher than zero -- just as an improvement and not as an effect." It could go in a pretty or a dirty package; he doesn't know which.
+- **Dispersion, 2/5 alone:** "Even with Level 1 low it's hard to hear much of a difference. But some." Moving the slider: "I can hear the diff, but it's not a nice effect." "I almost think that this value is just better at higher than zero -- just as an improvement and not as an effect." It could go in a pretty or a dirty package; he doesn't know which. As a fixed default instead, tried in the 🟩 vocoder (2026-11-23): "I tried it out in vocoder just now and can't tell a difference." So no default and no package.
 - **Tone, 1/5 alone:** "Effect is minor. The low end is muted and not great. Mid and high are okay, but not much of anything."
 - **Smear, about 3/5:** "Certainly noticeable."
   - 🟩 Vocoder, saw, at about 0.2: "it's like a combination of a speech impediment and something weird happening in the throat."
@@ -127,6 +127,8 @@ Three sizes:
 1. **Fixed packages:** design each zone's ends from these effects, by listening, replacing the end effects that sound weakest. No new controls and no hidden state. The packages have to be designed and liked for 2 and 3 as well, so this is a step towards them, not a dead end.
 2. **Chosen packages:** a few packages per zone end (say four, each with an LED colour), hold+ choosing which one the end Timbre is on uses, Timbre still the depth. Six zones, two ends, 2 bits each: 3 bytes, so `State` grows to 8 bytes (loading the old size first, so the calibration isn't lost).
 3. **The full editor,** as above.
+
+Adam (2026-11-23): "Size 1, yes."
 
 ## The pickup (removed)
 
@@ -254,4 +256,4 @@ These don't belong to one carrier, so they need option B or D. With D, glide and
 1. How to organize it: A, B, or D.
 2. Two-sided settings with today's sound at noon, or one-sided?
 3. Which ideas to prototype first.
-4. Adam's idea of hold+ choosing what Timbre does: fixed packages, chosen packages, or the full editor (see the every-carrier listening notes).
+4. Adam's idea of hold+ choosing what Timbre does: fixed packages (decided 2026-11-23). Which zone ends get them, and what goes in each, is open.
