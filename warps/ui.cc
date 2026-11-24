@@ -71,11 +71,14 @@ const uint32_t kSettingFlash = 160;  // 100 ms.
 // modulator's but the pitch tracker hears none.
 const uint8_t kUntrackedBrightness = 32;
 
-// The main LED goes dark for kNeutralFlash as Timbre turns into the voice
-// model's neutral position (Modulator::timbre_neutral()), if the Timbre knob
-// moved by kTimbreMoved within the last kTimbreMoving, so that a CV moving
-// Timbre does not flash it; not before kNeutralFlashFrom, while the knobs'
-// filters settle after power-up. In the clock's ticks: 100 ms, 500 ms, 1 s.
+// The main LED goes dark for kNeutralFlash as the Timbre knob turns into the
+// voice model's neutral position (Modulator::timbre_neutral()), the knob's
+// own, without Timbre's CV, so that it flashes at the same place whatever
+// the CV ("CV should be ignored for the flash indicator", Adam, 2026-11-23);
+// only if the knob moved by kTimbreMoved within the last kTimbreMoving, so
+// that a CV moving Timbre does not flash it; not before kNeutralFlashFrom,
+// while the knobs' filters settle after power-up. In the clock's ticks:
+// 100 ms, 500 ms, 1 s.
 const uint32_t kNeutralFlash = 160;
 const uint32_t kTimbreMoving = 800;
 const uint32_t kNeutralFlashFrom = 1600;
@@ -272,7 +275,7 @@ void Ui::Poll() {
           timbre_pot_ = timbre_pot;
           timbre_moved_ = now;
         }
-        const bool neutral = modulator_->timbre_neutral();
+        const bool neutral = modulator_->timbre_neutral(timbre_pot);
         if (neutral && !timbre_neutral_ && now - timbre_moved_ < kTimbreMoving &&
             now >= kNeutralFlashFrom) {
           neutral_flash_ = now;

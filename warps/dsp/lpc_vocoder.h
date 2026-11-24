@@ -99,6 +99,14 @@ const int kFormantDecimation = 4;  // 8 kHz at 32 kHz, for the formant filter.
 const int kFormantHop = kHop / kFormantDecimation;
 const int kFormantWindow = kWindow / kFormantDecimation;
 constexpr float kMaxFrequencyScale = 2.0f;
+// The main output's gain, +10 dB, into a soft clip that reaches full scale. A
+// voice at the level the vocoder is tuned for (about -32 dBFS RMS) came out
+// with the louder half of the speech at about -30 dBFS and peaks at about
+// -14 dBFS: too quiet beside other modules ("When I take Plaits output and
+// adjust my headphones to a comfortable level and then switch to listening to
+// Warps, it's too quiet", Adam, 2026-11-23). The channel vocoder's output
+// takes it too, before its limiter.
+constexpr float kOutputGain = 3.1623f;
 
 // Fourth-order Butterworth low-pass (two biquads, bilinear transform), the
 // anti-aliasing filter before decimation.
@@ -568,7 +576,7 @@ class LpcVocoder {
       // high-frequency roll-off; this restores as much of it as wanted.
       tone_state_ += tone_coefficient * (voice - tone_state_);
       float shelved = tone_state_ + s.tone * (voice - tone_state_);
-      out[n] = stmlib::SoftClip(shelved * 1.5f) / 1.5f;
+      out[n] = stmlib::SoftClip(shelved * kOutputGain);
 
       if (++position_ == kHop) {
         position_ = 0;

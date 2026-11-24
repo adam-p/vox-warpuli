@@ -218,11 +218,11 @@ class Modulator {
   void Init(float sample_rate, ChannelVocoder* channel_vocoder, Chords* chords);
   // Whether the pitch tracker hears a pitch in the modulator now.
   inline bool tracking() const { return pitch_tracker_.voiced(); }
-  // Whether Timbre is at the voice model's neutral position, where it adds
-  // nothing: the vocoder's fully counter-clockwise, the channel vocoder's,
-  // choir's, formant filter's and whisper's about noon. The chords zone has
-  // none (Timbre picks the chord), nor has the knob's freeze.
-  bool timbre_neutral() const;
+  // Whether a Timbre of variation is at the voice model's neutral position,
+  // where it adds nothing: the vocoder's fully counter-clockwise, the channel
+  // vocoder's, choir's, formant filter's and whisper's about noon. The chords
+  // zone has none (Timbre picks the chord), nor has the knob's freeze.
+  bool timbre_neutral(float variation) const;
   // Audio interrupt side.
   void Process(ShortFrame* input, ShortFrame* output, size_t size);
   // Main loop side: tracks the pitch of the modulator's last complete hop,

@@ -530,7 +530,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     const float dirty_curve = dirty > 0.0f
         ? Pow2(max(-10.0f, kChannelDirtyCurve * Log2(dirty))) : 0.0f;
     const float singing_squared = singing * singing;
-    channel_vocoder_->set_output_gain(Pow2(
+    channel_vocoder_->set_output_gain(kOutputGain * Pow2(
         (dirty_curve * kChannelDirtyTrimDb + singing_squared * kChannelSingingTrimDb) / 6.0206f));
     ChannelVocoder::Effects effects;
     effects.shuffle = singing_squared * kChannelSingingShuffle + dirty_curve * kChannelDirtyShuffle;
@@ -716,14 +716,14 @@ void Modulator::RenderWhisper(float note, bool tone, float* carrier, size_t size
   }
 }
 
-bool Modulator::timbre_neutral() const {
+bool Modulator::timbre_neutral(float variation) const {
   if (parameters_.freeze) {
     return false;
   }
-  const float from_noon = fabsf(parameters_.variation - 0.5f);
+  const float from_noon = fabsf(variation - 0.5f);
   switch (parameters_.voice_model) {
     case VOICE_MODEL_VOCODER:
-      return parameters_.variation <= kRingNeutral;
+      return variation <= kRingNeutral;
     case VOICE_MODEL_CHANNEL_VOCODER:
       return from_noon <= kChannelNoon;
     case VOICE_MODEL_CHOIR:
