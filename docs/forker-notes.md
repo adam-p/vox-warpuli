@@ -22,6 +22,7 @@ The firmware is the `lpc-vocoder` branch of the `eurorack` repository (Mutable I
 | The knob's freeze at the Algorithm ends | `kFreezeEnd`, `kFreezeRelease` in `warps/cv_scaler.cc` | within 0.002 of an end |
 | Level 1's range (the internal carrier's pitch) | `kLevel1Bottom`, `kLevel1Range` in `warps/cv_scaler.cc` | C1 to C6 |
 | Level 2's gain range and its CV's scale | `kLevel2MinDb`, `kLevel2MaxDb`, `kLevel2CvDbPerVolt` in `warps/cv_scaler.cc` | −30 to +50 dB; 10 dB a volt |
+| The main output's level | `kOutputGain` in `warps/dsp/lpc_vocoder.h` (the channel vocoder takes it too, before its limiter) | +10 dB into a soft clip that reaches full scale |
 | The freeze switch's Wander | `kWanderSeconds`, `kWanderHz` in `warps/dsp/modulator.cc` | ±31 ms of voice, every 10 s |
 | The FM carrier's depth, feedback and movement | `kFmIndex`, `kFmFeedback`, `kFmMovement`, `kFmMovementHz` in `warps/dsp/modulator.cc` | index 4.8 radians, feedback 0.75 radians, depth down 20% and back every 10.7 s |
 | The FM carrier's ratios | `kFmRatios` in `warps/dsp/fm_voice.h` (and the LED colours in `warps/ui.cc`) | eleven, ×0.5 to ×5 |
