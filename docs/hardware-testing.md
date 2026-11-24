@@ -4,10 +4,13 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **The output 10 dB louder** (fork 4aa49b1), against Plaits as before: at the level the vocoder is tuned for, the louder half of the speech should come out at about -20 dBFS instead of -30, peaks at about -5. The soft clip now reaches full scale (it topped out at -3.5 dBFS), so turning Level 2 up past that level distorts about 6 dB sooner than before.
+- **Timbre's neutral flash ignores the CV** (fork 4aa49b1): with a CV into Timbre, turning the knob flashes at the knob's neutral place, wherever the CV puts Timbre.
 - **The knobs jump on release after a hold** (fork 6c9f1e7): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **The formant filter's CPU on the diagnostic build** (fork 6c9f1e7, 2026-11-23): "The formant zone with timbre in the CW gets a lot of yellow flashing. I've only managed to see red for a quick moment when switching zones." Yellow is an analysis in time but over 6 of its 8 ms; red, one hop late, at a switch probably in the silence between zones. Adam: "Don't bother checking the red flash. Doesn't seem to be a real problem."
 - **Hold and turn Algorithm shows trigger green** (fork d135500, 2026-11-17), apart from the whisper zone's cyan on the same half of the knob: "Green and cyan read very different."
 - **The module powers up with the freeze switch off** (fork d135500, 2026-11-17): "No longers starts up frozen."
 - **The FM carrier at depth 0.6, movement 0.2 every 10.7 s, and its eleven ratios** (fork 4231686, 2026-11-17): "Sounds good. I don't see diag flashing anywhere with FM carrier (all algos, all timbre positions)." The ratios: "Good. I enjoy the range of sounds (including the inharmonics)." Earlier, the small LED's amber against the swarm's yellow: "Amber doesn't read much different, but it's probably okay." (2026-11-15).
@@ -42,8 +45,5 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-- **Timbre's neutral flash follows CV** (2026-11-23): "While turning timbre and CV is going to timbre, the algo knob will flash at positions other than the true neutral. CV should be ignored for the flash indicator." The flash tests Timbre with its CV added (`Modulator::timbre_neutral()` reads `parameters_.variation`), not the knob alone.
-- **The formant filter's clockwise end flashes yellow a lot, and red briefly at a zone switch** (diagnostic build, 2026-11-23): "The formant zone with timbre in the CW gets a lot of yellow flashing. I've only managed to see red for a quick moment when switching zones." Yellow is an analysis in time but over 6 of its 8 ms; red is one late (a hop missed). The red flash while trying modulation (below) may be the same thing, if the modulation reached Algorithm and switched zones.
-- **The output is too quiet** (2026-11-23): "When I take Plaits output and adjust my headphones to a comfortable level and then switch to listening to Warps, it's too quiet. If I turn up input-2 level enough to get it loud enough, then it's distorting the voice." Measured on fortuneteller with the web build at the level the vocoder is tuned for: the louder half of the speech at about -30 dBFS, peaks at about -14 dBFS. The LPC vocoder's output soft clip (`SoftClip(x * 1.5) / 1.5`) tops out at -3.5 dBFS, so turning Level 2 up runs into it.
-- **Level 2 at noon overdrives** (2026-11-23): "I feel like noon on input-2 level should be 'right for eurorack level', rather than the overdriven thing that's happening there now." Noon is +10 dB, and a 10 Vpp voice needs about -12 dB (8:15).
-- **A red diagnostic flash while trying modulation** (2026-11-22, to reproduce): "I saw some diag red flash yesterday while messing with modulation." What was patched to which input is not yet known.
+- **Level 2 at noon overdrives** (2026-11-23): "I feel like noon on input-2 level should be 'right for eurorack level', rather than the overdriven thing that's happening there now." Noon is +10 dB, and a 10 Vpp voice needs about -12 dB (8:15). Options: shift the whole range so that noon is -12 dB (-50 to +26: quiet line-level speech can no longer reach the tuned level), or two slopes, -50 to -12 dB counter-clockwise of noon and -12 to +50 clockwise. Adam: "Just leave it for now." With the output 10 dB louder (fork 4aa49b1), noon overdrives more than before.
+- **A red diagnostic flash while trying modulation** (2026-11-22, Adam to reproduce): "I saw some diag red flash yesterday while messing with modulation." What was patched to which input is not yet known.
