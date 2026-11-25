@@ -6,7 +6,7 @@ A brainstorm (2026-11-17) for Adam's request: "Do some brainstorming about what 
 
 Adam (2026-11-17): "Don't worry too much about how to organize it yet. We'll start with assuming all the knobs, split in half. (So, noon, etc.)" and "prototype everything that might sound interesting, without worrying about how to put it on knobs."
 
-The page https://claude.ai/artifact/B4EQCwPbmPpN6k8Ns6r7ZT (fork d135500 plus scratchpad `variant_hold_timbre`: `patch.py`, `warps/dsp/hold_timbre_prototype.h`, `page.py`, `check.py`, `calibrate.py`, `browser_check.mjs`) has 34 test controls in six groups (saw, swarm, noise, external carrier, every carrier, syllables). At their defaults it is sample-identical to the firmware for every carrier in every zone. Where a control moves the level, it is matched within about 1 dB on fortuneteller in the vocoder zone. The syllable pluck and the talking string are matched at the pluck instead, then decay.
+The page https://claude.ai/artifact/B4EQCwPbmPpN6k8Ns6r7ZT (fork 279c5fc plus scratchpad `variant_hold_timbre`: `patch.py`, `warps/dsp/hold_timbre_prototype.h`, `page.py`, `check.py`, `calibrate.py`, `browser_check.mjs`) has 34 test controls in six groups (saw, swarm, noise, external carrier, every carrier, syllables). At their defaults it is sample-identical to the firmware for every carrier in every zone. Where a control moves the level, it is matched within about 1 dB on fortuneteller in the vocoder zone. The syllable pluck and the talking string are matched at the pluck instead, then decay.
 
 Left out: the glottal pulse (whitening erases what it changes), two detuned saws (the swarm), the dry voice blend (a mixer does it) and the voice as its own carrier (too big for a page). Found while building it: `sibilance` over 1 took the square root of a negative number in `LpcVocoder::Process()`; and `dispersion` at its old strength (8 stages, up to 0.75) changed nothing measurable, so the page has 16 stages up to 0.95.
 
@@ -118,7 +118,7 @@ What stands against the full version:
 
 - **Level 2 as the depth repeats Timbre,** which already sweeps from noon to each end.
 - **Hidden state:** about ten depths for each zone's two ends, more with positions between, and one RGB LED to show them. Afterwards there is no way to see what an end holds short of dialing it again.
-- **The jump on release:** a borrowed knob's parameter goes to where the knob points (fork 6c9f1e7). Level 1 is the note and Level 2 the voice's level, so choosing an effect with them leaves the pitch or the level wherever the choice was.
+- **The jump on release:** a borrowed knob's parameter goes to where the knob points (fork a763b6a). Level 1 is the note and Level 2 the voice's level, so choosing an effect with them leaves the pitch or the level wherever the choice was.
 - **Storage:** six zones, two ends, ten depths is 120 bytes; the settings (`State`) are 4 bytes beside the calibration in a 64-byte block. It would need its own flash sector.
 - **CPU:** not measured. The every-carrier group's effects are each a few operations a sample (dispersion the most, 16 all-pass stages); the risk is in combining them with the per-carrier ones and the zones' own end effects.
 
@@ -132,7 +132,7 @@ Adam (2026-11-23): "Size 1, yes."
 
 Adam, on scope: "we need to wrap this up soon, and we need to not let 'unbounded flexibility' turn into 'never get it to v1'."
 
-**Prototype version 4** (Timbre packages, https://claude.ai/artifact/CxbXE8vyAmUakxSqCFxNxp, on fork 6c9f1e7). One package for each side of Timbre, in every zone, coming in from 0.04 off noon to full at the side's end, in proportion to the turn. Its zone effect setting either replaces the zone's own Timbre effect on that side (the default) or keeps it under the package. Replaced means the zone sits at its neutral place, except in the 🟪 choir clockwise, where it keeps the swarm, octaves and phaser and loses only the digital effect. 🟨 Chords always keeps its chord. The packages' starting amounts:
+**Prototype version 4** (Timbre packages, https://claude.ai/artifact/CxbXE8vyAmUakxSqCFxNxp, on fork a763b6a). One package for each side of Timbre, in every zone, coming in from 0.04 off noon to full at the side's end, in proportion to the turn. Its zone effect setting either replaces the zone's own Timbre effect on that side (the default) or keeps it under the package. Replaced means the zone sits at its neutral place, except in the 🟪 choir clockwise, where it keeps the swarm, octaves and phaser and loses only the digital effect. 🟨 Chords always keeps its chord. The packages' starting amounts:
 
 - **Rough:** breath 0.5, shimmer 0.6, jitter 0.8, and fry 0.3 over the second half of the turn.
 - **Sub:** fry 0.5, and the octave under 0.6 (new: a square at half the note at the carrier's level, on any pitched carrier, not only the saw).
@@ -144,7 +144,7 @@ In the 🟪 choir the carrier shaping now acts on the whole swarm, after it, so 
 
 ## The pickup (removed)
 
-Since fork 6c9f1e7 a borrowed knob's parameter jumps to where the knob points when the button lets go (Adam: "Just have the knob adapt the new position after un-shifting. It's just less confusing."). What follows is why, and what the pickup meant while it lasted.
+Since fork a763b6a a borrowed knob's parameter jumps to where the knob points when the button lets go (Adam: "Just have the knob adapt the new position after un-shifting. It's just less confusing."). What follows is why, and what the pickup meant while it lasted.
 
 Until then, when the button let go of a knob it borrowed, the knob's own parameter kept the value it had at the press until the knob passed back through that place, so that letting go didn't jump the sound. On the module (2026-11-18) this left the zone stuck. Setting trigger had put Algorithm clockwise of noon, the zone had been the channel vocoder's, and turning among the clockwise zones never passed back through it. Nothing shows that a pickup is pending, and a tap doesn't clear it. Adam: "probably it's probably a case of 'not great, but the best possible'. However, it has implications for any hold+ features."
 
