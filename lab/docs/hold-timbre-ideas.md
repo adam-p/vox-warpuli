@@ -6,7 +6,7 @@ A brainstorm (2026-11-17) for Adam's request: "Do some brainstorming about what 
 
 Adam (2026-11-17): "Don't worry too much about how to organize it yet. We'll start with assuming all the knobs, split in half. (So, noon, etc.)" and "prototype everything that might sound interesting, without worrying about how to put it on knobs."
 
-The page https://claude.ai/artifact/B4EQCwPbmPpN6k8Ns6r7ZT (fork 279c5fc plus scratchpad `variant_hold_timbre`: `patch.py`, `warps/dsp/hold_timbre_prototype.h`, `page.py`, `check.py`, `calibrate.py`, `browser_check.mjs`) has 34 test controls in six groups (saw, swarm, noise, external carrier, every carrier, syllables). At their defaults it is sample-identical to the firmware for every carrier in every zone. Where a control moves the level, it is matched within about 1 dB on fortuneteller in the vocoder zone. The syllable pluck and the talking string are matched at the pluck instead, then decay.
+The page https://claude.ai/artifact/B4EQCwPbmPpN6k8Ns6r7ZT (fork 279c5fc plus `prototypes/variant_hold_timbre`: `patch.py`, `warps/dsp/hold_timbre_prototype.h`, `page.py`, `check.py`, `calibrate.py`, `browser_check.mjs`) has 34 test controls in six groups (saw, swarm, noise, external carrier, every carrier, syllables). At their defaults it is sample-identical to the firmware for every carrier in every zone. Where a control moves the level, it is matched within about 1 dB on fortuneteller in the vocoder zone. The syllable pluck and the talking string are matched at the pluck instead, then decay.
 
 Left out: the glottal pulse (whitening erases what it changes), two detuned saws (the swarm), the dry voice blend (a mixer does it) and the voice as its own carrier (too big for a page). Found while building it: `sibilance` over 1 took the square root of a negative number in `LpcVocoder::Process()`; and `dispersion` at its old strength (8 stages, up to 0.75) changed nothing measurable, so the page has 16 stages up to 0.95.
 
@@ -26,7 +26,7 @@ Left out: the glottal pulse (whitening erases what it changes), two detuned saws
 
 ## What shapes the ideas
 
-1. **Whitening keeps a carrier's pattern of harmonics but erases its tilt.** The carrier's order-4 whitening (`LpcVocoder::Whiten()`) flattens the broad slope of the spectrum and keeps the detail. I modelled it on carriers at 110 Hz (scratchpad `hold_timbre/whitening_survival.py`: pre-emphasis 0.95, order 4, a 768-sample window), comparing harmonics 1 to 50 against the plain saw's:
+1. **Whitening keeps a carrier's pattern of harmonics but erases its tilt.** The carrier's order-4 whitening (`LpcVocoder::Whiten()`) flattens the broad slope of the spectrum and keeps the detail. I modelled it on carriers at 110 Hz (a session script, not kept: pre-emphasis 0.95, order 4, a 768-sample window), comparing harmonics 1 to 50 against the plain saw's:
 
    | Change to the saw | Before whitening | After whitening |
    |---|---|---|
