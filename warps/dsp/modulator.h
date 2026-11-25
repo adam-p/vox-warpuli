@@ -40,6 +40,7 @@
 #include "warps/dsp/fm_voice.h"
 #include "warps/dsp/lpc_vocoder.h"
 #include "warps/dsp/oscillator.h"
+#include "warps/dsp/output_compressor.h"
 #include "warps/dsp/parameters.h"
 #include "warps/dsp/pitch_tracker.h"
 #include "warps/dsp/swarm.h"
@@ -329,6 +330,8 @@ class Modulator {
   bool active_freeze_;
   int32_t model_change_countdown_;
   float model_change_fade_;
+
+  OutputCompressor output_compressor_;
 
   // VOICE_MODEL_VOCODER's ring modulator: a sine as a rotating phasor.
   float ring_cos_;

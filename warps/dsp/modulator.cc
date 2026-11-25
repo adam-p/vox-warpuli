@@ -90,6 +90,22 @@ const float kMaxRingRatio = 4.0f;
 const float kRingNeutral = 0.01f;
 const float kRingFade = 0.1f;
 
+// The main output's compressor (see OutputCompressor), for every zone. A
+// voice at the level the vocoder is tuned for (about -32 dBFS RMS) came out
+// with the louder half of the speech at about -30 dBFS and peaks at about
+// -14 dBFS: too quiet beside other modules ("When I take Plaits output and
+// adjust my headphones to a comfortable level and then switch to listening to
+// Warps, it's too quiet", Adam, 2026-11-23). 10 dB of gain into a soft clip
+// at full scale was still "a lot" quieter than Plaits: matching it took Level
+// 2 at about 1:00, "clearly distorting" (2026-11-24).
+const OutputCompressor::Settings kOutputCompressor = {
+  -30.0f,  // Threshold, dBFS.
+  4.0f,    // Ratio.
+  20.0f,   // Makeup, dB.
+  0.002f,  // Attack, s.
+  0.15f,   // Release, s.
+};
+
 // VOICE_MODEL_CHANNEL_VOCODER: the output trim (-2 dB; ChannelVocoder's
 // limiter sets the zone's loudness against the LPC vocoder's); the noise
 // carrier's gain, to the
@@ -276,6 +292,7 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   comb_write_ = 0;
   fill(&aux_delay_[0], &aux_delay_[kAuxDelay], 0);
   aux_delay_index_ = 0;
+  output_compressor_.Init(sample_rate, kOutputCompressor);
   fm_voice_.Init();
   fm_movement_phase_ = 0.0f;
   trigger_coefficient_ = expf(-2.0f * M_PI_F * kTriggerHighPassHz / sample_rate);
@@ -530,7 +547,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     const float dirty_curve = dirty > 0.0f
         ? Pow2(max(-10.0f, kChannelDirtyCurve * Log2(dirty))) : 0.0f;
     const float singing_squared = singing * singing;
-    channel_vocoder_->set_output_gain(kOutputGain * Pow2(
+    channel_vocoder_->set_output_gain(Pow2(
         (dirty_curve * kChannelDirtyTrimDb + singing_squared * kChannelSingingTrimDb) / 6.0206f));
     ChannelVocoder::Effects effects;
     effects.shuffle = singing_squared * kChannelSingingShuffle + dirty_curve * kChannelDirtyShuffle;
@@ -556,6 +573,7 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       main_output[i] *= kWhisperTrim;
     }
   }
+  output_compressor_.Process(main_output, size);
 
   // See kModelChangeHold. The fade is an S curve.
   const bool silent = model_change_countdown_ > 0 ||
