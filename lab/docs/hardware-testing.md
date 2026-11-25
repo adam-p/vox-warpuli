@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **The output compressor, moderate against strong** (branch `output-compressor`, builds `vox-warpuli-compressor-moderate.wav` and `-strong.wav`): against Plaits, and with Level 2 turned up, which should now get louder without distorting until it levels off. Moderate: threshold -30 dBFS, 4:1, +20 dB of makeup; strong: -38 dBFS, 8:1, +30 dB. Listen for the gaps between words (up 10 and 17 dB) and for pumping. With v1.0 (2026-11-24): "I need to turn the input-2 level up to about 01:00 to match the Plaits level, and it's clearly distorting at that point."
 - **The output 10 dB louder** (fork 336b71b), against Plaits as before: at the level the vocoder is tuned for, the louder half of the speech should come out at about -20 dBFS instead of -30, peaks at about -5. The soft clip now reaches full scale (it topped out at -3.5 dBFS), so turning Level 2 up past that level distorts about 6 dB sooner than before.
 - **Timbre's neutral flash ignores the CV** (fork 336b71b): with a CV into Timbre, turning the knob flashes at the knob's neutral place, wherever the CV puts Timbre.
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
