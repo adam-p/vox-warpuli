@@ -138,6 +138,8 @@ Adam, on scope: "we need to wrap this up soon, and we need to not let 'unbounded
 - **Sub:** fry 0.5, and the octave under 0.6 (new: a square at half the note at the carrier's level, on any pitched carrier, not only the saw).
 - **Hum:** smear 0.4 (in the ⬜ formant filter its own smear of F1 and F2, since the LPC vocoder's came out 8 to 12 dB loud there), fry 0.2.
 
+Its packages drew only on version 3's every-carrier effects; the zones' own dirty and pretty effects could only stay under a package (zone effect *kept*), not go into one. Adam (2026-11-24): "I feel like the packages are missing some of the things (diry, pretty) that we already have implemented. Was that the intention? Or should we have our full complement of tricks to use?" It was a limit chosen to keep version 4 small.
+
 In the 🟪 choir the carrier shaping now acts on the whole swarm, after it, so it is heard clockwise. With the packages at "as now", the page matches the firmware sample for sample (every carrier and zone, at neutral and both ends). Replaced, each package is within about 2 dB of the zone at neutral Timbre, except the 🟪 choir and 🟨 chords clockwise with FM, about 4 to 6 dB below, as the ends are today.
 
 ## The pickup (removed)
@@ -266,4 +268,6 @@ These don't belong to one carrier, so they need option B or D. With D, glide and
 1. How to organize it: A, B, or D.
 2. Two-sided settings with today's sound at noon, or one-sided?
 3. Which ideas to prototype first.
-4. Adam's idea of hold+ choosing what Timbre does: fixed packages (decided 2026-11-23). Which zone ends get them, and what goes in each, is open.
+4. Adam's idea of hold+ choosing what Timbre does: fixed packages (decided 2026-11-23), then dropped before listening to version 4 (2026-11-24): "I've decided that I don't want to do this 'timbre packages' stuff -- maybe later, but much later. I want to get to wrapping this up -- I don't need to spend hours more making things hypothetically better for other hypothetical users. It's interfering with me using it myself."
+
+Which effects belong in the module at all (Adam, 2026-11-24): "we should probably only offer effects that are somehow special to our voice synthesis. Like, if someone wants fuzz distortion, they can apply that effect outside the module -- but there are (surely) effects that can only be done within our model space, rather than afterwards to the audio signal. ...On the other hand, I don't feel strongly about this. And I think we've been doing like this all along." Of the effects tried here, those that act on the excitation (breath, shimmer, jitter, fry, the octave under) or on the voice's envelope (smear) can only be done inside; an external carrier's drive and fold could be done before input 1, as Adam noted of the fold.

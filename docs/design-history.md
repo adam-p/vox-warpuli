@@ -231,6 +231,9 @@ Noise replaces the carrier; Timbre a comb at the pitch, from whisper to pitched.
 
 ## Open and backlog
 
+- **Hold+Timbre and Timbre packages: dropped for now** (2026-11-24). Brainstormed and prototyped in `docs/hold-timbre-ideas.md` (prototype versions 3 and 4). Adam: "I've decided that I don't want to do this 'timbre packages' stuff -- maybe later, but much later. I want to get to wrapping this up." Hold+Timbre keeps the FM ratio only.
+- **A web page that builds the firmware WAV from its settings** (Adam, 2026-11-24, not now): "Have a web page with sliders and stuff that generates the firmware wav with the settings on the page." The settings table in `docs/forker-notes.md` would give its sliders.
+
 - The formant filter's Timbre (above).
 - Timbre in the channel zone's freeze when nothing is scanning.
 - An "autotune" zone that forces snapping; feminization and masculinization (pitch and formants moved separately).
