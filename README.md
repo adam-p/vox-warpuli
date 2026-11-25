@@ -25,7 +25,7 @@ Algorithm's two ends freeze the voice. The button toggles the freeze switch (or 
   - `prototypes/`: the listening prototypes (see its README).
   - `voices/`: a built-in voice for the simulator (vocadito; see its README).
 
-History: the fork's commits on top of Mutable Instruments' `eurorack` repository (tag `upstream-base` is the upstream commit it starts from), and the lab's, merged in under `lab/`. Branch `diag-late-analysis` is the diagnostic build (LEDs flash on late analyses); tags `archive/*` keep trial and measurement firmwares.
+History: the fork's commits on top of a snapshot of Mutable Instruments' `eurorack` repository (tag `upstream-base`: their commit f4cfa76, without its history), and the lab's, merged in under `lab/`. Commit times are evening times, not when the work was done. Branch `diag-late-analysis` is the diagnostic build (LEDs flash on late analyses); tags `archive/*` keep trial and measurement firmwares.
 
 ## Building
 
