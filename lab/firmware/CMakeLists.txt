@@ -17,10 +17,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(warps_test_firmware C CXX ASM)
 
-set(EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../eurorack" CACHE PATH
-    "Checkout of the Warps LPC vocoder fork (branch lpc-vocoder)")
-set(STOCK_EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../eurorack-stock" CACHE PATH
-    "Checkout of github.com/pichenettes/eurorack master, with the stmlib submodule")
+set(EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH
+    "The repository: the Warps LPC vocoder fork, with submodules")
+set(STOCK_EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../stock" CACHE PATH
+    "Stock Warps: a worktree at tag upstream-base, with the stmlib submodule (see README.md)")
 set(LAB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 if(NOT BENCH_DATA_DIR)
   message(FATAL_ERROR "set BENCH_DATA_DIR (see tools/build_firmware.py)")

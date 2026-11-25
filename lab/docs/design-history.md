@@ -2,7 +2,7 @@
 
 What was tried in turning Mutable Instruments Warps into an LPC vocoder, what was kept, what was discarded, and why. It is a record for the people working on it and for anyone reading it later, so it keeps the reasons and the verdicts, not just the outcomes.
 
-The firmware is the fork in `eurorack/`, branch `lpc-vocoder`; this lab (`vocoder-lab/`) holds the desktop renderer, the prototypes' tooling, the CPU model and the web simulator. Commits are given as `fork abc1234` or `lab abc1234`. Quotes are the module owner's (Adam's) verdicts after listening, on renders, the web simulator or the module itself. Dates are when a decision was made.
+The firmware is this repository's root (Mutable Instruments' Warps code with the fork's changes; until 2026-11-24 the `lpc-vocoder` branch of a clone of their `eurorack` repository); `lab/` (until then its own repository, `vocoder-lab`) holds the desktop renderer, the prototypes, the CPU model and the web simulator. Commits are given as `fork abc1234` or `lab abc1234`, as they were made; both histories are in this repository. Quotes are the module owner's (Adam's) verdicts after listening, on renders, the web simulator or the module itself. Dates are when a decision was made.
 
 A guiding rule from early on: rank ideas by how they sound and play, not by faithfulness to the Speak & Spell or other LPC heritage.
 

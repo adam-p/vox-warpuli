@@ -44,8 +44,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import eval_vocoder  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-EURORACK = ROOT.parent / 'eurorack'              # The fork: lpc_vocoder.h.
-STOCK_EURORACK = ROOT.parent / 'eurorack-stock'  # Stock Warps and stmlib.
+EURORACK = ROOT.parent              # The repository, the fork: lpc_vocoder.h.
+STOCK_EURORACK = ROOT / 'stock'     # Stock Warps and stmlib: a worktree at tag upstream-base.
 OUT = ROOT / 'build' / 'm4'
 INPUTS = ROOT / 'renders' / 'fortuneteller' / 'inputs'
 

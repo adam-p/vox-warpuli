@@ -8,10 +8,10 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../eurorack" CACHE PATH
-    "Checkout of the Warps LPC vocoder fork (branch lpc-vocoder), with submodules")
-set(STOCK_EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../eurorack-stock" CACHE PATH
-    "Checkout of github.com/pichenettes/eurorack master, for the stock Warps code")
+set(EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH
+    "The repository: the Warps LPC vocoder fork, with submodules")
+set(STOCK_EURORACK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/stock" CACHE PATH
+    "Stock Warps: a worktree at tag upstream-base, with the stmlib submodule (see README.md)")
 foreach(dir "${EURORACK_DIR}" "${STOCK_EURORACK_DIR}")
   if(NOT EXISTS "${dir}/stmlib/stmlib.h")
     message(FATAL_ERROR "stmlib not found under ${dir}: run "

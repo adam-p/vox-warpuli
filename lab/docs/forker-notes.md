@@ -2,11 +2,11 @@
 
 The firmware is built to be changed. Swapping firmware takes a few minutes and a cable, so a patch's needs can drive a build: a fork-er doesn't have to wait for a setting to exist on the panel. This doc lists what is easy to tune, what it costs, and bigger ideas that were tried or designed but not shipped. The reasons behind what did ship are in `design-history.md`.
 
-The firmware is the `lpc-vocoder` branch of the `eurorack` repository (Mutable Instruments' code with the fork's changes); this repository, `vocoder-lab`, has the tools around it.
+The firmware is this repository's root (Mutable Instruments' Warps code with the fork's changes); `lab/` has the tools around it.
 
 ## Changing and checking
 
-- **Build and flash:** `make -f warps/makefile build/warps/warps.bin` in `eurorack`, then `uv run tools/build_firmware.py --encode <warps.bin> <out.wav>` here, and play the WAV into the module in its bootloader.
+- **Build and flash:** `make -f warps/makefile build/warps/warps.bin` at the repository's root, then `uv run tools/build_firmware.py --encode ../build/warps/warps.bin <out.wav>` in `lab/`, and play the WAV into the module in its bootloader.
 - **Hear it first:** `uv run tools/build_web.py` builds the firmware's own code into the browser simulator (`build/web/`): the same DSP, knobs and button, at 32 kHz in 20-sample blocks, as on the module.
 - **Check the CPU:** `uv run tools/m4_profile.py` runs the firmware in an emulated Cortex-M4 and prints each case's audio interrupt and analysis time. Add a case to its list for a new zone or carrier.
 - **The budgets** (as of fork 4231686):

@@ -1,53 +1,55 @@
-Mutable Instruments' Eurorack Modules.
+# vox-warpuli
 
-* [Beads](http://mutable-instruments.net/modules/beads): Texture synthesizer (1).
-* [Blades](http://mutable-instruments.net/modules/blades): Dual multimode filter.
-* [Blinds](http://mutable-instruments.net/modules/blinds): Quad VC-polarizer.
-* [Braids](http://mutable-instruments.net/modules/braids): Macro-oscillator.
-* [Branches](http://mutable-instruments.net/modules/branches): Dual Bernoulli gate.
-* [Clouds](http://mutable-instruments.net/modules/clouds): Texture synthesizer.
-* [Ears](http://mutable-instruments.net/modules/ears): Contact microphone.
-* [Edges](http://mutable-instruments.net/modules/edges): Quad chiptune digital oscillator.
-* [Elements](http://mutable-instruments.net/modules/elements): Modal synthesizer.
-* [Frames](http://mutable-instruments.net/modules/frames): Keyframer/mixer.
-* [Grids](http://mutable-instruments.net/modules/grids): Topographic drum sequencer.
-* [Kinks](http://mutable-instruments.net/modules/kinks): Utility module - rectifier, analog logic, S&H, noise.
-* [Links](http://mutable-instruments.net/modules/links): Utility module - buffer, mixer.
-* [Marbles](http://mutable-instruments.net/modules/marbles): Random sampler.
-* [Peaks](http://mutable-instruments.net/modules/peaks): Dual trigger converter.
-* [Plaits](http://mutable-instruments.net/modules/plaits): Macro oscillator.
-* [Rings](http://mutable-instruments.net/modules/rings): Resonator.
-* [Ripples](http://mutable-instruments.net/modules/ripples): Liquid 2-pole BP, 2-pole LP and 4-pole LP filter.
-* [Shades](http://mutable-instruments.net/modules/shades): Triple attenuverter.
-* [Shelves](http://mutable-instruments.net/modules/shelves): EQ filter.
-* [Stages](http://mutable-instruments.net/modules/stages): Segment generator.
-* [Streams](http://mutable-instruments.net/modules/streams): Dual dynamics gate.
-* [Tides](http://mutable-instruments.net/modules/tides): Tidal modulator.
-* [Veils](http://mutable-instruments.net/modules/veils): Quad VCA.
-* [Volts](http://mutable-instruments.net/modules/volts): +5V power module.
-* [Warps](http://mutable-instruments.net/modules/warps): Meta-modulator.
-* [Yarns](http://mutable-instruments.net/modules/yarns): MIDI interface.
+Alternative firmware for the Mutable Instruments Warps module: a talking-synth vocoder. Your voice goes into input 2; the module re-voices it with an internal carrier (saw, swarm, noise or FM, at Level 1's pitch or following your voice's) or with input 1.
 
-(1) Code provided as is, builds on a Desktop platform but not verified to build and run on a module. Install at your own risks.
+The Algorithm knob picks one of six zones; the position within a zone shifts the formants, and Timbre is each zone's own effect:
 
-License
-=======
+- 🟩 **Vocoder:** LPC vocoder; Timbre adds ring modulation at a ratio of the note.
+- 🟧 **Channel vocoder:** stock Warps' 20-band vocoder; Timbre lengthens the release to a freeze one way, and stutters, steps and compresses the bands the other.
+- 🟪 **Choir:** the carrier joined by a swarm of detuned saws, octaves and a phaser one way, a digital effect at both ends.
+- 🟨 **Chords:** the carrier as a chord on the pitch; Timbre picks the chord.
+- ⬜ **Formant filter:** two resonators at the voice's first two formants; Timbre decays it like a damaged transmission, dirty one way and pretty the other.
+- 🩵 **Whisper:** noise in place of the carrier; Timbre pitches it with a comb one way, and adds a crowd, vocal fry and smear the other.
 
-Code (AVR projects): GPL3.0.
+Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does, by gate or trigger); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre or Algorithm, it sets the FM carrier's ratio or input 1's freeze mode. The full account of what each control does, and why, is in `lab/docs/design-history.md`.
 
-Code (STM32F projects): MIT license.
+## Layout
 
-Hardware: cc-by-sa-3.0
+- `warps/`: the firmware (Mutable Instruments' Warps code, with the fork's changes).
+- `stmlib/`, `stm_audio_bootloader/`: Mutable Instruments' libraries, as git submodules at their upstream commits.
+- `lab/`: everything around the firmware:
+  - `docs/`: `design-history.md` (everything tried, kept and discarded), `forker-notes.md` (what is easy to change, and how to check it), `hardware-testing.md`, `hold-timbre-ideas.md`, `blog-ideas.md`.
+  - `tools/`: the browser simulator's build (`build_web.py`), the Cortex-M4 CPU model (`m4_profile.py`), the firmware WAV encoder (`qpsk_encode.py`, `build_firmware.py`) and rendering and evaluation scripts.
+  - `web/`: the browser simulator, the firmware's own code compiled to WebAssembly.
+  - `src/`, `bench/`, `firmware/`: the desktop renderer and test firmwares.
+  - `prototypes/`: the listening prototypes (see its README).
+  - `voices/`: a built-in voice for the simulator (vocadito; see its README).
 
-By: Emilie Gillet (emilie.o.gillet@gmail.com)
+History: the fork's commits on top of Mutable Instruments' `eurorack` repository (tag `upstream-base` is the upstream commit it starts from), and the lab's, merged in under `lab/`. Branch `diag-late-analysis` is the diagnostic build (LEDs flash on late analyses); tags `archive/*` keep trial and measurement firmwares.
 
-Guidelines for derivative works
-===============================
+## Building
 
-**Mutable Instruments is a registered trademark.**
+Clone with `--recursive` (or run `git submodule update --init`).
 
-The name "Mutable Instruments" should not be used on any of the derivative works you create from these files.
+- **Firmware:** with the Arm GNU toolchain (tested with 15.2), at the root:
 
-We do not recommend you to keep the original name of the Mutable Instruments module for your derivative works.
+      make -f warps/makefile TOOLCHAIN_PATH=<toolchain>/ build/warps/warps.bin
 
-For example, your 5U adaptation of Mutable Instruments Clouds can be called "Foobar Modular - Particle Generator".
+  then the update WAV, in `lab/` (with uv):
+
+      uv run tools/qpsk_encode.py ../build/warps/warps.bin -o warps.wav
+
+  Play the WAV into the module in its bootloader, as for a stock Warps update. `uv run tools/build_firmware.py --encode ../build/warps/warps.bin warps.wav` also decodes it back to check it (it needs the desktop build, `cmake --build build`, for the decoder).
+- **Simulator:** `uv run tools/build_web.py` in `lab/`, with Emscripten; it writes `lab/build/web/`, a page to serve with its files beside it.
+- **CPU model and stock comparisons:** these need stock Warps beside the fork, as a worktree:
+
+      git worktree add lab/stock upstream-base
+      git -C lab/stock submodule update --init stmlib
+
+  then `uv run tools/m4_profile.py` in `lab/`.
+
+## Licence and credits
+
+Mutable Instruments' code is by Emilie Gillet, under the MIT licence; the fork's files are by Adam Pritchard, under the MIT licence too, as each file's header says. Warps' hardware design is Mutable Instruments' (cc-by-sa-3.0). "Mutable Instruments" is a registered trademark; this is not their product.
+
+`lab/voices/vocadito_set.wav` is from the vocadito dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein), under CC BY 4.0: see `lab/voices/README.md`.
