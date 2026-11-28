@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **The external carrier whitened in the 🟩 vocoder and ⬜ formant filter** (fork c708d87, `build/warps/vox-warpuli-ext-whitened.wav`): an external saw (Plaits, the MinMod) should now sound as clear as the internal saw, and a 10 Vpp saw as loud as it (it was 10 dB louder, and muddy). Drums or a pad as the carrier come out brighter.
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
@@ -46,4 +47,4 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-- **An external saw is muddier than the internal one, and its level matters** (2026-11-27): "I tried getting a simple saw out of Plaits, and the resulting voice is pretty muddy. Then I tried the saw output from the AJH MinMod VCO, and it's better, although maybe not as clear as the internal saw. And then noticed that the MinMod output has a lot more amplitude than the Plaits has -- like +-5v vs +-2.5v (ish). ... I think Plaits is maybe too low and the MiniMod is too high -- I've been experimenting with attenuating it, and I think it's better a bit lower." In the 🟩 vocoder and ⬜ formant filter the external carrier is not whitened, so its own spectral tilt stays in the voice, where the internal saw's is flattened (whitening it in the hold+Timbre prototype "helps intelligibility a lot"). Its level is not normalized: the voice follows it, set so that a 10 Vpp saw (input 1's full scale is 16 Vpp) matches the internal saw, so ±2.5 V comes out 6 dB quieter.
+Nothing open.
