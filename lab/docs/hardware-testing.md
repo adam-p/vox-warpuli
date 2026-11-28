@@ -4,11 +4,12 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **Timbre's neutral flash ignores the CV** (fork 336b71b): with a CV into Timbre, turning the knob flashes at the knob's neutral place, wherever the CV puts Timbre.
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **Timbre's neutral flash ignores the CV** (fork 336b71b, 2026-11-27): "I think that the neutral flash is correct now."
+- **The red diagnostic flash while trying modulation** (2026-11-27): "I haven't seen the red flash again, except when crossing boundaries. We can stop thinking about it for now." Crossing zones, a late hop falls in the silence between them (see the formant filter's CPU, below).
 - **The output 10 dB louder** (fork 336b71b, v1.0). Against one Plaits model (2026-11-24): "I need to turn the input-2 level up to about 01:00 to match the Plaits level, and it's clearly distorting at that point." Against several (2026-11-27): "there are a lot where the Warps output holds is pretty equal. At about 11:00" (about unity gain), and there "Clean, to my ear." An output compressor tried for more loudness was shelved (`design-history.md`).
 - **The formant filter's CPU on the diagnostic build** (fork a763b6a, 2026-11-23): "The formant zone with timbre in the CW gets a lot of yellow flashing. I've only managed to see red for a quick moment when switching zones." Yellow is an analysis in time but over 6 of its 8 ms; red, one hop late, at a switch probably in the silence between zones. Adam: "Don't bother checking the red flash. Doesn't seem to be a real problem."
 - **Hold and turn Algorithm shows trigger green** (fork 279c5fc, 2026-11-17), apart from the whisper zone's cyan on the same half of the knob: "Green and cyan read very different."
@@ -45,4 +46,4 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-- **A red diagnostic flash while trying modulation** (2026-11-22, Adam to reproduce): "I saw some diag red flash yesterday while messing with modulation." What was patched to which input is not yet known.
+- **An external saw is muddier than the internal one, and its level matters** (2026-11-27): "I tried getting a simple saw out of Plaits, and the resulting voice is pretty muddy. Then I tried the saw output from the AJH MinMod VCO, and it's better, although maybe not as clear as the internal saw. And then noticed that the MinMod output has a lot more amplitude than the Plaits has -- like +-5v vs +-2.5v (ish). ... I think Plaits is maybe too low and the MiniMod is too high -- I've been experimenting with attenuating it, and I think it's better a bit lower." In the 🟩 vocoder and ⬜ formant filter the external carrier is not whitened, so its own spectral tilt stays in the voice, where the internal saw's is flattened (whitening it in the hold+Timbre prototype "helps intelligibility a lot"). Its level is not normalized: the voice follows it, set so that a 10 Vpp saw (input 1's full scale is 16 Vpp) matches the internal saw, so ±2.5 V comes out 6 dB quieter.
