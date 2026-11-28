@@ -1,15 +1,15 @@
 # Warps LPC: hardware testing
 
-What is still to be heard or checked on the module, and what has been. Firmware is `eurorack/build/warps/warps_lpc_vocoder.wav` unless an item says otherwise. Verdicts and the reasons behind changes go in `design-history.md`; this list only tracks what is tested.
+What is still to be heard or checked on the module, and what has been. Firmware is the latest release's WAV (`build/warps/vox-warpuli.wav`, release v1.0) unless an item says otherwise. Verdicts and the reasons behind changes go in `design-history.md`; this list only tracks what is tested.
 
 ## To test
 
-- **The output 10 dB louder** (fork 336b71b), against Plaits as before: at the level the vocoder is tuned for, the louder half of the speech should come out at about -20 dBFS instead of -30, peaks at about -5. The soft clip now reaches full scale (it topped out at -3.5 dBFS), so turning Level 2 up past that level distorts about 6 dB sooner than before.
 - **Timbre's neutral flash ignores the CV** (fork 336b71b): with a CV into Timbre, turning the knob flashes at the knob's neutral place, wherever the CV puts Timbre.
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **The output 10 dB louder** (fork 336b71b, v1.0). Against one Plaits model (2026-11-24): "I need to turn the input-2 level up to about 01:00 to match the Plaits level, and it's clearly distorting at that point." Against several (2026-11-27): "there are a lot where the Warps output holds is pretty equal. At about 11:00" (about unity gain), and there "Clean, to my ear." An output compressor tried for more loudness was shelved (`design-history.md`).
 - **The formant filter's CPU on the diagnostic build** (fork a763b6a, 2026-11-23): "The formant zone with timbre in the CW gets a lot of yellow flashing. I've only managed to see red for a quick moment when switching zones." Yellow is an analysis in time but over 6 of its 8 ms; red, one hop late, at a switch probably in the silence between zones. Adam: "Don't bother checking the red flash. Doesn't seem to be a real problem."
 - **Hold and turn Algorithm shows trigger green** (fork 279c5fc, 2026-11-17), apart from the whisper zone's cyan on the same half of the knob: "Green and cyan read very different."
 - **The module powers up with the freeze switch off** (fork 279c5fc, 2026-11-17): "No longers starts up frozen."
@@ -45,5 +45,4 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-- **Level 2 at noon overdrives** (2026-11-23): "I feel like noon on input-2 level should be 'right for eurorack level', rather than the overdriven thing that's happening there now." Noon is +10 dB, and a 10 Vpp voice needs about -12 dB (8:15). Options: shift the whole range so that noon is -12 dB (-50 to +26: quiet line-level speech can no longer reach the tuned level), or two slopes, -50 to -12 dB counter-clockwise of noon and -12 to +50 clockwise. Adam: "Just leave it for now." With the output 10 dB louder (fork 336b71b), noon overdrives more than before.
 - **A red diagnostic flash while trying modulation** (2026-11-22, Adam to reproduce): "I saw some diag red flash yesterday while messing with modulation." What was patched to which input is not yet known.
