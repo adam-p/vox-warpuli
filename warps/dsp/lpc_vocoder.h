@@ -36,7 +36,8 @@
 // modulator. The voice itself holds the frozen vowel: when freezing starts,
 // two pitch periods of the window's prediction error (one glottal pulse at
 // their centre) become a grain, which is overlap-added every
-// Settings::freeze_period samples as the excitation, at the carrier's level.
+// Settings::freeze_period samples as the excitation, at the carrier's level;
+// without Settings::freeze_grain, the carrier stays the excitation.
 //
 // Scan (Settings::freeze with Settings::freeze_scan): every hop's frame louder
 // than kFreezeMinRms joins a ring of kScanFrames, so that pauses do not. Frozen,
@@ -365,6 +366,8 @@ class LpcVocoder {
                                   // the noise for unvoiced frames.
     float freeze_period = 160.0f; // Freeze: the held voice's period, in
                                   // samples.
+    bool freeze_grain = true;     // Frozen without the scan: the grain as
+                                  // the excitation; false, the carrier.
     bool whiten_carrier = true;   // False for a carrier made white, whose
                                   // own spectral shape is to be kept. A
                                   // change crossfades over
@@ -547,7 +550,8 @@ class LpcVocoder {
       // shape it keeps (pre-emphasizing it would tilt it, and take away 17
       // dB from white noise after the de-emphasis). Between the two, while
       // whiten_carrier changes, a crossfade: switched at once, the change
-      // clicked. Frozen, the voice's grain at the carrier's level instead.
+      // clicked. Frozen with the grain (Settings::freeze_grain), the voice's grain
+      // at the carrier's level instead.
       whiten_mix_ = s.whiten_carrier ? std::min(1.0f, whiten_mix_ + whiten_step)
                                      : std::max(0.0f, whiten_mix_ - whiten_step);
       float excitation = carrier[n];
@@ -555,7 +559,7 @@ class LpcVocoder {
         const float whitened = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain;
         excitation += whiten_mix_ * (whitened - excitation);
       }
-      grain_playing_ = grain_playing_ && s.freeze && !s.freeze_scan;
+      grain_playing_ = grain_playing_ && s.freeze && !s.freeze_scan && s.freeze_grain;
       float e = grain_playing_
           ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain * s.excitation_trim
           : excitation * kExcitationGain * s.excitation_trim;
@@ -722,7 +726,7 @@ class LpcVocoder {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
       }
       // Frozen: the grain that the analysis built starts playing.
-      if (s.freeze && !s.freeze_scan && grain_built_ && !grain_playing_) {
+      if (s.freeze && !s.freeze_scan && s.freeze_grain && grain_built_ && !grain_playing_) {
         std::fill(grain_output_, grain_output_ + kGrainOutputSize, 0.0f);
         grain_countdown_ = 0.0f;
         grain_playing_ = true;

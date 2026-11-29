@@ -488,9 +488,12 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   }
   const float wander_seconds = wander_amount_ * kWanderSeconds * sinf(2.0f * M_PI_F * wander_phase_);
 
-  // The knob's freeze goes first: it is the vocoder's, with the grain.
+  // The knob's freeze goes first: it is the vocoder's, with the grain. With an
+  // external carrier, whose pitch the note does not know, it plays the
+  // carrier instead.
   settings.freeze = active_freeze_ || parameters_.freeze_switch;
   settings.freeze_scan = !active_freeze_ && parameters_.freeze_switch;
+  settings.freeze_grain = shape != CARRIER_SHAPE_EXTERNAL;
   settings.freeze_position = parameters_.freeze_position;
   settings.freeze_offset_seconds = wander_seconds;
   settings.carrier_changing = model_change_countdown_ > 0;
