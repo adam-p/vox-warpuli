@@ -4,14 +4,11 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The 🟪 choir with an external carrier, and FM crossing 0.525** (fork c1cf091, `build/warps/vox-warpuli.wav` once rebuilt; the ensemble build had all of it):
-  - No click passing noon with an external carrier (whitened on both sides now).
-  - Timbre does something with an external carrier: the ensemble from 0.525 clockwise, the phaser from 0.79, the carrier's sample-rate reduction joining the digital effect at both ends.
-  - FM crossing Timbre 0.525: no burst (the whitening crossfades over 20 ms).
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **The 🟪 choir with an external carrier, and FM crossing 0.525** (fork c1cf091, 2026-11-28): passing noon with an external carrier, "no clicking now"; the phaser, "Okay."; FM crossing 0.525, "I don't hear a click."
 - **The 🟪 choir's ensemble of an external carrier** (branch `choir-external-ensemble`, then fork c1cf091, 2026-11-28): "The ensemble sounds good."
 - **The external carrier whitened in the 🟩 vocoder and ⬜ formant filter** (fork c708d87, 2026-11-28): "The new whitening sounds good. Even if there's _some_ loss of carrier character, it still makes the voice much clearer -- and this is a voice synth/vocoder, after all. It allows for more successful use of more carriers."
 - **Timbre's neutral flash ignores the CV** (fork 336b71b, 2026-11-27): "I think that the neutral flash is correct now."
