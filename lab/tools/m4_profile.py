@@ -101,7 +101,7 @@ BLOCK_BUDGET = CPU_HZ / BLOCKS_PER_SECOND
 HOP = 256                             # kHop in warps/dsp/lpc_vocoder.h.
 HOPS_PER_SECOND = 32000 / HOP
 # Hardware cycles / model cycles per kernel, measured on a Warps with
-# firmware/warps_bench built from commit 982b23b (LPC hop 517,410 vs 469,866;
+# firmware/warps_bench built from commit c591ca5 (LPC hop 517,410 vs 469,866;
 # SaturatingAmplifier 5,718 vs 5,267; SrcDown3 4,863 vs 4,537; SrcUp3 3,148
 # vs 3,084). Re-measure after changes that alter the code's shape. The
 # firmware's Modulator, mostly LPC vocoder, is scaled by the LPC ratio.

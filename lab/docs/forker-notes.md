@@ -9,7 +9,7 @@ The firmware is this repository's root (Mutable Instruments' Warps code with the
 - **Build and flash:** `make -f warps/makefile build/warps/warps.bin` at the repository's root, then `uv run tools/build_firmware.py --encode ../build/warps/warps.bin <out.wav>` in `lab/`, and play the WAV into the module in its bootloader.
 - **Hear it first:** `uv run tools/build_web.py` builds the firmware's own code into the browser simulator (`build/web/`): the same DSP, knobs and button, at 32 kHz in 20-sample blocks, as on the module.
 - **Check the CPU:** `uv run tools/m4_profile.py` runs the firmware in an emulated Cortex-M4 and prints each case's audio interrupt and analysis time. Add a case to its list for a new zone or carrier.
-- **The budgets** (as of fork 63dc108):
+- **The budgets** (as of fork 2b820ca):
   - The module runs about 25 to 30% slower than the profiler's model. The channel vocoder zone is the tightest: keep its modelled worst block at or under about 72% of the audio interrupt (77% modelled was over 90% on the module). Keep the modelled worst `Analyze()` under about 3.6 ms of its 8 ms.
   - Main RAM: about 11 KB free, including the stack, which goes about 5 KB deep. CCM (64 KB, data only): about 4 KB free.
   - The diagnostic branch `diag-late-analysis` lights the LEDs on a late analysis or an audio interrupt over 90% of its block: the way to check a heavy change on the module.
@@ -63,7 +63,7 @@ See "Input 1 with an internal carrier" in `design-history.md`.
 
 ### Syllable triggers on the Aux output
 
-A detector that fires a trigger at each syllable's onset, from the voice's level between 150 Hz and 1 kHz (6 dB over a slowly rising valley, 100 ms hold-off, a −50 dBFS floor, no voicing requirement). It sounded right on every test recording, but as a clock it was finicky with some sequencers (one would not advance from it), and the Aux output went to the dry voice instead. The code is on the `eurorack` branch `aux-triggers` (18dad7d). Note that the outputs are AC-coupled: triggers only, no gates or pitch CV.
+A detector that fires a trigger at each syllable's onset, from the voice's level between 150 Hz and 1 kHz (6 dB over a slowly rising valley, 100 ms hold-off, a −50 dBFS floor, no voicing requirement). It sounded right on every test recording, but as a clock it was finicky with some sequencers (one would not advance from it), and the Aux output went to the dry voice instead. The code is on the `eurorack` branch `aux-triggers` (5ddd53f). Note that the outputs are AC-coupled: triggers only, no gates or pitch CV.
 
 ### Snapped pitch following
 
@@ -77,7 +77,7 @@ Unwanted on the main output (it is autotune, an aesthetic choice), but it is wha
 
 ### The knobs' pickup after a hold
 
-Held, the button borrows Algorithm and Timbre for its settings; on release they jump to where they point (`CvScaler::Unlock()`), so a hold that left a knob far from its place moves the zone or Timbre there at once. That jump is bad for performing. Adam: "That knob behaviour change really affects its performance-ability -- because big jumps aren't okay." The pickup it replaced (forks 4c644ca to 279c5fc):
+Held, the button borrows Algorithm and Timbre for its settings; on release they jump to where they point (`CvScaler::Unlock()`), so a hold that left a knob far from its place moves the zone or Timbre there at once. That jump is bad for performing. Adam: "That knob behaviour change really affects its performance-ability -- because big jumps aren't okay." The pickup it replaced (forks eb3733d to 1c2ddb5):
 
 - **At the press:** each borrowed knob's parameter keeps the value it had (`Lock()`: the filtered knob reading).
 - **On release, for a knob that was turned:** the parameter stays at that value until the knob reaches it again. That is when the knob is within 0.005 of it, or has crossed it: record which side of the value the knob is on at the first reading after release, and pick up when the side changes, so that a fast turn past the value still counts. A knob that wasn't turned picks up at once.
