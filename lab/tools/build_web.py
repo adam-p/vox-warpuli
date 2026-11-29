@@ -7,8 +7,8 @@
    the fork's CvScaler, Ui and Settings (and stmlib) to build/web/warps.wasm
    with Emscripten (emcc on PATH, or the scoop install), against the fake
    drivers in web/shim.
-2. Copies web/worklet.js, and web/index.html with the fork's commit filled
-   in, and each supporting file's content hash for its URL's query (so that
+2. Copies web/worklet.js, and web/index.html with the fork's commit and the
+   site's shared fonts and colours (site/head.html) filled in, and each supporting file's content hash for its URL's query (so that
    no cache serves an old copy after a rebuild).
 3. Copies each voice in VOICES, voices/<name>.flac, beside the page: the
    page's built-in voices, the first loaded at the start (see
@@ -101,6 +101,7 @@ def main():
     if args.variant:
         commit += f' + {args.variant.resolve().name}'
     page = (WEB / 'index.html').read_text(encoding='utf-8').replace('{{FORK_COMMIT}}', commit)
+    page = page.replace('{{SITE_HEAD}}', (ROOT / 'site' / 'head.html').read_text(encoding='utf-8').rstrip('\n'))
     shutil.copyfile(WEB / 'worklet.js', out / 'worklet.js')
     (out / 'voices').mkdir(exist_ok=True)
     for name in VOICES:

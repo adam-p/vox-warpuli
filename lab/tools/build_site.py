@@ -16,7 +16,8 @@ Each source is a page's content as a claude.ai artifact takes it, without
 <html>, <head> or <body>: its leading <title>, <meta>, <link> and <style>
 elements go into the <head> of a wrapper that adds the artifact's base styles
 (which the pages rely on, [hidden] above all) and a bar of links between the
-three pages.
+three pages. Before them come the site's shared fonts and colours,
+site/head.html (the simulator's own build puts them in its page).
 """
 import re
 import shutil
@@ -41,15 +42,16 @@ BASE_STYLE = (
     'img{max-width:100%}'
     '[hidden]:not([hidden=until-found i]){display:none!important}'
 )
-# The bar takes the page's own text colour, so that it suits each page.
+# The bar, in the site's colours (site/head.html).
 NAV_STYLE = (
     '.site-nav{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;max-width:1072px;'
-    'margin:0 auto;padding:10px 16px;box-sizing:border-box;'
-    'font:500 14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}'
-    '.site-nav b{font-weight:700}'
-    '.site-nav a{color:inherit;opacity:.7;text-decoration:none}'
-    '.site-nav a:hover{opacity:1;text-decoration:underline}'
-    '.site-nav a[aria-current=page]{opacity:1;text-decoration:underline;text-underline-offset:4px}'
+    'margin:0 auto;padding:10px 16px;box-sizing:border-box;color:var(--ink);'
+    'font:500 15px/1.4 var(--font-body)}'
+    '.site-nav b{font:700 18px/1 var(--font-display);letter-spacing:.04em;text-transform:uppercase}'
+    '.site-nav a{color:var(--muted);text-decoration:none}'
+    '.site-nav a:hover{color:var(--ink);text-decoration:underline}'
+    '.site-nav a[aria-current=page]{color:var(--ink);text-decoration:underline 2px var(--accent-fill);'
+    'text-underline-offset:5px}'
     '.site-nav .site-nav-end{margin-left:auto}'
 )
 HEAD_ELEMENT = re.compile(
@@ -91,14 +93,15 @@ def main():
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (DOCS / '.nojekyll').write_bytes(b'')
 
-    write(DOCS / 'index.html', wrap((SITE / 'cheatsheet.html').read_text(encoding='utf-8'), ''))
+    site_head = (SITE / 'head.html').read_text(encoding='utf-8')
+    write(DOCS / 'index.html', wrap(site_head + (SITE / 'cheatsheet.html').read_text(encoding='utf-8'), ''))
 
     page = (SITE / 'primer' / 'page.html').read_text(encoding='utf-8')
     dsp = (SITE / 'primer' / 'dsp.js').read_text(encoding='utf-8').rstrip('\n').split('\n')
     assert dsp[-1].startswith("if (typeof module !== 'undefined') module.exports"), dsp[-1]
     assert page.count('/*__DSP__*/') == 1
     page = page.replace('/*__DSP__*/', '\n'.join(dsp[:-1]) + '\n')
-    write(DOCS / 'primer' / 'index.html', wrap(page, 'primer/'))
+    write(DOCS / 'primer' / 'index.html', wrap(site_head + page, 'primer/'))
 
     simulator = DOCS / 'simulator'
     subprocess.run([sys.executable, str(ROOT / 'tools' / 'build_web.py'), '--out', str(simulator)], check=True)

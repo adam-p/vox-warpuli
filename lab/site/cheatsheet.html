@@ -1,18 +1,11 @@
 <title>vox-warpuli cheatsheet</title>
 <meta name="description" content="What each knob, button and jack does in vox-warpuli, alternative vocoder firmware for Mutable Instruments Warps.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: a module-panel reference. The Algorithm dial up top beside its zone index, then one row per zone, then the other controls. */
+/* The site's shared fonts and colours are in site/head.html; these are the cheatsheet's own. The LED
+   colours are the module's. */
 :root {
-  --bg: #eceff1;
-  --surface: #f8f9fa;
-  --fg: #14191d;
-  --muted: #56616a;
-  --line: #c6cdd2;
-  --accent: #1c5d78;
-  --track: #d5dbdf;
+  --track: #dcd7cd;
   --led-vocoder: #1fa954;
   --led-channel: #f0722b;
   --led-choir: #c43bc4;
@@ -20,52 +13,43 @@
   --led-formant: #ffffff;
   --led-whisper: #18b3c4;
   --led-freeze: #2f5fe0;
-  --led-edge: #8d979e;
-  --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
-  --body: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --led-edge: #8f897e;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #111417; --surface: #1a1e22; --fg: #e5e9ec; --muted: #9ba5ad; --line: #2d353b;
-    --accent: #71b8d6; --track: #262c31; --led-edge: #5c666e; color-scheme: dark;
-  }
+  :root:not([data-theme="light"]) { --track: #26272b; --led-edge: #5e5b55; }
 }
-:root[data-theme="dark"] {
-  --bg: #111417; --surface: #1a1e22; --fg: #e5e9ec; --muted: #9ba5ad; --line: #2d353b;
-  --accent: #71b8d6; --track: #262c31; --led-edge: #5c666e; color-scheme: dark;
-}
+:root[data-theme="dark"] { --track: #26272b; --led-edge: #5e5b55; }
 body {
-  background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body);
+  background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-body);
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 28px 48px;
 }
 .page { max-width: 1040px; margin: 0 auto; display: grid; gap: 36px; }
-h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: 0.01em; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: 0.01em; }
 h1 { font-size: 2.4rem; font-weight: 700; line-height: 1.05; }
 h2 { font-size: 1.55rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 h3 { font-size: 1.3rem; font-weight: 600; }
 p { margin: 0; }
-.mono, code { font-family: var(--mono); font-size: 0.86em; }
+.mono, code { font-family: var(--font-mono); font-size: 0.86em; }
 .sub { color: var(--muted); max-width: 70ch; }
 header { display: grid; gap: 8px; }
 
 .algo { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 28px; align-items: center; }
 @media (max-width: 760px) { .algo { grid-template-columns: minmax(0, 1fr); } }
 .dial { width: 100%; max-width: 380px; height: auto; display: block; margin: 0 auto; }
-.dial text { fill: var(--fg); font-family: var(--display); }
+.dial text { fill: var(--ink); font-family: var(--font-display); }
 .dial .hour { fill: var(--muted); font-size: 15px; font-weight: 500; }
 .dial .zone-label { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.dial .chord { font-size: 10.5px; fill: var(--muted); font-family: var(--mono); }
+.dial .chord { font-size: 10.5px; fill: var(--muted); font-family: var(--font-mono); }
 
 .tdial { width: 100%; max-width: 170px; height: auto; display: block; margin-top: 8px; }
-.tdial text { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
-.tdial .cap { fill: var(--fg); font-family: var(--display); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.tdial text { fill: var(--muted); font-family: var(--font-mono); font-size: 10.5px; }
+.tdial .cap { fill: var(--ink); font-family: var(--font-display); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 
 .index { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .index li { display: grid; grid-template-columns: 14px 6.6rem minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); }
-.index .clock { font-family: var(--mono); font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.index .clock { font-family: var(--font-mono); font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .index b { font-weight: 600; }
 .led { width: 12px; height: 12px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px var(--led-edge) inset; transform: translateY(1px); }
 
@@ -73,13 +57,13 @@ header { display: grid; gap: 8px; }
 .zone { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 18px 0; border-bottom: 1px solid var(--line); }
 @media (max-width: 860px) { .zone { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
 .zone-head { display: grid; gap: 4px; align-content: start; }
-.zone-head .clock { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
+.zone-head .clock { font-family: var(--font-mono); font-size: 0.82rem; color: var(--muted); }
 .zone-head .ledline { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
-.label { font-family: var(--display); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+.label { font-family: var(--font-display); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
 .col { display: grid; gap: 6px; align-content: start; min-width: 0; }
 .col ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
 .sweep { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; }
-.sweep dt { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.sweep dt { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
 .sweep dd { margin: 0; }
 
 .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
@@ -90,7 +74,7 @@ header { display: grid; gap: 8px; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.9rem; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; color: var(--muted); }
+th { font-family: var(--font-display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; color: var(--muted); }
 td:first-child { font-weight: 600; white-space: nowrap; }
 
 .quirks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; padding: 0; list-style: none; }
@@ -520,7 +504,7 @@ a { color: var(--accent); }
   for (let i = 0; i < 6; i++) {
     const x = z0 + (i + 0.5) * zw;
     const [ax, ay] = point(angle(x), r - width / 2 - 1), [bx, by] = point(angle(x), r + width / 2 + 1);
-    el('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'var(--fg)', 'stroke-width': 2.5 });
+    el('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'var(--ink)', 'stroke-width': 2.5 });
   }
   [['−8ve', z0 + 0.02], ['+8ve', z0 + zw - 0.02]].forEach(([label, x]) => {
     const [tx, ty] = point(angle(x), r - 24);
@@ -578,11 +562,11 @@ a { color: var(--accent); }
     },
     choir: {
       segments: [
-        ...ramp(0, 0.475, x => mix('var(--led-choir)', 'var(--accent)', (0.475 - x) / 0.475), 12),
+        ...ramp(0, 0.475, x => mix('var(--led-choir)', 'var(--accent-fill)', (0.475 - x) / 0.475), 12),
         [0.475, 0.525, mix('var(--track)', 'var(--led-choir)', 0.35)],
         ...ramp(0.525, 0.7, x => mix('var(--track)', 'var(--led-choir)', 0.35 + 0.65 * (x - 0.525) / 0.175), 8),
         [0.7, 0.82, 'var(--led-choir)'],
-        ...ramp(0.82, 1, x => mix('var(--led-choir)', 'var(--accent)', (x - 0.82) / 0.18), 8),
+        ...ramp(0.82, 1, x => mix('var(--led-choir)', 'var(--accent-fill)', (x - 0.82) / 0.18), 8),
       ],
       ticks: [0.475, 0.525, 0.7, 0.78, 0.82],
       marks: [[0, 'dig'], [0.5, '1 saw'], [0.7, '25'], [0.8, 'ph'], [1, 'dig']],
@@ -592,7 +576,7 @@ a { color: var(--accent); }
       segments: [
         ...ramp(0, 0.46, x => mix('var(--track)', 'var(--led-channel)', 0.15 + 0.7 * ((0.46 - x) / 0.46) ** 0.71), 16),
         [0.46, 0.54, mix('var(--track)', 'var(--led-channel)', 0.15)],
-        ...ramp(0.54, 0.962, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((x - 0.54) / 0.46) ** 2), 16),
+        ...ramp(0.54, 0.962, x => mix('var(--track)', 'var(--accent-fill)', 0.15 + 0.7 * ((x - 0.54) / 0.46) ** 2), 16),
         [0.962, 1, 'var(--led-freeze)'],
       ],
       ticks: [0.46, 0.54, 0.962],
@@ -618,11 +602,11 @@ a { color: var(--accent); }
     // drive's last stretch at each end.
     formant: {
       segments: [
-        [0, 0.046, 'var(--accent)'],
-        ...ramp(0.046, 0.46, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((0.46 - x) / 0.414) ** 2), 16),
-        [0.46, 0.54, mix('var(--track)', 'var(--accent)', 0.15)],
-        ...ramp(0.54, 0.954, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((x - 0.54) / 0.414) ** 2), 16),
-        [0.954, 1, 'var(--accent)'],
+        [0, 0.046, 'var(--accent-fill)'],
+        ...ramp(0.046, 0.46, x => mix('var(--track)', 'var(--accent-fill)', 0.15 + 0.7 * ((0.46 - x) / 0.414) ** 2), 16),
+        [0.46, 0.54, mix('var(--track)', 'var(--accent-fill)', 0.15)],
+        ...ramp(0.54, 0.954, x => mix('var(--track)', 'var(--accent-fill)', 0.15 + 0.7 * ((x - 0.54) / 0.414) ** 2), 16),
+        [0.954, 1, 'var(--accent-fill)'],
       ],
       ticks: [0.046, 0.46, 0.54, 0.954],
       marks: [[0, 'dirty'], [0.5, 'talk'], [1, 'pretty']],
@@ -630,7 +614,7 @@ a { color: var(--accent); }
     },
     whisper: {
       segments: [
-        ...ramp(0, 0.46, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((0.46 - x) / 0.46) ** 0.71), 16),
+        ...ramp(0, 0.46, x => mix('var(--track)', 'var(--accent-fill)', 0.15 + 0.7 * ((0.46 - x) / 0.46) ** 0.71), 16),
         [0.46, 0.54, mix('var(--track)', 'var(--led-whisper)', 0.15)],
         ...ramp(0.54, 1, x => mix('var(--track)', 'var(--led-whisper)', 0.15 + 0.85 * (x - 0.54) / 0.46), 16),
       ],

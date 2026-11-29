@@ -1,0 +1,39 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* The site's shared fonts and colours, at the top of every page (tools/build_site.py; the simulator's
+   from tools/build_web.py). Pages use these names and add their own only for what is theirs.
+   Light by default, dark with the system or with data-theme="dark" on <html> (the simulator, always).
+   Contrast is APCA Lc on --bg: ink 95 light, -92 dark; muted 78, -67; accent (text) 75, -68.
+   The signals: orange the voice (modulator), blue the source or carrier, purple the filter or envelope.
+   Hex only: the primer's plots parse these. */
+:root {
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --bg: #f1efea;
+  --surface: #fbfaf7;
+  --ink: #1b1a17;
+  --muted: #57524a;
+  --faint: #8a8478;
+  --line: #d5d0c6;
+  --accent: #7a5000;
+  --accent-fill: #f2b541;
+  --voice: #c2410c;
+  --carrier: #1f5fcf;
+  --envelope: #7a3fe0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0e10; --surface: #17181b; --ink: #ece6d6; --muted: #c4beb1; --faint: #7d786f; --line: #2b2c31;
+    --accent: #f2b541; --accent-fill: #f2b541; --voice: #ff8c4a; --carrier: #6ea6ff; --envelope: #b98dff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0e10; --surface: #17181b; --ink: #ece6d6; --muted: #c4beb1; --faint: #7d786f; --line: #2b2c31;
+  --accent: #f2b541; --accent-fill: #f2b541; --voice: #ff8c4a; --carrier: #6ea6ff; --envelope: #b98dff;
+  color-scheme: dark;
+}
+</style>
