@@ -381,15 +381,16 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // whisper's noise and the chords' combs replace the noise and are whitened;
   // so is the choir's carrier, once the swarm's saws join it (their low
   // harmonics, unwhitened, would come out about 12 dB louder). The external
-  // carrier is whitened in the vocoder and formant filter zones too, as the
-  // internal saw is: unwhitened, its own spectral tilt stayed in the voice
-  // ("I tried getting a simple saw out of Plaits, and the resulting voice is
-  // pretty muddy", Adam, 2026-11-27), and whitened it "helps intelligibility a
-  // lot" (the hold+Timbre prototype, 2026-11-19). Unwhitened, a 10 Vpp saw
-  // came out 10 dB louder than the internal saw; whitened, within 0.5 dB.
+  // carrier is whitened in every zone but the channel vocoder (which never
+  // whitens), as the internal saw is: unwhitened, its own spectral tilt
+  // stayed in the voice ("I tried getting a simple saw out of Plaits, and the
+  // resulting voice is pretty muddy", Adam, 2026-11-27), and whitened it
+  // "helps intelligibility a lot" (the hold+Timbre prototype, 2026-11-19).
+  // Unwhitened, a 10 Vpp saw came out 10 dB louder than the internal saw;
+  // whitened, within 0.5 dB. In the choir it had been whitened only
+  // clockwise of noon, and the switch clicked there.
   const bool whiten = shape == CARRIER_SHAPE_SAW || shape == CARRIER_SHAPE_SWARM ||
-      (shape == CARRIER_SHAPE_EXTERNAL &&
-       (model == VOICE_MODEL_VOCODER || model == VOICE_MODEL_FORMANT_FILTER)) ||
+      (shape == CARRIER_SHAPE_EXTERNAL && model != VOICE_MODEL_CHANNEL_VOCODER) ||
       model == VOICE_MODEL_WHISPER ||
       (model == VOICE_MODEL_CHORDS && shape != CARRIER_SHAPE_FM) ||
       (model == VOICE_MODEL_CHOIR && parameters_.variation >
