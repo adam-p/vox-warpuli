@@ -13,3 +13,5 @@ The other five are Adam Pritchard's own recordings, resampled to 32 kHz mono (`t
 - `dynamic.flac`: the pitch moved all over, about two octaves, 34 s.
 - `happy_birthday.flac`: Happy Birthday, sung along with a guide in E♭ major, 42 s.
 - `tobe.flac`: Hamlet's "To be or not to be", up to "with a bare bodkin", spoken in a low voice, 77 s.
+
+`happy_birthday` and `tobe`, recorded on a Zoom recorder in a room with more background noise than the others, are cleaned with `tools/clean_voice.py` (a 50 Hz high-pass for the rumble, and a downward expander for the pauses, set from each recording's own noise floor); vocoded, the background came through as murmuring buzz between the words.
