@@ -366,7 +366,9 @@ class LpcVocoder {
     float freeze_period = 160.0f; // Freeze: the held voice's period, in
                                   // samples.
     bool whiten_carrier = true;   // False for a carrier made white, whose
-                                  // own spectral shape is to be kept.
+                                  // own spectral shape is to be kept. A
+                                  // change crossfades over
+                                  // kWhitenFadeSeconds.
     float formant_shift = 1.0f;   // Scale of the modulator's envelope in
                                   // frequency, kMinFrequencyScale to
                                   // kMaxFrequencyScale.
@@ -429,6 +431,7 @@ class LpcVocoder {
     std::fill(dispersion_x_, dispersion_x_ + kDispersionStages, 0.0f);
     std::fill(dispersion_y_, dispersion_y_ + kDispersionStages, 0.0f);
     whitening_gain_ = previous_whitening_gain_ = 1.0f;
+    whiten_mix_ = -1.0f;  // Set by the first Process().
     carrier_power_ = error_power_ = 0.0f;
     carrier_pre_emphasis_state_ = 0.0f;
     de_emphasis_state_ = 0.0f;
@@ -474,6 +477,8 @@ class LpcVocoder {
   void Process(const float* modulator, const float* carrier, float* out, size_t size,
                const Settings& s) {
     const float tone_coefficient = 1.0f - expf(-2.0f * float(M_PI) * s.tone_hz / sample_rate_);
+    const float whiten_step = 1.0f / (kWhitenFadeSeconds * sample_rate_);
+    if (whiten_mix_ < 0.0f) whiten_mix_ = s.whiten_carrier ? 1.0f : 0.0f;
     // The smear: the frames followed with a time constant of 20 ms to 2 s.
     float smear_sample = 1.0f;
     float smear_sub_block = 1.0f;
@@ -540,14 +545,20 @@ class LpcVocoder {
       // level, which follows the carrier sample by sample. Without
       // whitening, the carrier itself, already flat but for the spectral
       // shape it keeps (pre-emphasizing it would tilt it, and take away 17
-      // dB from white noise after the de-emphasis). Frozen, the voice's grain
-      // at the carrier's level instead.
-      float whitened = s.whiten_carrier ? Whiten(carrier_pre_emphasized, carrier_k_)
-                                        : carrier[n];
+      // dB from white noise after the de-emphasis). Between the two, while
+      // whiten_carrier changes, a crossfade: switched at once, the change
+      // clicked. Frozen, the voice's grain at the carrier's level instead.
+      whiten_mix_ = s.whiten_carrier ? std::min(1.0f, whiten_mix_ + whiten_step)
+                                     : std::max(0.0f, whiten_mix_ - whiten_step);
+      float excitation = carrier[n];
+      if (whiten_mix_ > 0.0f) {
+        const float whitened = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain;
+        excitation += whiten_mix_ * (whitened - excitation);
+      }
       grain_playing_ = grain_playing_ && s.freeze && !s.freeze_scan;
       float e = grain_playing_
           ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain * s.excitation_trim
-          : whitened * whitening_gain * kExcitationGain * s.excitation_trim;
+          : excitation * kExcitationGain * s.excitation_trim;
 
       // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
       // frames, at constant power: the two are uncorrelated.
@@ -567,7 +578,8 @@ class LpcVocoder {
       de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
       float voice = de_emphasis_state_;
       if (s.crowd > 0.0f) {
-        voice = CrowdVoices(voice, t, carrier_rms, whitening_gain * kExcitationGain * s.excitation_trim,
+        voice = CrowdVoices(voice, t, carrier_rms,
+                            (s.whiten_carrier ? whitening_gain : 1.0f) * kExcitationGain * s.excitation_trim,
                             s.whiten_carrier, s.crowd);
       }
       if (s.formant_filter) voice = formant_filter_.Process(e * modulator_gain, voice);
@@ -668,6 +680,7 @@ class LpcVocoder {
   static constexpr float kFreezeLevel = 0.5f;    // -6 dB.
   static constexpr float kPeakDecay = 0.99f;     // -11 dB per second.
   static constexpr float kWhiteningAverage = 0.08f;  // About 100 ms.
+  static constexpr float kWhitenFadeSeconds = 0.02f;
   // The formant filter's analysis: the anti-aliasing low-pass before
   // decimating to 8 kHz.
   static constexpr float kFormantLowPassHz = 3400.0f;
@@ -696,14 +709,15 @@ class LpcVocoder {
       // its prediction error's, each averaged over hops with
       // kWhiteningAverage. A single hop's ratio would do for a steady
       // carrier, but below about 33 Hz some hops hold no edge of a saw or
-      // pulse, so their error is near zero and their ratio is huge. Without
-      // whitening, the carrier stands for the error (a gain of 1). Held while
-      // the carrier is silent.
+      // pulse, so their error is near zero and their ratio is huge. Tracked
+      // whether or not the carrier is whitened, so that it is right as soon
+      // as whitening starts (taking the average up from a gain of 1 burst by
+      // about 10 dB). Without whitening, the carrier stands for the error.
+      // Held while the carrier is silent.
       const LpcFrame& c = carrier_current_;
-      float error = s.whiten_carrier ? c.gain : c.rms;
       const float average = s.carrier_changing ? 1.0f : kWhiteningAverage;
       carrier_power_ += average * (c.rms * c.rms - carrier_power_);
-      error_power_ += average * (error * error - error_power_);
+      error_power_ += average * (c.gain * c.gain - error_power_);
       if (error_power_ > 1e-10f) {
         whitening_gain_ = sqrtf(carrier_power_ / error_power_);
       }
@@ -1202,6 +1216,8 @@ class LpcVocoder {
   float dispersion_x_[kDispersionStages];
   float dispersion_y_[kDispersionStages];
   float whitening_gain_, previous_whitening_gain_;
+  float whiten_mix_;  // 0 the carrier as it is, 1 whitened (see whiten_carrier);
+                      // negative until the first Process().
   float carrier_power_, error_power_;  // Averages for whitening_gain_.
   float carrier_pre_emphasis_state_;
   float de_emphasis_state_;
