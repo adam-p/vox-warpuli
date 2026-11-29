@@ -4,11 +4,12 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The external carrier whitened in the 🟩 vocoder and ⬜ formant filter** (fork c708d87, `build/warps/vox-warpuli-ext-whitened.wav`): an external saw (Plaits, the MinMod) should now sound as clear as the internal saw, and a 10 Vpp saw as loud as it (it was 10 dB louder, and muddy). Drums or a pad as the carrier come out brighter.
+- **The external carrier whitened in the 🟪 choir counter-clockwise too** (fork c28c0b8, `build/warps/vox-warpuli-choir-whitened.wav`): no click passing noon with an external carrier.
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **The external carrier whitened in the 🟩 vocoder and ⬜ formant filter** (fork c708d87, 2026-11-28): "The new whitening sounds good. Even if there's _some_ loss of carrier character, it still makes the voice much clearer -- and this is a voice synth/vocoder, after all. It allows for more successful use of more carriers."
 - **Timbre's neutral flash ignores the CV** (fork 336b71b, 2026-11-27): "I think that the neutral flash is correct now."
 - **The red diagnostic flash while trying modulation** (2026-11-27): "I haven't seen the red flash again, except when crossing boundaries. We can stop thinking about it for now." Crossing zones, a late hop falls in the silence between them (see the formant filter's CPU, below).
 - **The output 10 dB louder** (fork 336b71b, v1.0). Against one Plaits model (2026-11-24): "I need to turn the input-2 level up to about 01:00 to match the Plaits level, and it's clearly distorting at that point." Against several (2026-11-27): "there are a lot where the Warps output holds is pretty equal. At about 11:00" (about unity gain), and there "Clean, to my ear." An output compressor tried for more loudness was shelved (`design-history.md`).
@@ -47,4 +48,5 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-Nothing open.
+- **What Timbre does in the 🟪 choir with an external carrier** (2026-11-28): "CW, there aren't more saws being added, nor in the CCW direction. So what's the timbre knob doing? Towards the end of CW the distortion kicks in. CCW, the distortion is immediately apparently (maybe too immediate, but we can discuss that later)." The swarm, its octave layers, the phaser and the carrier's sample-rate reduction are all made on the internal carrier, so an external one gets only the output's effects: the stutter and the output's sample-rate reduction, from 0.475 counter-clockwise and 0.82 clockwise.
+- **The FM carrier's whitening switch in the 🟪 choir** (found 2026-11-28 in the simulator, looking into the external carrier's click): FM is whitened only from Timbre 0.525, where the swarm joins; crossing it, a burst (on speech, a quiet gap at −68 dB jumped to −38) and a step of about 10 dB on a held note.
