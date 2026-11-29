@@ -4,7 +4,11 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The external carrier whitened in the 🟪 choir counter-clockwise too** (fork c28c0b8, `build/warps/vox-warpuli-choir-whitened.wav`): no click passing noon with an external carrier.
+- **The 🟪 choir with an external carrier, and FM crossing 0.525** (fork 90e4bf3, `build/warps/vox-warpuli-choir-phaser.wav`):
+  - No click passing noon with an external carrier (whitened on both sides now).
+  - Timbre does something with an external carrier: the phaser from 0.79 clockwise, the carrier's sample-rate reduction joining the digital effect at both ends.
+  - FM crossing Timbre 0.525: no burst (the whitening crossfades over 20 ms).
+- **The 🟪 choir's ensemble, against the above** (branch `choir-external-ensemble`, fork 4753092, `build/warps/vox-warpuli-choir-ensemble.wav`; simulator https://claude.ai/artifact/NyN7CQM8rsh89Aoz1u2aRH): with an external carrier, between 0.525 and 0.7, four slowly swept copies of it join, in place of the swarm's saws.
 - **The knobs jump on release after a hold** (fork a763b6a): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
@@ -48,5 +52,4 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Found while testing, to design
 
-- **What Timbre does in the 🟪 choir with an external carrier** (2026-11-28): "CW, there aren't more saws being added, nor in the CCW direction. So what's the timbre knob doing? Towards the end of CW the distortion kicks in. CCW, the distortion is immediately apparently (maybe too immediate, but we can discuss that later)." The swarm, its octave layers, the phaser and the carrier's sample-rate reduction are all made on the internal carrier, so an external one gets only the output's effects: the stutter and the output's sample-rate reduction, from 0.475 counter-clockwise and 0.82 clockwise.
-- **The FM carrier's whitening switch in the 🟪 choir** (found 2026-11-28 in the simulator, looking into the external carrier's click): FM is whitened only from Timbre 0.525, where the swarm joins; crossing it, a burst (on speech, a quiet gap at −68 dB jumped to −38) and a step of about 10 dB on a held note.
+Nothing open.
