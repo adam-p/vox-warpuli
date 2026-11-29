@@ -454,6 +454,15 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
       swarm_.ReduceCarrierRate(
           swarm_shape, oscillator_, note, shape != CARRIER_SHAPE_NOISE, carrier, size);
     }
+  } else if (model == VOICE_MODEL_CHOIR) {
+    // The external carrier: the choir's carrier effects (the swarm's saws are
+    // the internal oscillator's), its sample-rate reduction at harmonics of
+    // the note, as the output's is ("CW, there aren't more saws being added,
+    // nor in the CCW direction. So what's the timbre knob doing?", Adam,
+    // 2026-11-28). The formant filter's dirty end, likewise.
+    swarm_.ProcessCarrier(swarm_shape, oscillator_, note, true, carrier, size);
+  } else if (swarm_shape.carrier_amount > 0.0f) {
+    swarm_.ReduceCarrierRate(swarm_shape, oscillator_, note, true, carrier, size);
   }
 
   if (model == VOICE_MODEL_WHISPER) {

@@ -190,9 +190,8 @@ class Swarm {
 
   // carrier holds the internal carrier at note, at carrier_gain: adds the
   // swarm's saws, holds the sum at one voice's level,
-  // then applies the carrier's sample-rate reduction (only to a periodic
-  // carrier: held noise is only louder, darker noise) and the phaser to
-  // carrier. sum: a scratch buffer of size samples.
+  // then applies the carrier's effects (ProcessCarrier()). sum: a scratch
+  // buffer of size samples.
   void RenderCarrier(
       const Shape& s,
       const Oscillator& oscillator,
@@ -277,6 +276,19 @@ class Swarm {
     }
     lp_state_ = lp;
 
+    ProcessCarrier(s, oscillator, note, periodic, carrier, size);
+  }
+
+  // The carrier's effects without the swarm (an external carrier's too): its
+  // sample-rate reduction (only to a periodic carrier: held noise is only
+  // louder, darker noise) and the phaser.
+  void ProcessCarrier(
+      const Shape& s,
+      const Oscillator& oscillator,
+      float note,
+      bool periodic,
+      float* carrier,
+      size_t size) {
     ReduceCarrierRate(s, oscillator, note, periodic, carrier, size);
     if (s.phaser > 0.0f) {
       Phaser(carrier, s.phaser, s.phaser_feedback, size);
