@@ -11,20 +11,21 @@ The Algorithm knob picks one of six zones; the position within a zone shifts the
 - ⬜ **Formant filter:** two resonators at the voice's first two formants; Timbre decays it like a damaged transmission, dirty one way and pretty the other.
 - 🩵 **Whisper:** noise in place of the carrier; Timbre pitches it with a comb one way, and adds a crowd, vocal fry and smear the other.
 
-Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does, by gate or trigger); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre or Algorithm, it sets the FM carrier's ratio or input 1's freeze mode. The [cheatsheet](https://adam-p.github.io/vox-warpuli/) (`docs/index.html`) says what every knob position, button gesture and jack does; the full account, and why, is in `lab/docs/design-history.md`.
+Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does, by gate or trigger); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre or Algorithm, it sets the FM carrier's ratio or input 1's freeze mode. The site, https://adam-p.ca/vox-warpuli/, has a [cheatsheet](https://adam-p.ca/vox-warpuli/) of what every knob position, button gesture and jack does, a [primer](https://adam-p.ca/vox-warpuli/primer/) on how a vocoder takes a voice apart, and a [simulator](https://adam-p.ca/vox-warpuli/simulator/) that runs the firmware in the browser. The full account of every control, and why, is in `lab/docs/design-history.md`.
 
 ## Layout
 
 - `warps/`: the firmware (Mutable Instruments' Warps code, with the fork's changes).
-- `docs/`: the GitHub Pages site: the cheatsheet.
+- `docs/`: the GitHub Pages site, built by `lab/tools/build_site.py`: don't edit it.
 - `stmlib/`, `stm_audio_bootloader/`: Mutable Instruments' libraries, as git submodules at their upstream commits.
 - `lab/`: everything around the firmware:
   - `docs/`: `design-history.md` (everything tried, kept and discarded), `forker-notes.md` (what is easy to change, and how to check it), `hardware-testing.md`, `hold-timbre-ideas.md`, `blog-ideas.md`.
-  - `tools/`: the browser simulator's build (`build_web.py`), the Cortex-M4 CPU model (`m4_profile.py`), the firmware WAV encoder (`qpsk_encode.py`, `build_firmware.py`) and rendering and evaluation scripts.
+  - `site/`: the site's sources: the cheatsheet and the primer (Voice, Taken Apart).
+  - `tools/`: the site's build (`build_site.py`), the browser simulator's (`build_web.py`), the Cortex-M4 CPU model (`m4_profile.py`), the firmware WAV encoder (`qpsk_encode.py`, `build_firmware.py`) and rendering and evaluation scripts.
   - `web/`: the browser simulator, the firmware's own code compiled to WebAssembly.
   - `src/`, `bench/`, `firmware/`: the desktop renderer and test firmwares.
   - `prototypes/`: the listening prototypes (see its README).
-  - `voices/`: a built-in voice for the simulator (vocadito; see its README).
+  - `voices/`: the simulator's built-in voices (vocadito, and Adam's own; see its README).
 
 History: the fork's commits on top of a snapshot of Mutable Instruments' `eurorack` repository (tag `upstream-base`: their commit f4cfa76, without its history), and the lab's, merged in under `lab/`. Branch `diag-late-analysis` is the diagnostic build (LEDs flash on late analyses); tags `archive/*` keep trial and measurement firmwares.
 
@@ -42,6 +43,7 @@ Clone with `--recursive` (or run `git submodule update --init`).
 
   Play the WAV into the module in its bootloader, as for a stock Warps update. `uv run tools/build_firmware.py --encode ../build/warps/warps.bin warps.wav` also decodes it back to check it (it needs the desktop build, `cmake --build build`, for the decoder).
 - **Simulator:** `uv run tools/build_web.py` in `lab/`, with Emscripten; it writes `lab/build/web/`, a page to serve with its files beside it.
+- **Site:** `uv run tools/build_site.py` in `lab/`, with Emscripten, from a committed tree (the simulator names the commit); it rewrites `docs/`, which GitHub Pages serves from `main`.
 - **CPU model and stock comparisons:** these need stock Warps beside the fork, as a worktree:
 
       git worktree add lab/stock upstream-base
@@ -53,4 +55,4 @@ Clone with `--recursive` (or run `git submodule update --init`).
 
 Mutable Instruments' code is by Emilie Gillet, under the MIT licence; the fork's files are by Adam Pritchard, under the MIT licence too, as each file's header says. Warps' hardware design is Mutable Instruments' (cc-by-sa-3.0). "Mutable Instruments" is a registered trademark; this is not their product.
 
-`lab/voices/vocadito_set.wav` is from the vocadito dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein), under CC BY 4.0: see `lab/voices/README.md`.
+`lab/voices/vocadito_set.flac` is from the vocadito dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein), under CC BY 4.0: see `lab/voices/README.md`.

@@ -90,7 +90,9 @@ def main():
 
     commit = subprocess.run(['git', '-C', str(EURORACK), 'rev-parse', '--short', 'HEAD'],
                             check=True, capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(['git', '-C', str(EURORACK), 'status', '--porcelain', '--untracked-files=no'],
+    # docs/ is the site's build (tools/build_site.py), this among it.
+    dirty = subprocess.run(['git', '-C', str(EURORACK), 'status', '--porcelain', '--untracked-files=no',
+                            '--', '.', ':(exclude)docs'],
                            check=True, capture_output=True, text=True).stdout.strip()
     if dirty:
         commit += '+changes'
