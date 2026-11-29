@@ -186,6 +186,56 @@ class Swarm {
     stutter_length_ = stutter_loop_length_ = kStutterSize;
     stutter_position_ = 0;
     stutter_was_repeating_ = stutter_repeating_ = stutter_next_repeating_ = false;
+    std::fill(&ensemble_buffer_[0], &ensemble_buffer_[kEnsembleSize], 0);
+    ensemble_write_ = 0;
+    for (int32_t v = 0; v < kEnsembleVoices; ++v) {
+      ensemble_phase_[v] = static_cast<float>(v) / kEnsembleVoices;
+    }
+  }
+
+  // An external carrier's stand-in for the swarm, whose saws only the
+  // internal oscillator has: kEnsembleVoices copies of it from a delay line,
+  // each delay swept by a slow sine of its own (kEnsembleHz), so that each
+  // copy's pitch swings to either side by up to the swarm's spread (to
+  // kEnsembleMaxSweep samples), mixed in as the unison's saws join (Shape::
+  // count), at constant power.
+  void Ensemble(const Shape& s, float* carrier, size_t size) {
+    const float wet = Clamp((s.count - 1.0f) / (kUnison - 1));
+    const float block = static_cast<float>(size);
+    float start[kEnsembleVoices], step[kEnsembleVoices];
+    if (wet > 0.0f) {
+      const float ratio = stmlib::SemitonesToRatio(s.spread / 100.0f) - 1.0f;
+      for (int32_t v = 0; v < kEnsembleVoices; ++v) {
+        const float hz = kEnsembleHz[v];
+        const float sweep = std::min(kEnsembleMaxSweep,
+            ratio / (2.0f * M_PI_F * hz) * sample_rate_);
+        const float before = ensemble_phase_[v];
+        float after = before + hz * block / sample_rate_;
+        if (after >= 1.0f) after -= 1.0f;
+        ensemble_phase_[v] = after;
+        start[v] = kEnsembleDelay + sweep * sinf(2.0f * M_PI_F * before);
+        step[v] = (kEnsembleDelay + sweep * sinf(2.0f * M_PI_F * after) - start[v]) / block;
+      }
+    }
+    const float norm = 1.0f / sqrtf(1.0f + wet * wet * kEnsembleVoices);
+    for (size_t i = 0; i < size; ++i) {
+      const float x = carrier[i];
+      ensemble_buffer_[ensemble_write_] = static_cast<int16_t>(
+          std::max(-32767.0f, std::min(32767.0f, x * 32767.0f)));
+      if (wet > 0.0f) {
+        float sum = 0.0f;
+        for (int32_t v = 0; v < kEnsembleVoices; ++v) {
+          const float delay = start[v] + step[v] * static_cast<float>(i);
+          const int32_t whole = static_cast<int32_t>(delay);
+          const float fraction = delay - static_cast<float>(whole);
+          const int32_t a = (ensemble_write_ - whole + kEnsembleSize) & (kEnsembleSize - 1);
+          const int32_t b = (a - 1 + kEnsembleSize) & (kEnsembleSize - 1);
+          sum += ensemble_buffer_[a] + fraction * (ensemble_buffer_[b] - ensemble_buffer_[a]);
+        }
+        carrier[i] = (x + wet * sum * (1.0f / 32767.0f)) * norm;
+      }
+      ensemble_write_ = (ensemble_write_ + 1) & (kEnsembleSize - 1);
+    }
   }
 
   // carrier holds the internal carrier at note, at carrier_gain: adds the
@@ -530,6 +580,17 @@ class Swarm {
   bool stutter_was_repeating_;
   bool stutter_repeating_;
   bool stutter_next_repeating_;
+
+  // The ensemble (Ensemble()): 1024 samples, 32 ms; each voice's delay
+  // kEnsembleDelay give or take its sweep.
+  static const int32_t kEnsembleVoices = 4;
+  static const int32_t kEnsembleSize = 1024;
+  static constexpr float kEnsembleDelay = 400.0f;
+  static constexpr float kEnsembleMaxSweep = 360.0f;
+  static constexpr float kEnsembleHz[kEnsembleVoices] = { 0.31f, 0.47f, 0.63f, 0.83f };
+  int16_t ensemble_buffer_[kEnsembleSize];
+  int32_t ensemble_write_;
+  float ensemble_phase_[kEnsembleVoices];  // Of each sweep, 0 to 1.
 
   DISALLOW_COPY_AND_ASSIGN(Swarm);
 };
