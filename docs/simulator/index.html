@@ -153,7 +153,7 @@
 <main>
   <header>
     <h1>vox-warpuli</h1>
-    <div id="status">fork 7f3494c</div>
+    <div id="status">fork d1447b4</div>
     <button id="play">Play</button>
     <button id="mute" aria-pressed="false">Mute</button>
     <button id="copy">Copy settings</button>
@@ -1138,7 +1138,7 @@
   // about it (the raw knob positions reproduce it in web/render.mjs). Shown in
   // a text box to copy by hand if the clipboard refuses.
   function settingsText() {
-    const lines = [`${document.title}, fork 7f3494c`];
+    const lines = [`${document.title}, fork d1447b4`];
     const names = ['Level 1', 'Level 2', 'Algorithm', 'Timbre'];
     pots.forEach((v, i) => {
       let shown = knobs[i].value.textContent;
@@ -1309,12 +1309,17 @@
   $('loop-whole').addEventListener('click', () => setLoop(null));
   window.addEventListener('resize', drawTimeline);
   const kVoices = ["fortuneteller", "flat", "dynamic", "happy_birthday", "tobe", "vocadito_set"];
+  // Each supporting file's content hash, as a query on its URL, so that a
+  // cache (the site's Cloudflare keeps .js and .flac for hours) never hands
+  // out an old copy after a rebuild.
+  const kVersions = {"worklet.js": "c22ea7b851", "warps.wasm": "0a5d826e97", "voices/fortuneteller.flac": "8a3327dc19", "voices/flat.flac": "dfc916bbb0", "voices/dynamic.flac": "68a150bed7", "voices/happy_birthday.flac": "c76f9e6975", "voices/tobe.flac": "6acdb8c7ee", "voices/vocadito_set.flac": "754e61f193"};
+  const versioned = (path) => kVersions[path] ? `${path}?v=${kVersions[path]}` : path;
   for (const name of kVoices) $('builtin').append(new Option(name, name));
   $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
   async function loadBuiltin() {
     const name = $('builtin').value;
     setStatus(`loading the voice ${name}…`);
-    const bytes = await (await fetch(`voices/${name}.flac`)).arrayBuffer();
+    const bytes = await (await fetch(versioned(`voices/${name}.flac`))).arrayBuffer();
     setStatus(`decoding the voice ${name} (${(bytes.byteLength / 1e6).toFixed(1)} MB)…`);
     await loadVoice(bytes, name);
   }
@@ -1355,9 +1360,9 @@
 
   async function addWorklet() {
     try {
-      await context.audioWorklet.addModule('worklet.js');
+      await context.audioWorklet.addModule(versioned('worklet.js'));
     } catch (e) {
-      const text = await (await fetch('worklet.js')).text();
+      const text = await (await fetch(versioned('worklet.js'))).text();
       await context.audioWorklet.addModule(URL.createObjectURL(new Blob([text], {type: 'text/javascript'})));
     }
   }
@@ -1389,7 +1394,7 @@
     context.addEventListener('statechange', showAudioState);
     try {
       setStatus('loading the firmware…');
-      const wasm = await (await fetch('warps.wasm')).arrayBuffer();
+      const wasm = await (await fetch(versioned('warps.wasm'))).arrayBuffer();
       setStatus('starting the firmware…');
       await addWorklet();
       node = new AudioWorkletNode(context, 'warps', {
