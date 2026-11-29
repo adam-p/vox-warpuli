@@ -32,6 +32,8 @@
 #include "warps/settings.h"
 #include "warps/ui.h"
 
+#include "stm32f4xx.h"
+
 // #define PROFILE_INTERRUPT 1
 
 using namespace warps;
@@ -72,7 +74,14 @@ void PendSV_Handler() { }
 
 }
 
+// Diagnostic build: the last audio interrupt's and the last Analyze()'s
+// durations in CPU cycles (168 MHz), by the cycle counter; Analyze()'s is wall
+// clock, the interrupts within it included. Read by Ui::Poll().
+volatile uint32_t diag_interrupt_cycles = 0;
+volatile uint32_t diag_analyze_cycles = 0;
+
 void FillBuffer(Codec::Frame* input, Codec::Frame* output, size_t n) {
+  const uint32_t start = DWT->CYCCNT;
 #ifdef PROFILE_INTERRUPT
   TIC
 #endif  // PROFILE_INTERRUPT
@@ -89,6 +98,7 @@ void FillBuffer(Codec::Frame* input, Codec::Frame* output, size_t n) {
 #ifdef PROFILE_INTERRUPT
   TOC
 #endif  // PROFILE_INTERRUPT
+  diag_interrupt_cycles = DWT->CYCCNT - start;
 }
 
 void Init() {
@@ -97,6 +107,10 @@ void Init() {
 
   sys.Init(true);
   version.Init();
+  // Diagnostic build: the cycle counter.
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
   // Init modulator.
   modulator.Init(kSampleRate, &channel_vocoder, &chords);
@@ -136,7 +150,9 @@ int main(void) {
       modulator.set_codec_boost_applied(boost);
     }
     if (modulator.analysis_pending()) {
+      const uint32_t start = DWT->CYCCNT;
       modulator.Analyze();
+      diag_analyze_cycles = DWT->CYCCNT - start;
     }
   }
 }

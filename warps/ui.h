@@ -111,6 +111,12 @@ class Ui {
   uint32_t last_tap_;
   bool freeze_before_tap_;
   uint8_t carrier_shape_;
+  // Diagnostic build: the last late-analysis count seen, and until when
+  // (system clock, ms) each LED's warning shows.
+  uint32_t diag_late_seen_;
+  uint32_t diag_main_until_;
+  bool diag_main_red_;
+  uint32_t diag_osc_until_;
   bool follow_;
   int32_t fm_ratio_;     // Parameters::fm_ratio.
   bool freeze_on_gate_;  // Parameters::freeze_on_gate.

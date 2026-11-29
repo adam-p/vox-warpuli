@@ -32,6 +32,10 @@
 #include <cmath>
 
 #include "stmlib/system/system_clock.h"
+
+// Diagnostic build: see warps.cc.
+extern volatile uint32_t diag_interrupt_cycles;
+extern volatile uint32_t diag_analyze_cycles;
 #include "stmlib/dsp/units.h"
 
 #include "warps/cv_scaler.h"
@@ -92,6 +96,9 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   settings_ = settings;
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
+  diag_late_seen_ = 0;
+  diag_main_until_ = diag_osc_until_ = 0;
+  diag_main_red_ = false;
   tap_pending_ = false;
   tap_recent_ = false;
   last_tap_ = 0;
@@ -325,6 +332,29 @@ void Ui::Poll() {
           case CARRIER_SHAPE_NOISE: leds_.set_osc(brightness, 0); break;
           case CARRIER_SHAPE_FM: leds_.set_osc(brightness, brightness >> 2); break;
           default: leds_.set_osc(0, 0); break;
+        }
+
+        // Diagnostic build. The main LED: red for 200 ms after a late
+        // analysis (a hop that the pitch tracker and the vocoder missed),
+        // yellow after one in time but over 6 of its 8 ms. The small LED:
+        // red for 200 ms after an audio interrupt over 90% of its block
+        // (105,000 cycles at 168 MHz).
+        const uint32_t late = modulator_->late_analyses();
+        if (late != diag_late_seen_) {
+          diag_late_seen_ = late;
+          diag_main_until_ = now + 200;
+          diag_main_red_ = true;
+        } else if (diag_analyze_cycles > 6 * 168000 &&
+                   static_cast<int32_t>(now - diag_main_until_) >= 0) {
+          diag_main_until_ = now + 200;
+          diag_main_red_ = false;
+        }
+        if (diag_interrupt_cycles > 94500) diag_osc_until_ = now + 200;
+        if (static_cast<int32_t>(diag_main_until_ - now) > 0) {
+          leds_.set_main(255, diag_main_red_ ? 0 : 200, 0);
+        }
+        if (static_cast<int32_t>(diag_osc_until_ - now) > 0) {
+          leds_.set_osc(255, 0);
         }
       }
       break;

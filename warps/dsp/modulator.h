@@ -228,6 +228,8 @@ class Modulator {
   // Main loop side: tracks the pitch of the modulator's last complete hop,
   // then see LpcVocoder::Analyze().
   inline bool analysis_pending() const { return vocoder_.analysis_pending(); }
+  // Diagnostic build.
+  inline uint32_t late_analyses() const { return vocoder_.late_analyses(); }
   void Analyze();
 
   inline Parameters* mutable_parameters() { return &parameters_; }

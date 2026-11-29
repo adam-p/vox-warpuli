@@ -597,6 +597,10 @@ class LpcVocoder {
     }
   }
 
+  // Diagnostic build: hops whose analysis was not done by the next hop's
+  // end (counted at hop boundaries).
+  uint32_t late_analyses() const { return late_analyses_; }
+
   // True from the end of a hop until Analyze() has run on it.
   bool analysis_pending() const { return analysis_pending_.load(std::memory_order_acquire); }
 
@@ -701,6 +705,7 @@ class LpcVocoder {
     carrier_previous_ = carrier_current_;
     previous_whitening_gain_ = whitening_gain_;
     bool analyzed = !analysis_pending_.load(std::memory_order_acquire);
+    if (!analyzed) ++late_analyses_;  // Diagnostic build.
     if (analyzed) {
       current_ = analyzed_;
       carrier_current_ = carrier_analyzed_;
@@ -1232,6 +1237,7 @@ class LpcVocoder {
   float formant_amplitude_[2];
   std::complex<float> formant_roots_[kFormantOrder];
   FormantFilter formant_filter_;
+  uint32_t late_analyses_ = 0;  // Diagnostic build.
 };
 
 }  // namespace warps
