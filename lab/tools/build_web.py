@@ -8,7 +8,8 @@
    with Emscripten (emcc on PATH, or the scoop install), against the fake
    drivers in web/shim.
 2. Copies web/worklet.js, and web/index.html with the fork's commit filled
-   in.
+   in, and each supporting file's content hash for its URL's query (so that
+   no cache serves an old copy after a rebuild).
 3. Copies each voice in VOICES, voices/<name>.flac, beside the page: the
    page's built-in voices, the first loaded at the start (see
    voices/README.md).
@@ -23,6 +24,7 @@ worklet.js, warps.wasm and voices/ beside it. web/render.mjs renders a WAV
 through the built worklet in Node.
 """
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -99,14 +101,16 @@ def main():
     if args.variant:
         commit += f' + {args.variant.resolve().name}'
     page = (WEB / 'index.html').read_text(encoding='utf-8').replace('{{FORK_COMMIT}}', commit)
-    page = page.replace('{{VOICES}}', json.dumps(VOICES))
-    if args.title:
-        page = page.replace('<title>vox-warpuli simulator</title>', f'<title>{args.title}</title>', 1)
-    (out / 'index.html').write_bytes(page.encode('utf-8'))
     shutil.copyfile(WEB / 'worklet.js', out / 'worklet.js')
     (out / 'voices').mkdir(exist_ok=True)
     for name in VOICES:
         shutil.copyfile(ROOT / 'voices' / f'{name}.flac', out / 'voices' / f'{name}.flac')
+    files = ['worklet.js', 'warps.wasm', *(f'voices/{name}.flac' for name in VOICES)]
+    versions = {f: hashlib.sha1((out / f).read_bytes()).hexdigest()[:10] for f in files}
+    page = page.replace('{{VOICES}}', json.dumps(VOICES)).replace('{{VERSIONS}}', json.dumps(versions))
+    if args.title:
+        page = page.replace('<title>vox-warpuli simulator</title>', f'<title>{args.title}</title>', 1)
+    (out / 'index.html').write_bytes(page.encode('utf-8'))
     print(f'built {out} for fork {commit}')
 
 

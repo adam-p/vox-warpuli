@@ -1301,12 +1301,17 @@
   $('loop-whole').addEventListener('click', () => setLoop(null));
   window.addEventListener('resize', drawTimeline);
   const kVoices = {{VOICES}};
+  // Each supporting file's content hash, as a query on its URL, so that a
+  // cache (the site's Cloudflare keeps .js and .flac for hours) never hands
+  // out an old copy after a rebuild.
+  const kVersions = {{VERSIONS}};
+  const versioned = (path) => kVersions[path] ? `${path}?v=${kVersions[path]}` : path;
   for (const name of kVoices) $('builtin').append(new Option(name, name));
   $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
   async function loadBuiltin() {
     const name = $('builtin').value;
     setStatus(`loading the voice ${name}…`);
-    const bytes = await (await fetch(`voices/${name}.flac`)).arrayBuffer();
+    const bytes = await (await fetch(versioned(`voices/${name}.flac`))).arrayBuffer();
     setStatus(`decoding the voice ${name} (${(bytes.byteLength / 1e6).toFixed(1)} MB)…`);
     await loadVoice(bytes, name);
   }
@@ -1347,9 +1352,9 @@
 
   async function addWorklet() {
     try {
-      await context.audioWorklet.addModule('worklet.js');
+      await context.audioWorklet.addModule(versioned('worklet.js'));
     } catch (e) {
-      const text = await (await fetch('worklet.js')).text();
+      const text = await (await fetch(versioned('worklet.js'))).text();
       await context.audioWorklet.addModule(URL.createObjectURL(new Blob([text], {type: 'text/javascript'})));
     }
   }
@@ -1381,7 +1386,7 @@
     context.addEventListener('statechange', showAudioState);
     try {
       setStatus('loading the firmware…');
-      const wasm = await (await fetch('warps.wasm')).arrayBuffer();
+      const wasm = await (await fetch(versioned('warps.wasm'))).arrayBuffer();
       setStatus('starting the firmware…');
       await addWorklet();
       node = new AudioWorkletNode(context, 'warps', {
