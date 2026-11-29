@@ -1,4 +1,4 @@
-<title>Warps LPC Simulator</title>
+<title>vox-warpuli simulator</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -144,7 +144,7 @@
 <button id="start"><span>Tap to start audio</span></button>
 <main>
   <header>
-    <h1>Warps LPC</h1>
+    <h1>vox-warpuli</h1>
     <div id="status">fork {{FORK_COMMIT}}</div>
     <button id="play">Play</button>
     <button id="mute" aria-pressed="false">Mute</button>
@@ -266,7 +266,7 @@
     <canvas id="timeline" aria-label="The voice's waveform: drag across it to loop part of it, drag a loop's edge to move it, tap to jump"></canvas>
     <div class="loop"><span id="loop-text">–</span><button id="loop-whole" hidden>Whole voice</button></div>
     <div class="volume"><span>volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></div>
-    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9: the whole voice, or the part you drag across on its waveform (remembered for each voice). Built-in voices: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major; tobe, Hamlet’s “To be or not to be” spoken in a low voice (about 6 dB quieter than the others: Level 2 near 0.26); vocadito_set, four excerpts of solo singing from the <a href="https://zenodo.org/records/5578807">vocadito</a> dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein, CC BY 4.0): “Aloha ʻoe” at 0:00, “Love Me Tender” at 0:40, a Spanish song at 0:56 and a Tagalog song, lower, at 1:32. All CV inputs and input 1 are unpatched. The output is mono, in both ears: the main output, or the aux output (listen to, under the button).</p>
+    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9: the whole voice, or the part you drag across on its waveform (remembered for each voice). Built-in voices, the first five Adam Pritchard’s own: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major; tobe, Hamlet’s “To be or not to be” spoken in a low voice (about 6 dB quieter than the others: Level 2 near 0.26); vocadito_set, four excerpts of solo singing from the <a href="https://zenodo.org/records/5578807">vocadito</a> dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein, CC BY 4.0): “Aloha ʻoe” at 0:00, “Love Me Tender” at 0:40, a Spanish song at 0:56 and a Tagalog song, lower, at 1:32. All CV inputs and input 1 are unpatched. The output is mono, in both ears: the main output, or the aux output (listen to, under the button).</p>
   </section>
 </main>
 
@@ -1306,7 +1306,7 @@
   async function loadBuiltin() {
     const name = $('builtin').value;
     setStatus(`loading the voice ${name}…`);
-    const bytes = await (await fetch(`voices/${name}.wav`)).arrayBuffer();
+    const bytes = await (await fetch(`voices/${name}.flac`)).arrayBuffer();
     setStatus(`decoding the voice ${name} (${(bytes.byteLength / 1e6).toFixed(1)} MB)…`);
     await loadVoice(bytes, name);
   }
