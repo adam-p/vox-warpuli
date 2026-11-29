@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>vox-warpuli cheatsheet</title>
+<meta name="description" content="What each knob, button and jack does in vox-warpuli, alternative vocoder firmware for Mutable Instruments Warps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a module-panel reference. The Algorithm dial up top beside its zone index, then one row per zone, then the other controls. */
+:root {
+  --bg: #eceff1;
+  --surface: #f8f9fa;
+  --fg: #14191d;
+  --muted: #56616a;
+  --line: #c6cdd2;
+  --accent: #1c5d78;
+  --track: #d5dbdf;
+  --led-vocoder: #1fa954;
+  --led-channel: #f0722b;
+  --led-choir: #c43bc4;
+  --led-chords: #e0b000;
+  --led-formant: #ffffff;
+  --led-whisper: #18b3c4;
+  --led-freeze: #2f5fe0;
+  --led-edge: #8d979e;
+  --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111417; --surface: #1a1e22; --fg: #e5e9ec; --muted: #9ba5ad; --line: #2d353b;
+    --accent: #71b8d6; --track: #262c31; --led-edge: #5c666e; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111417; --surface: #1a1e22; --fg: #e5e9ec; --muted: #9ba5ad; --line: #2d353b;
+  --accent: #71b8d6; --track: #262c31; --led-edge: #5c666e; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.page { max-width: 1040px; margin: 0 auto; display: grid; gap: 36px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: 0.01em; }
+h1 { font-size: 2.4rem; font-weight: 700; line-height: 1.05; }
+h2 { font-size: 1.55rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+h3 { font-size: 1.3rem; font-weight: 600; }
+p { margin: 0; }
+.mono, code { font-family: var(--mono); font-size: 0.86em; }
+.sub { color: var(--muted); max-width: 70ch; }
+header { display: grid; gap: 8px; }
+
+.algo { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 28px; align-items: center; }
+@media (max-width: 760px) { .algo { grid-template-columns: minmax(0, 1fr); } }
+.dial { width: 100%; max-width: 380px; height: auto; display: block; margin: 0 auto; }
+.dial text { fill: var(--fg); font-family: var(--display); }
+.dial .hour { fill: var(--muted); font-size: 15px; font-weight: 500; }
+.dial .zone-label { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.dial .chord { font-size: 10.5px; fill: var(--muted); font-family: var(--mono); }
+
+.tdial { width: 100%; max-width: 170px; height: auto; display: block; margin-top: 8px; }
+.tdial text { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.tdial .cap { fill: var(--fg); font-family: var(--display); font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+
+.index { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.index li { display: grid; grid-template-columns: 14px 6.6rem minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.index .clock { font-family: var(--mono); font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.index b { font-weight: 600; }
+.led { width: 12px; height: 12px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px var(--led-edge) inset; transform: translateY(1px); }
+
+.zones { display: grid; gap: 0; }
+.zone { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 860px) { .zone { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+.zone-head { display: grid; gap: 4px; align-content: start; }
+.zone-head .clock { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
+.zone-head .ledline { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
+.label { font-family: var(--display); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+.col { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.col ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.sweep { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+.sweep dt { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.sweep dd { margin: 0; }
+
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+@media (max-width: 760px) { .controls { grid-template-columns: minmax(0, 1fr); } }
+.control { display: grid; gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.control h3 { font-size: 1.15rem; }
+
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.9rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; color: var(--muted); }
+td:first-child { font-weight: 600; white-space: nowrap; }
+
+.quirks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; padding: 0; list-style: none; }
+@media (max-width: 760px) { .quirks { grid-template-columns: minmax(0, 1fr); } }
+.quirks li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.quirks b { font-weight: 600; }
+footer { color: var(--muted); font-size: 0.85rem; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>vox-warpuli cheatsheet</h1>
+    <p class="sub">What each knob position does in <a href="https://github.com/adam-p/vox-warpuli">vox-warpuli</a> 1.2, alternative firmware for the Mutable Instruments Warps module: a vocoder for your voice. Patch your voice into input 2 and listen at the main output.</p>
+    <p class="sub">To install, download <span class="mono">vox-warpuli.wav</span> from the <a href="https://github.com/adam-p/vox-warpuli/releases/latest">latest release</a> and play it into the module in its bootloader, as for a stock Warps update.</p>
+    <p class="sub">Algorithm's clock positions were measured on one module, whose reading doesn't change for about 25° from the counterclockwise stop and 22° from the clockwise one. Timbre's assume 300° of even travel, 7:00 to 5:00, so treat them as approximate.</p>
+  </header>
+
+  <section class="algo" aria-label="Algorithm knob">
+    <svg class="dial" id="dial" viewBox="0 0 340 340" role="img" aria-label="Algorithm knob from 7 o'clock to 5 o'clock: freeze, vocoder, channel vocoder, choir, chords, formant filter, whisper, freeze. A notch marks each zone's centre, the unshifted voice."></svg>
+    <div style="display:grid; gap:12px; min-width:0">
+      <h2>Algorithm knob</h2>
+      <p class="sub">Six equal zones, each about 42° of travel, with the knob's freeze on the stretch at either end where the reading doesn't change, about 26° and 23°. Inside each zone, the knob position is the formant shift: an octave down at the zone's left edge, none at its centre (the notch on the dial), an octave up at its right edge. Turning left gives a bigger, darker throat; turning right a smaller, brighter one. The pitch doesn't change. The Algorithm CV moves the formant shift but never changes the zone. Each zone's own control (its variation) is on Timbre: see the Timbre dial beside each zone below.</p>
+      <ul class="index">
+        <li><span class="led" style="background:var(--led-vocoder)"></span><span class="clock">7:52–9:16</span><span><b>Vocoder</b>, unshifted at 8:34; Timbre: ring modulation, none to 4× the pitch</span></li>
+        <li><span class="led" style="background:var(--led-channel)"></span><span class="clock">9:16–10:39</span><span><b>Channel vocoder</b>, unshifted at 9:58; Timbre: plain at noon, dirty one way, singing into a freeze the other</span></li>
+        <li><span class="led" style="background:var(--led-choir)"></span><span class="clock">10:39–12:03</span><span><b>Choir</b>, unshifted at 11:21; Timbre: the carrier alone at noon, a swarm of saws to the right, digital effects at both ends</span></li>
+        <li><span class="led" style="background:var(--led-chords)"></span><span class="clock">12:03–1:27</span><span><b>Chords</b>, unshifted at 12:45; Timbre: six chords, each close, open, then an octave below</span></li>
+        <li><span class="led" style="background:var(--led-formant)"></span><span class="clock">1:27–2:50</span><span><b>Formant filter</b>, unshifted at 2:08; Timbre: a talking filter at noon, dirty one way, pretty the other</span></li>
+        <li><span class="led" style="background:var(--led-whisper)"></span><span class="clock">2:50–4:14</span><span><b>Whisper</b>, unshifted at 3:32; Timbre: plain at noon, a crowd, fry and smear one way, the comb the other</span></li>
+        <li><span class="led" style="background:var(--led-freeze)"></span><span class="clock">to 7:52, from 4:14</span><span><b>Knob freeze</b>: your last loud vowel, held, sung at the pitch in your own voice (with the external carrier, the carrier through it); Timbre: the vocoder's ring modulation. The button has a different freeze: see below</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-label="Freeze switch" style="display:grid; gap:8px">
+    <h2>The freeze switch: tap the button</h2>
+    <p class="sub">Holds the last 2 s of your voice in whichever zone you're in, and the zone keeps its carrier and its Timbre. Pauses aren't kept, so the 2 s is all voice. The main LED pulses in the zone's colour while it's on. Tap again to let go. With an internal carrier, a trigger or gate in input 1 works it too (see Inputs).</p>
+    <ul class="index">
+      <li><span></span><span class="clock">Algorithm</span><span>The position in the zone is now the place in the held voice, oldest at the zone's left edge and newest at its right, in place of the formant shift. Crossing into another zone changes the model on the same held voice.</span></li>
+      <li><span></span><span class="clock">CV</span><span>Once the Algorithm CV goes past about 0.2 V, it takes over from the knob until you let go of the freeze: 0 V is the middle of the held voice and about ±5 V its ends, wherever the knob is. A cable that never leaves 0 V can't be told from no cable.</span></li>
+      <li><span></span><span class="clock">Wander</span><span>Left alone for 2 s, the place drifts by ±31 ms every 10 s, so the held voice stays alive. It stops as soon as the knob moves, and stays off for the whole freeze once a CV has taken over.</span></li>
+      <li><span></span><span class="clock">Carrier</span><span>Whatever the zone uses. The noise carrier scrubbing through your voice is the backwards-masking one.</span></li>
+      <li><span></span><span class="clock">Pitch</span><span>Following your voice, the pitch is held too: each moment of the held voice keeps the note you sang then, so scanning back and forth moves the melody with the words (Level 1 still transposes). With Level 1's pitch, nothing changes. The knob's freeze, at Algorithm's ends, still follows your live voice.</span></li>
+      <li><span></span><span class="clock">Channel</span><span>This zone keeps its own 2 s: the levels of its 20 bands while you talk in it, scanned the same way, at the formant shift you had before tapping. Timbre's band effects work on the held bands as on your voice (its release doesn't: the bands are already held); the bands glide to each new place in about 50 ms. Its 2 s and the other zones' are separate: talking in one doesn't fill the other.</span></li>
+      <li><span></span><span class="clock">Formant</span><span>The formants scan only for voice captured in the formant filter zone. Otherwise F1 and F2 stay fixed while the rest of the voice scans.</span></li>
+      <li><span></span><span class="clock">Nothing yet</span><span>Until about 0.2 s of voice has been heard, it stays live, then holds.</span></li>
+    </ul>
+  </section>
+
+  <section aria-label="Pitch source" style="display:grid; gap:8px">
+    <h2>The pitch: Level 1 or your voice</h2>
+    <p class="sub">One switch for every zone. Double-tap the button: the pitch now follows your voice, and Level 1 becomes transpose (±24 semitones in whole steps, your own pitch at noon). Double-tap again for Level 1's pitch. It survives power-off. While following, the small LED dims whenever no pitch is heard in your voice. The pitch is what the internal carriers play, and what the ring modulation, the whisper's comb, the formant filter's overtones, plucks and sub, the pitch-locked sample-rate effects and, with an internal carrier, the knob's freeze are tuned to. With the external carrier, you hear the external sound's own pitch, but those effects still go by this one, so it can help to send the same pitch CV to both.</p>
+    <ul class="index">
+      <li><span></span><span class="clock">lag</span><span>The pitch trails your voice by about 30 ms, too little to hear.</span></li>
+      <li><span></span><span class="clock">jumps</span><span>Expect a few octave jumps or wrong notes at note onsets and consonants. Once a note has been steady for about 50 ms, a jump of an octave is held off for up to about 130 ms.</span></li>
+      <li><span></span><span class="clock">silence</span><span>Between notes and in consonants the pitch holds the last one heard.</span></li>
+    </ul>
+  </section>
+
+  <section class="zones" aria-label="Zones in detail">
+    <h2>Zone by zone</h2>
+    <p class="sub">The dial beside each zone is the Timbre knob, over its whole travel, and the clock positions in each sweep are Timbre's. Algorithm sets the formant shift within the zone: its centre is the unshifted voice.</p>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Vocoder</h3>
+        <span class="clock">Algorithm 7:52–9:16, unshifted at 8:34</span>
+        <span class="ledline"><span class="led" style="background:var(--led-vocoder)"></span>green, the same everywhere on Timbre</span>
+        <svg class="tdial" data-timbre="vocoder" viewBox="0 0 160 142" role="img" aria-label="Timbre: off at 7:00, ring modulation fading in to 8:00, then ratios of the pitch: a quarter at 9:00, a half at 11:00, 1 at 1:00, 1.5 at 2:10, 2 at 3:00, 4 at 5:00"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>Your words, played by the carrier at the pitch. With Level 1's pitch, your own is ignored: a sung melody comes out as one steady note unless Level 1 or its CV moves. Following your voice, the carrier sings your melody.</p>
+        <dl class="sweep">
+          <dt>7:00–7:06</dt><dd>Classic, clean robot vocoder: Timbre's neutral position. This end is the reference sound.</dd>
+          <dt>7:06–8:00</dt><dd>Ring modulation fading in, at 1/8 of the pitch: a rough flutter.</dd>
+          <dt>9:00</dt><dd>1/4 of the pitch: rough, Dalek-like, but in tune.</dd>
+          <dt>11:00</dt><dd>1/2: an octave down.</dd>
+          <dt>1:00</dt><dd>1: in tune, hollow.</dd>
+          <dt>2:10</dt><dd>1.5: an octave down again.</dd>
+          <dt>3:00</dt><dd>2: in tune, brighter.</dd>
+          <dt>3:00–5:00</dt><dd>Up to 4: metallic. Between the whole and half ratios, bell-like and out of tune, but the same on every note.</dd>
+        </dl>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>Words intelligible at 7:00.</li>
+          <li>"s", "sh", "t" come through as hiss bursts, at every position. That's sibilance, always on.</li>
+          <li>The level stays the same across Timbre.</li>
+          <li>The ring modulation is tuned to the pitch, so a Timbre position sounds the same on every note, followed or not.</li>
+          <li>Works with the external carrier too; then the ratio is to the Level 1 note.</li>
+          <li>The swarm carrier: smoother and wider than the saw. Noise: whispery.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Channel vocoder</h3>
+        <span class="clock">Algorithm 9:16–10:39, unshifted at 9:58</span>
+        <span class="ledline"><span class="led" style="background:var(--led-channel)"></span>orange, the same everywhere on Timbre</span>
+        <svg class="tdial" data-timbre="channel" viewBox="0 0 160 142" role="img" aria-label="Timbre: the dirty effects rising towards 7:00, the plain vocoder from 11:38 to 12:22, the singing effects and a lengthening release rising towards 4:37, frozen from there to 5:00"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>Stock Warps' band vocoder, retuned: your voice's level in each of its bands, imposed on the carrier at the pitch. Buzzier, brighter and more synth-like than the LPC vocoder next door. Timbre works on the bands' levels, in both directions from a plain sound at noon.</p>
+        <dl class="sweep">
+          <dt>11:38–12:22</dt><dd>The plain vocoder at a short release, about 12 ms in the middle bands: crisp, every syllable articulated.</dd>
+          <dt>Towards 7:00</dt><dd>Dirty: the bands' levels held in coarse steps, rounded and flattened so the carrier pours through, and a little swapped between low and high; near the end the words stutter and run backwards while the pitch carries on.</dd>
+          <dt>Towards 4:37</dt><dd>Singing: the release lengthens until each vowel rings on into the next, only the loudest bands stay open so speech thins into a few tones, bands stick at random, and low and high trade places.</dd>
+          <dt>4:37–5:00</dt><dd>Frozen: the bands hold the spectrum of the moment you got there, and the carrier keeps playing through it. Turn back to let go.</dd>
+        </dl>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>The low bands release about ten times slower than the middle ones and the highs faster, so at slow settings the lows linger longest.</li>
+          <li>The formant shift (Algorithm within the zone) moves the bands' levels up to an octave either way.</li>
+          <li>No added hiss on consonants: unlike the LPC zones, "s" and "t" come through only as far as the carrier has highs.</li>
+          <li>The saw carrier is a single saw, buzzy; the swarm carrier is smoother.</li>
+          <li>About as loud as the vocoder zone at its centre (about 2 dB quieter).</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Choir</h3>
+        <span class="clock">Algorithm 10:39–12:03, unshifted at 11:21</span>
+        <span class="ledline"><span class="led" style="background:var(--led-choir)"></span>magenta, the same everywhere on Timbre</span>
+        <svg class="tdial" data-timbre="choir" viewBox="0 0 160 142" role="img" aria-label="Timbre: digital effects rising towards 7:00; the plain carrier from 11:45 to 12:15; saws joining to 2:00, octave layers to 2:50, a phaser to 3:10, then digital effects rising towards 5:00"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>The internal carrier at the pitch, with Timbre mirrored about noon. To the right, a swarm of detuned saws joins it into a thick wall; at both ends, digital effects take over. To have it sing your melody, double-tap the button to follow your voice.</p>
+        <dl class="sweep">
+          <dt>7:00–11:45</dt><dd>The carrier alone, with the digital effect rising towards 7:00: first stutter (slices of the output repeating, more often and shorter as you turn), then from 11:10 the carrier's sample rate (grainy, stepped), then from about 8:55 the output's (lo-fi, darker). It stops short of the extreme, so the choir keeps its body at 7:00.</dd>
+          <dt>11:45–12:15</dt><dd>The carrier alone, plain: Timbre's neutral position.</dd>
+          <dt>12:15–2:00</dt><dd>Saws join, up to 25, detuned up to ±60 cents and drifting: thicker and smoother as you turn.</dd>
+          <dt>2:00–2:25</dt><dd>Four saws an octave up fade in.</dd>
+          <dt>2:25–2:50</dt><dd>Four saws an octave down fade in.</dd>
+          <dt>2:50–3:10</dt><dd>A slow phaser sweep (4 s) fades in, then its resonance rises.</dd>
+          <dt>3:10–5:00</dt><dd>The digital effect on the whole wall, in the same order (the carrier's sample rate from 3:20, the output's from about 4:15), while the phaser recedes; it stops short of the extreme, so the wall keeps its body at 5:00.</dd>
+        </dl>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>The level stays about the same across the whole knob (within about 1.3 dB).</li>
+          <li>Stutter loops are whole numbers of the pitch's periods, so they stay in tune; which slices repeat is random.</li>
+          <li>Both sample rates lock to multiples of the pitch, so the grit stays in tune instead of pulling the pitch down.</li>
+          <li>With noise, the carrier's sample rate is skipped (held noise only got louder, up to 20 dB); the stutter and the output's sample rate still apply.</li>
+          <li>With the external carrier, four copies of it, each slowly detuned, join in place of the saws (no octave layers); the phaser, both sample rates and the stutter apply as with the internal carriers.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Chords</h3>
+        <span class="clock">Algorithm 12:03–1:27, unshifted at 12:45</span>
+        <span class="ledline"><span class="led" style="background:var(--led-chords)"></span>yellow, the same everywhere on Timbre</span>
+        <svg class="tdial" data-timbre="chords" viewBox="0 0 160 142" role="img" aria-label="Timbre: six chords in equal steps, unison from 7:00, fifth from 8:40, fifth and octave from 10:20, major from noon, minor from 1:40, sus4 from 3:20; within each step close, then open, then the octave below fading in"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>Your words sung by a chord on the pitch, in just intonation, each note voiced as the carrier: one saw for the saw; a swarm of 8 detuned, drifting saws for the swarm; for the noise, noise ringing at the note (a whispered chord). Timbre picks the chord in six equal steps, and within each step the voicing: close, then open (the upper notes spread over two octaves), then an octave below the root fading in.</p>
+        <dl class="sweep">
+          <dt>7:00</dt><dd>Unison: the root alone.</dd>
+          <dt>8:40</dt><dd>Fifth (open: a twelfth).</dd>
+          <dt>10:20</dt><dd>Fifth and octave (open: octave and twelfth).</dd>
+          <dt>12:00</dt><dd>Major (open: fifth and tenth).</dd>
+          <dt>1:40</dt><dd>Minor (open: fifth and minor tenth).</dd>
+          <dt>3:20</dt><dd>Sus4 (open: fifth and eleventh).</dd>
+          <dt>in each step</dt><dd>Close for about the first third of the step, open after it; from 60% of the way through, the octave below fades in, full at the step's end. For major: close 12:00–12:35, open from 12:35, the octave below from 1:00.</dd>
+        </dl>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>Changing chord or voicing: the notes that move fade out and back in at the new pitch (about 70 ms), with no clicks.</li>
+          <li>Steps are sticky: a chord holds until Timbre is clearly past the boundary, so a noisy CV doesn't flicker between two.</li>
+          <li>The level stays about the same whatever the chord and the carrier: the sum is held at one saw's level (within about 1 dB across the carriers).</li>
+          <li>The saw chord is the clearest and most organ-like; the swarm the lushest; the noise chord breathy, its pitch coming and going with the noise.</li>
+          <li>The external carrier gives the plain vocoder: no chord, and Timbre does nothing.</li>
+          <li>Hiss on consonants, as in the vocoder.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Formant filter</h3>
+        <span class="clock">Algorithm 1:27–2:50, unshifted at 2:08</span>
+        <span class="ledline"><span class="led" style="background:var(--led-formant)"></span>white, the same everywhere on Timbre</span>
+        <svg class="tdial" data-timbre="formant" viewBox="0 0 160 142" role="img" aria-label="Timbre: output drive full at 7:00, the dirty end at 7:55, the effects falling away to a plain talking filter from 11:38 to 12:22, the pretty end at 4:05, then output drive rising to full at 5:00"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>Instead of the full vocoder, just your first two formants (F1 and F2, the two resonances that make a vowel), found every 8 ms and played as two resonant band-passes on the carrier at the pitch: a drone at Level 1's, or your own melody when following. Timbre decays it like a damaged transmission, two ways from a plain talking filter at noon; each effect grows slowly at first, then faster towards the end.</p>
+        <dl class="sweep">
+          <dt>11:38–12:22</dt><dd>Talking filter: broad vowel resonances, a wah-like talk box.</dd>
+          <dt>Towards 7:55</dt><dd>Dirty: the formants jumping between harmonics, hit by bit errors, then held in steps and on a coarse pitch grid (those two only obvious near the end), the resonators lightly driven, some output drive, a buzzy square two octaves below the note, and the Choir's carrier sample-rate reduction: its carrier at a lower sample rate.</dd>
+          <dt>7:00–7:55</dt><dd>The output drive alone rises to full, to blow it out.</dd>
+          <dt>Towards 4:05</dt><dd>Pretty: slowed, smeared formants, partly sines, drawn towards the note's harmonics and hit by bit errors, with a little of the steps and drive, faint plucks at each syllable, and a faint sine an octave below the note.</dd>
+          <dt>4:05–5:00</dt><dd>The output drive alone rises to full, to blow it out.</dd>
+        </dl>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>Vowels clearly different from each other ("ee" bright, "oo" and "ah" darker).</li>
+          <li>Plucks and the sub follow the pitch: with a sequence on Level 1 they stay in key.</li>
+          <li>The sub speaks with your voice's level and drops out for consonants.</li>
+          <li>The formants are found before the formant shift, then moved by it, so Algorithm within the zone moves both resonances together.</li>
+          <li>Consonants go through the filter too, as filtered hiss. F1 and F2 hold through consonants and silences.</li>
+          <li>The level matches the vocoder's everywhere on Timbre, the output drive included.</li>
+          <li>With the external carrier, the filter shapes it, but the harmonics the formants snap and jump to, and the plucks, are of the pitch (Level 1's or yours), not the external sound's.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Whisper</h3>
+        <span class="clock">Algorithm 2:50–4:14, unshifted at 3:32</span>
+        <span class="ledline"><span class="led" style="background:var(--led-whisper)"></span>cyan, the same everywhere on Timbre</span>
+        <svg class="tdial" data-timbre="whisper" viewBox="0 0 160 142" role="img" aria-label="Timbre: the crowd, fry and smear rising towards 7:00, the plain whisper from 11:38 to 12:22, the comb rising to full at 5:00"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>Noise replaces the carrier. With the saw or the swarm selected, it plays quietly under the noise (half its level): a breathy, pitched whisper. With the noise or the external carrier, pure whisper. Turning Timbre right brings in a comb filter tuned to the pitch; turning it left, a crowd of whisperers, vocal fry and smear.</p>
+        <dl class="sweep">
+          <dt>11:38–12:22</dt><dd>Pure whisper: words, no pitch at all (but for the saw or swarm under it).</dd>
+          <dt>Towards 7:00</dt><dd>More whisperers join, each a moment behind you; the noise breaks into bursts at the pitch, then a slow crackle; the words drift and blur.</dd>
+          <dt>About 2:30</dt><dd>A faint hollow pitch inside the whisper.</dd>
+          <dt>5:00</dt><dd>Strongly pitched, metallic, ringing noise at the pitch.</dd>
+        </dl>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>Words intelligible at noon.</li>
+          <li>With Timbre near 5:00, sweeping Level 1 clearly changes the pitch.</li>
+          <li>Gets a little quieter (about 3 dB) towards 5:00.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="zone">
+      <div class="zone-head">
+        <h3>Knob freeze</h3>
+        <span class="clock">Algorithm up to 7:52 and from 4:14</span>
+        <span class="ledline"><span class="led" style="background:var(--led-freeze)"></span>blue</span>
+        <svg class="tdial" data-timbre="vocoder" viewBox="0 0 160 142" role="img" aria-label="Timbre: as the vocoder zone, plain held voice at 7:00, then ring modulation at ratios of the note"></svg>
+      </div>
+      <div class="col">
+        <span class="label">What you should hear</span>
+        <p>The last loud vowel you sang before reaching either end (within 6 dB of your recent peak), held, and continuing whether or not you keep singing. Timbre ring-modulates it, as in the vocoder zone. Turn back a little to let go.</p>
+        <p><b>Internal carriers:</b> one pulse of your own voice, repeated at the pitch, through that vowel; following your voice, the held vowel sings your melody. It sounds like you, not like the carrier: only the carrier's level counts.</p>
+        <p><b>External carrier:</b> the external sound through the held vowel, so its own pitch plays it.</p>
+      </div>
+      <div class="col">
+        <span class="label">Notes</span>
+        <ul>
+          <li>The held vowel matches one you actually sang, not silence or a consonant.</li>
+          <li>With an internal carrier, Level 1 and its CV play it like an oscillator.</li>
+          <li>The same level with every internal carrier.</li>
+          <li>Until a loud voiced vowel has been heard, it stays live, then holds, so starting up with the knob at an end isn't silent.</li>
+          <li>Timbre fully left gives the plain held voice; turning it right ring-modulates it.</li>
+        </ul>
+      </div>
+    </article>
+  </section>
+
+  <section aria-label="Other controls" style="display:grid; gap:4px">
+    <h2>Other controls</h2>
+    <div class="controls">
+      <div class="control">
+        <h3>Level 1</h3>
+        <p><b>Level 1's pitch:</b> the pitch (in chords, the root). Unpatched, C1 fully counterclockwise to C6 fully clockwise, F♯3 at noon, plugged in or not. Its CV adds to the knob at 1 V an octave (stock Warps dropped the range two octaves when a cable was plugged in).</p>
+        <p><b>Following your voice:</b> transpose, ±24 semitones in whole semitones (about 6° each), your own pitch at noon. The CV adds to it when patched.</p>
+        <p><b>External carrier:</b> sets only what's tuned to the pitch: the ring modulation, the whisper's comb, the formant filter's overtones, plucks and sub, and the pitch-locked sample-rate effects.</p>
+      </div>
+      <div class="control">
+        <h3>Level 2</h3>
+        <p>Your voice's input gain, evenly in dB: silence fully counterclockwise, −30 dB just past it, up to +50 dB fully clockwise, +10 dB at noon. A hot Eurorack voice sits around 8:15, a microphone with a line-level output around 4:00. Its CV adds 10 dB a volt to the knob's gain. The jack reads about −1 V to +8 V, so an LFO swings the gain from 10 dB under the knob's to 80 dB over it, capped at +50 dB. With the knob fully counterclockwise the CV is a VCA instead: silent at 0 V, the voice at unity at 5 V (about +4 dB at 8 V), so an envelope fades the voice in from silence and out again. Since the vocoder follows its input's level, this fades the carrier and the hiss with it, unlike a VCA after the module.</p>
+        <p>Past about 12:45 the codec's analog boost comes on for quiet sources: 10 dB less noise under and after the voice. Input 2 then clips at about 5 Vpp instead of 16 Vpp, which only a hot source turned up that far would reach. Crossing 12:45 can make a tiny blip, audible only with nothing in input 2. The CV doesn't switch it.</p>
+        <p>When input 2 goes quiet (under about −85 dBFS), a gate shuts it off after 50 ms, so the vocoder is silent between phrases instead of playing the carrier shaped by the input's own noise.</p>
+      </div>
+      <div class="control">
+        <h3>Timbre</h3>
+        <p>The zone's own control (its variation), over the whole knob: the vocoder's ring modulation, the channel vocoder's band effects and release, the choir's swarm and digital effects, the chord and its voicing, the formant filter's talking filter to overtone singing, whisper's comb. In the knob's freeze, the vocoder's ring modulation; with the freeze switch, still the zone's own. The CV adds to the knob. The formant shift is on Algorithm, not here.</p>
+        <p><b>Neutral position:</b> the main LED goes dark for a moment as you turn the knob into the zone's neutral position, where Timbre adds nothing: fully counterclockwise in the vocoder zone, about noon in the channel vocoder, choir, formant filter and whisper. Chords has none. Only while the knob is moving: Timbre's CV never flashes it.</p>
+      </div>
+      <div class="control">
+        <h3>Button</h3>
+        <p><b>Tap:</b> the freeze switch, the moment you press.</p>
+        <p><b>Double-tap, within 250 ms:</b> the pitch follows your voice, or Level 1 again (see above). The freeze switch goes back as it was.</p>
+        <p><b>Hold 1 s and let go:</b> the next carrier: external, saw, swarm, noise, FM, back to external. It changes when you let go, and the freeze switch goes back as it was. The small LED shows the carrier: off for external, green for saw, yellow for swarm, red for noise, amber for FM.</p>
+        <p><b>Hold and turn Timbre:</b> the FM carrier's ratio, in eleven steps from left to right: ×0.5, ×0.71, ×1, ×1.41, ×1.5, ×2 (the default, at about 1:00), ×2.76, ×3, ×3.5, ×4, ×5. On the note's harmonics: ×1, ×2, ×3, ×4, ×5; on the octave below's: ×0.5, ×1.5, ×3.5; inharmonic, bell-like, the same on every note: ×0.71, ×1.41, ×2.76. While you hold, the main LED shows it, round the colour wheel from red to magenta, going dark for a moment at each step. You can set it with any carrier. ×5 is quieter than the rest.</p>
+        <p><b>Hold and turn Algorithm:</b> how input 1 works the freeze switch: left of noon a gate holds it while high, right of noon each trigger toggles it (the default). The main LED shows white for gate, green for trigger. Input 1's triggers count from about 1 s after power-up.</p>
+        <p>Turning a knob while holding means the hold doesn't change the carrier or start calibration, and the freeze switch goes back as it was. Let go and each knob goes back to its usual job at once, from where it now points: the zone or Timbre jumps there.</p>
+        <p>The carrier, the pitch, the FM ratio and the freeze by gate or trigger survive power-off; the freeze switch doesn't. Holding for 10 s without turning a knob, with both Level CV jacks unpatched, starts pitch calibration (both LEDs blink).</p>
+      </div>
+      <div class="control">
+        <h3>Inputs</h3>
+        <p><b>Input 2:</b> your voice.</p>
+        <p><b>Input 1:</b> the carrier when the small LED is off. With an internal carrier, it works the freeze switch instead: each trigger toggles it, or a gate holds it while high (hold and turn Algorithm to choose), from about 0.8 V. The button still works between edges. At audio rates it gets weird.</p>
+      </div>
+      <div class="control">
+        <h3>Outputs</h3>
+        <p><b>Main:</b> the vocoded voice.</p>
+        <p><b>Aux:</b> your voice, dry: input 2 after Level 2's gain, the boost and the gate, at input 2's level (about 10:30 for unity with a Eurorack-level source), soft-clipped if Level 2 pushes it past full scale, and delayed 26 ms to line up with the main output (whose analysis puts it that far behind your voice). The same in every zone and with every carrier. Under the vocoder or into other effects; as a monitor it is 26 ms late. High-pass it outside if you only want the consonants.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-label="Carrier by zone" style="display:grid; gap:12px">
+    <h2>Which carrier each zone uses</h2>
+    <p class="sub">Every internal carrier plays at the pitch: Level 1's, or yours when following. On a sung voice, the swarm and the noise are within about 2 dB of the saw in every zone; the FM within about 2.5 dB. The FM carrier is a sine phase-modulated by another sine at its ratio of the note (hold and turn Timbre), so its tone stays the same on every note; its depth sweeps a little every 10.7 s. The external carrier is whitened (its spectrum flattened) in every zone but the channel vocoder, as the internal saw is, so a plain saw from another module comes out as clear as the internal one, and at about its level.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Zone</th><th>Saw</th><th>Swarm</th><th>Noise</th><th>FM</th><th>External (input 1)</th></tr></thead>
+        <tbody>
+          <tr><td>Vocoder</td><td>One saw</td><td>Eight detuned, drifting saws</td><td>Noise</td><td>One FM voice</td><td>Your external sound</td></tr>
+          <tr><td>Channel vocoder</td><td>One saw</td><td>Eight saws</td><td>Noise</td><td>One FM voice</td><td>Your external sound</td></tr>
+          <tr><td>Choir</td><td>One saw, joined by the swarm's saws</td><td>Eight saws, joined by the swarm's</td><td>Noise, joined by the swarm's saws</td><td>One FM voice, joined by the swarm's saws</td><td>The external sound, joined by four slowly detuned copies of it in place of the swarm's saws</td></tr>
+          <tr><td>Chords</td><td>A saw a note</td><td>Eight saws a note</td><td>Noise ringing at each note</td><td>An FM voice a note</td><td>Plain vocoder on the external sound: no chord</td></tr>
+          <tr><td>Formant filter</td><td>One saw</td><td>Eight saws</td><td>Noise</td><td>One FM voice (its few partials make the filter come and go more than the saw)</td><td>Your external sound</td></tr>
+          <tr><td>Whisper</td><td>Noise, the saw under it</td><td>Noise, the swarm under it</td><td>Noise alone</td><td>Noise, the FM under it</td><td>Noise alone</td></tr>
+          <tr><td>Knob freeze</td><td colspan="4">Your own voice, at the carrier's level (silent if the carrier is)</td><td>Your external sound through the held vowel</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-label="Known quirks" style="display:grid; gap:4px">
+    <h2>Expected, not bugs</h2>
+    <ul class="quirks">
+      <li><b>Choir stutter is random.</b> Which slices repeat changes every time.</li>
+      <li><b>The noise carrier has little audible pitch,</b> though it resonates faintly at the note.</li>
+      <li><b>The knob's freeze ignores the formant shift.</b> The held vowel is as you sang it. The freeze switch keeps whatever shift was set while you were talking.</li>
+      <li><b>The unshifted voice is at each zone's centre on Algorithm</b>, never at a knob end.</li>
+      <li><b>Chords need an internal carrier.</b> With the external carrier the chords zone is the plain vocoder. The choir makes copies of the external sound in place of the swarm's saws.</li>
+      <li><b>Level 1 changes job with the follow switch.</b> Pitch, or transpose: the same knob position plays a different note after the switch.</li>
+      <li><b>A tap freezes on the press,</b> so that it's in time. So a 1 s hold freezes for that second before the carrier steps, and a double-tap gives a brief freeze before the pitch switches.</li>
+      <li><b>Two taps within 250 ms are a double-tap,</b> not a quick freeze and release: they switch the pitch source.</li>
+      <li><b>Crossing any zone edge dips the output for about 50 ms:</b> it fades out on the old sound, changes in the silence, and fades back in on the new one.</li>
+      <li><b>The lowest octaves are trimmed.</b> With the saw or swarm, the carrier falls 3 dB from C2 to C1 and stays there, since low notes pack their energy into peaks.</li>
+      <li><b>The channel vocoder has its own freeze too.</b> Timbre past 4:37 holds its bands (without the freeze switch); the knob's freeze at either end of Algorithm holds your voice through the LPC vocoder instead.</li>
+      <li><b>Zone edges are sticky.</b> Each boundary has a little hysteresis, so a zone holds until you're clearly past it.</li>
+      <li><b>Sweeping to an end crosses other zones.</b> Reaching the far freeze blind passes through everything in between.</li>
+      <li><b>Consonants hiss in every zone but the channel vocoder.</b> That's sibilance: unvoiced sounds get noise instead of the carrier. The channel vocoder passes them only as the carrier's highs.</li>
+      <li><b>Chords is yellow.</b> On the LED it can look like the channel vocoder's orange, but they are two zones apart.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>The mappings come from the firmware's <span class="mono">cv_scaler.cc</span>, <span class="mono">modulator.cc</span>, <span class="mono">swarm.h</span>, <span class="mono">chords.h</span>, <span class="mono">channel_vocoder.h</span>, <span class="mono">lpc_vocoder.h</span> and <span class="mono">ui.cc</span>. The source, the design notes and the known issues are on <a href="https://github.com/adam-p/vox-warpuli">GitHub</a>.</p>
+    <p>Warps and its firmware are by Emilie Gillet (Mutable Instruments), under the MIT licence; vox-warpuli is by Adam Pritchard, under the MIT licence too. "Mutable Instruments" is a registered trademark; this is not their product.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const svg = document.getElementById('dial');
+  const NS = 'http://www.w3.org/2000/svg';
+  const cx = 170, cy = 170, r = 112, width = 22;
+  // Knob position 0..1 to degrees clockwise from 12 o'clock.
+  const angle = x => -150 + 300 * x;
+  const point = (deg, radius) => {
+    const a = deg * Math.PI / 180;
+    return [cx + radius * Math.sin(a), cy - radius * Math.cos(a)];
+  };
+  const el = (name, attrs, text) => {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  };
+  const arc = (x0, x1, radius) => {
+    const [a0, a1] = [angle(x0), angle(x1)];
+    const [sx, sy] = point(a0, radius), [ex, ey] = point(a1, radius);
+    const large = a1 - a0 > 180 ? 1 : 0;
+    return `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${radius} ${radius} 0 ${large} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+  };
+
+  // Track.
+  el('path', { d: arc(0, 1, r), fill: 'none', stroke: 'var(--track)', 'stroke-width': width + 6, 'stroke-linecap': 'round' });
+
+  // Zones as measured on the knob's travel: the first starts 26 degrees in, each
+  // is 41.8 degrees wide, and the knob's freeze takes the stretch at either end.
+  const z0 = 26 / 300;
+  const zw = 41.8 / 300;
+  const zones = [
+    ['Vocoder', 'var(--led-vocoder)'],
+    ['Channel', 'var(--led-channel)'],
+    ['Choir', 'var(--led-choir)'],
+    ['Chords', 'var(--led-chords)'],
+    ['Formant', 'var(--led-formant)'],
+    ['Whisper', 'var(--led-whisper)'],
+  ];
+  // Labels run along the arc, turned to read upright.
+  const label = (x, radius, text) => {
+    const deg = angle(x);
+    const [lx, ly] = point(deg, radius);
+    const turn = Math.abs(deg) > 90 ? deg - Math.sign(deg) * 180 : deg;
+    el('text', { x: lx, y: ly, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'zone-label', transform: `rotate(${turn.toFixed(1)} ${lx.toFixed(2)} ${ly.toFixed(2)})` }, text);
+  };
+  zones.forEach(([name, color], i) => {
+    const x0 = z0 + i * zw + 0.004, x1 = z0 + (i + 1) * zw - 0.004;
+    el('path', { d: arc(x0, x1, r), fill: 'none', stroke: 'var(--led-edge)', 'stroke-width': width + 2 });
+    el('path', { d: arc(x0, x1, r), fill: 'none', stroke: color, 'stroke-width': width });
+    label(z0 + (i + 0.5) * zw, r - 44, name);
+  });
+  [[0.003, z0 - 0.004, 142], [z0 + 6 * zw + 0.004, 0.997, 198]].forEach(([x0, x1, labelX]) => {
+    el('path', { d: arc(x0, x1, r), fill: 'none', stroke: 'var(--led-edge)', 'stroke-width': width + 2 });
+    el('path', { d: arc(x0, x1, r), fill: 'none', stroke: 'var(--led-freeze)', 'stroke-width': width });
+    el('text', { x: labelX, y: 262, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'zone-label' }, 'Freeze');
+  });
+
+  // Each zone's centre: no formant shift.
+  for (let i = 0; i < 6; i++) {
+    const x = z0 + (i + 0.5) * zw;
+    const [ax, ay] = point(angle(x), r - width / 2 - 1), [bx, by] = point(angle(x), r + width / 2 + 1);
+    el('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'var(--fg)', 'stroke-width': 2.5 });
+  }
+  [['−8ve', z0 + 0.02], ['+8ve', z0 + zw - 0.02]].forEach(([label, x]) => {
+    const [tx, ty] = point(angle(x), r - 24);
+    el('text', { x: tx, y: ty, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'chord' }, label);
+  });
+
+  // Clock hours around the dial.
+  [7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5].forEach(h => {
+    const deg = ((h % 12) - 12) * 30 + (h <= 5 && h !== 12 ? 360 : 0);
+    const [hx, hy] = point(deg, r + 30);
+    el('text', { x: hx, y: hy, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'hour' }, String(h));
+    const [t0x, t0y] = point(deg, r + 14), [t1x, t1y] = point(deg, r + 19);
+    el('line', { x1: t0x, y1: t0y, x2: t1x, y2: t1y, stroke: 'var(--muted)', 'stroke-width': 1.5 });
+  });
+
+  // Centre labels.
+  el('text', { x: cx, y: cy - 6, 'text-anchor': 'middle', class: 'zone-label', style: 'font-size:16px' }, 'Algorithm');
+  el('text', { x: cx, y: cy + 14, 'text-anchor': 'middle', class: 'hour', style: 'font-size:12px' }, 'CCW → CW');
+})();
+
+// Timbre dials: each zone's variation over Timbre's whole travel.
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const cx = 80, cy = 74, r = 46, width = 12;
+  const angle = x => -150 + 300 * x;
+  const point = (deg, radius) => {
+    const a = deg * Math.PI / 180;
+    return [cx + radius * Math.sin(a), cy - radius * Math.cos(a)];
+  };
+  const arc = (x0, x1, radius) => {
+    const [a0, a1] = [angle(x0), angle(x1)];
+    const [sx, sy] = point(a0, radius), [ex, ey] = point(a1, radius);
+    const large = a1 - a0 > 180 ? 1 : 0;
+    return `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${radius} ${radius} 0 ${large} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+  };
+  // A run of short segments, colour(x) at each, so that a colour or depth can
+  // change along the arc.
+  const ramp = (x0, x1, colour, steps) =>
+    Array.from({ length: steps }, (_, k) => {
+      const a = x0 + (x1 - x0) * k / steps, b = x0 + (x1 - x0) * (k + 1) / steps;
+      return [a, b, colour((a + b) / 2)];
+    });
+  const mix = (a, b, p) => `color-mix(in srgb, ${b} ${Math.round(100 * p)}%, ${a})`;
+  const ringRatio = ratio => Math.log2(ratio * 8) / 5;
+  const chordNames = ['uni', '5', '5+8', 'maj', 'min', 'sus4'];
+  const specs = {
+    vocoder: {
+      segments: [
+        [0, 0.01, 'var(--track)'],
+        ...ramp(0.01, 0.1, x => mix('var(--track)', 'var(--led-vocoder)', (x - 0.01) / 0.09), 6),
+        [0.1, 1, 'var(--led-vocoder)'],
+      ],
+      marks: [[0, 'off'], [ringRatio(0.25), '¼'], [ringRatio(0.5), '½'], [ringRatio(1), '1'], [ringRatio(1.5), '1.5'], [ringRatio(2), '2'], [1, '4']],
+      caption: 'ring × note',
+    },
+    choir: {
+      segments: [
+        ...ramp(0, 0.475, x => mix('var(--led-choir)', 'var(--accent)', (0.475 - x) / 0.475), 12),
+        [0.475, 0.525, mix('var(--track)', 'var(--led-choir)', 0.35)],
+        ...ramp(0.525, 0.7, x => mix('var(--track)', 'var(--led-choir)', 0.35 + 0.65 * (x - 0.525) / 0.175), 8),
+        [0.7, 0.82, 'var(--led-choir)'],
+        ...ramp(0.82, 1, x => mix('var(--led-choir)', 'var(--accent)', (x - 0.82) / 0.18), 8),
+      ],
+      ticks: [0.475, 0.525, 0.7, 0.78, 0.82],
+      marks: [[0, 'dig'], [0.5, '1 saw'], [0.7, '25'], [0.8, 'ph'], [1, 'dig']],
+      caption: 'swarm',
+    },
+    channel: {
+      segments: [
+        ...ramp(0, 0.46, x => mix('var(--track)', 'var(--led-channel)', 0.15 + 0.7 * ((0.46 - x) / 0.46) ** 0.71), 16),
+        [0.46, 0.54, mix('var(--track)', 'var(--led-channel)', 0.15)],
+        ...ramp(0.54, 0.962, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((x - 0.54) / 0.46) ** 2), 16),
+        [0.962, 1, 'var(--led-freeze)'],
+      ],
+      ticks: [0.46, 0.54, 0.962],
+      marks: [[0, 'dirty'], [0.5, 'plain'], [0.962, 'hold']],
+      caption: 'effects',
+    },
+    // Each step: close, open from 0.35 of it, the octave below fading in from 0.6.
+    chords: {
+      segments: chordNames.flatMap((_, k) => {
+        const s = k / 6, w = 1 / 6;
+        return [
+          [s, s + 0.35 * w, mix('var(--track)', 'var(--led-chords)', 0.45)],
+          [s + 0.35 * w, s + 0.6 * w, mix('var(--track)', 'var(--led-chords)', 0.7)],
+          ...ramp(s + 0.6 * w, s + w, x => mix('var(--track)', 'var(--led-chords)', 0.7 + 0.3 * (x - s - 0.6 * w) / (0.4 * w)), 3),
+        ];
+      }),
+      ticks: [1, 2, 3, 4, 5].map(k => k / 6),
+      marks: chordNames.map((name, k) => [(k + 0.5) / 6, name]),
+      caption: 'chord',
+    },
+    // Depth: the effects' share of their end amounts (modulator.cc's
+    // kFormantNoon 0.04, kFormantEnd 0.9 of each side), then the output
+    // drive's last stretch at each end.
+    formant: {
+      segments: [
+        [0, 0.046, 'var(--accent)'],
+        ...ramp(0.046, 0.46, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((0.46 - x) / 0.414) ** 2), 16),
+        [0.46, 0.54, mix('var(--track)', 'var(--accent)', 0.15)],
+        ...ramp(0.54, 0.954, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((x - 0.54) / 0.414) ** 2), 16),
+        [0.954, 1, 'var(--accent)'],
+      ],
+      ticks: [0.046, 0.46, 0.54, 0.954],
+      marks: [[0, 'dirty'], [0.5, 'talk'], [1, 'pretty']],
+      caption: 'effects',
+    },
+    whisper: {
+      segments: [
+        ...ramp(0, 0.46, x => mix('var(--track)', 'var(--accent)', 0.15 + 0.7 * ((0.46 - x) / 0.46) ** 0.71), 16),
+        [0.46, 0.54, mix('var(--track)', 'var(--led-whisper)', 0.15)],
+        ...ramp(0.54, 1, x => mix('var(--track)', 'var(--led-whisper)', 0.15 + 0.85 * (x - 0.54) / 0.46), 16),
+      ],
+      ticks: [0.46, 0.54],
+      marks: [[0, 'crowd'], [0.5, 'plain'], [1, 'comb']],
+      caption: 'effects',
+    },
+  };
+  document.querySelectorAll('svg.tdial').forEach(svg => {
+    const spec = specs[svg.dataset.timbre];
+    const el = (name, attrs, text) => {
+      const e = document.createElementNS(NS, name);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text) e.textContent = text;
+      svg.appendChild(e);
+      return e;
+    };
+    el('path', { d: arc(0, 1, r), fill: 'none', stroke: 'var(--led-edge)', 'stroke-width': width + 2 });
+    el('path', { d: arc(0, 1, r), fill: 'none', stroke: 'var(--track)', 'stroke-width': width });
+    spec.segments.forEach(([x0, x1, colour]) => {
+      el('path', { d: arc(x0, x1, r), fill: 'none', stroke: colour, 'stroke-width': width });
+    });
+    (spec.ticks || []).forEach(x => {
+      const [ax, ay] = point(angle(x), r - width / 2), [bx, by] = point(angle(x), r + width / 2);
+      el('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'var(--led-edge)', 'stroke-width': 1 });
+    });
+    spec.marks.forEach(([x, label]) => {
+      const [ax, ay] = point(angle(x), r + width / 2 + 1), [bx, by] = point(angle(x), r + width / 2 + 5);
+      el('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: 'var(--muted)', 'stroke-width': 1.5 });
+      const [tx, ty] = point(angle(x), r + width / 2 + 14);
+      el('text', { x: tx, y: ty, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, label);
+    });
+    el('text', { x: cx, y: cy - 4, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'cap' }, 'Timbre');
+    el('text', { x: cx, y: cy + 12, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, spec.caption);
+  });
+})();
+</script>
+</body>
+</html>

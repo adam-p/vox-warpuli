@@ -11,11 +11,12 @@ The Algorithm knob picks one of six zones; the position within a zone shifts the
 - ⬜ **Formant filter:** two resonators at the voice's first two formants; Timbre decays it like a damaged transmission, dirty one way and pretty the other.
 - 🩵 **Whisper:** noise in place of the carrier; Timbre pitches it with a comb one way, and adds a crowd, vocal fry and smear the other.
 
-Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does, by gate or trigger); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre or Algorithm, it sets the FM carrier's ratio or input 1's freeze mode. The full account of what each control does, and why, is in `lab/docs/design-history.md`.
+Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does, by gate or trigger); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre or Algorithm, it sets the FM carrier's ratio or input 1's freeze mode. The [cheatsheet](https://adam-p.github.io/vox-warpuli/) (`docs/index.html`) says what every knob position, button gesture and jack does; the full account, and why, is in `lab/docs/design-history.md`.
 
 ## Layout
 
 - `warps/`: the firmware (Mutable Instruments' Warps code, with the fork's changes).
+- `docs/`: the GitHub Pages site: the cheatsheet.
 - `stmlib/`, `stm_audio_bootloader/`: Mutable Instruments' libraries, as git submodules at their upstream commits.
 - `lab/`: everything around the firmware:
   - `docs/`: `design-history.md` (everything tried, kept and discarded), `forker-notes.md` (what is easy to change, and how to check it), `hardware-testing.md`, `hold-timbre-ideas.md`, `blog-ideas.md`.
