@@ -1,0 +1,1433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.site-nav{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;max-width:1072px;margin:0 auto;padding:10px 16px;box-sizing:border-box;font:500 14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}.site-nav b{font-weight:700}.site-nav a{color:inherit;opacity:.7;text-decoration:none}.site-nav a:hover{opacity:1;text-decoration:underline}.site-nav a[aria-current=page]{opacity:1;text-decoration:underline;text-underline-offset:4px}.site-nav .site-nav-end{margin-left:auto}</style>
+<title>vox-warpuli simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+    --ground: #0d0e10;
+    --panel: #17181b;
+    --edge: #2b2c31;
+    --ink: #ece6d6;
+    --muted: #9a958a;
+    --faint: #5e5b55;
+    --knob: #2a2b2f;
+    --knob-top: #3a3b40;
+    --track: #45454b;
+    --accent: #f2b541;
+    --voice: #7fc8f8;
+    --carrier: #f2b541;
+    --envelope: #e98bd6;
+    --formant: #ffffff;
+    --good: #8fd18f;
+    --error: #ff8a7a;
+    --key-white: #e8e3d6;
+    --key-white-ink: #2a2a2e;
+    --key-black: #232428;
+    --button: #303137;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --label: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+  }
+  body {
+    background: var(--ground); color: var(--ink); font-family: var(--mono); font-size: 13px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 0 32px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ground); }
+  main { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  header {
+    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--ground);
+    display: flex; align-items: center; gap: 8px; padding-block: 10px; flex-wrap: wrap;
+  }
+  h1 { font-family: var(--label); font-weight: 600; font-size: 1.35rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
+  #status { font-size: 0.7rem; color: var(--muted); flex: 1 1 8em; min-width: 0; }
+  #status.error { color: var(--error); }
+  #settings-text { flex: 1 1 100%; min-width: 0; height: 9em; font: 0.75rem/1.4 var(--mono); color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; }
+  button, label.file, select {
+    font-family: var(--label); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--ink); background: var(--button); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 7px 12px; cursor: pointer;
+  }
+  #mute.on { background: var(--error); color: var(--ground); border-color: var(--error); }
+
+  section { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  h2 { font-family: var(--label); font-weight: 600; font-size: 0.95rem; letter-spacing: 0.14em; text-transform: uppercase; margin: 0; display: flex; align-items: center; gap: 8px; }
+  h2 .model { color: var(--accent); }
+  .help { color: var(--muted); font-size: 0.75rem; line-height: 1.5; margin: 0; max-width: 65ch; }
+
+  .knobs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .control { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+  .label { font-family: var(--label); font-weight: 600; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; }
+  .value { font-size: 0.68rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .knob { touch-action: none; cursor: ns-resize; width: 100%; max-width: 76px; height: auto; aspect-ratio: 1; }
+  .knob .body { fill: var(--knob); stroke: var(--knob-top); stroke-width: 2; }
+  .knob .track { fill: none; stroke: var(--track); stroke-width: 4; stroke-linecap: round; }
+  .knob .pointer { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+
+  .strip { position: relative; height: 44px; touch-action: none; }
+  .strip .segment {
+    position: absolute; top: 0; height: 30px; box-sizing: border-box; border: 1px solid var(--edge); border-radius: 4px;
+    font-family: var(--label); font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+    display: grid; place-items: center; background: none; padding: 0; overflow: hidden; white-space: nowrap;
+  }
+  .strip .segment.current { color: var(--ground); background: var(--accent); border-color: var(--accent); }
+  .strip .marker { position: absolute; top: -3px; width: 3px; height: 36px; margin-left: -1.5px; background: var(--ink); border-radius: 2px; pointer-events: none; }
+  .strip .ticks { position: absolute; top: 32px; left: 0; right: 0; height: 12px; font-size: 0.6rem; color: var(--faint); pointer-events: none; }
+  .strip .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  .row { display: flex; align-items: center; gap: 12px; }
+  .row > div { min-width: 0; }
+  #button { width: 48px; height: 48px; border-radius: 50%; padding: 0; display: grid; place-items: center; touch-action: none; flex: none; }
+  #button.down { transform: scale(0.94); }
+  .led { width: 14px; height: 14px; border-radius: 50%; background: #000; box-shadow: 0 0 0 1px var(--edge); flex: none; display: inline-block; }
+  #button, #keyboard, .strip, .knob { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+  dl.values { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; line-height: 1.5; }
+  dl.values dt { color: var(--muted); }
+  dl.values dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .on-value { color: var(--good); }
+  .off-value { color: var(--faint); }
+  #test-controls { display: grid; grid-template-columns: auto 1fr auto; gap: 10px 12px; align-items: center; }
+  #test-controls input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); }
+  .options { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  #test-controls .options { grid-column: 2 / 4; }
+  #test-controls .test-heading { grid-column: 1 / 4; margin: 10px 0 0; font-size: 0.95em; }
+  .options button[aria-pressed=true] { color: var(--ground); background: var(--accent); border-color: var(--accent); }
+  .cv { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cv input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .direct { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 0.72rem; color: var(--muted); }
+  .bar { position: relative; height: 8px; background: var(--edge); border-radius: 4px; }
+  .bar div { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--accent); border-radius: 4px; }
+  .zone-drag { padding-block: 8px; touch-action: none; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+  .zone-drag.inert { cursor: default; }
+  .zone-drag .marker { position: absolute; top: -5px; width: 3px; height: 18px; margin-left: -1.5px; background: var(--ink); border-radius: 2px; pointer-events: none; }
+  .zone-drag.inert .marker { display: none; }
+  #seq-notes { font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
+  #seq-notes b { color: var(--accent); font-weight: 600; }
+
+  canvas { width: 100%; display: block; border-radius: 6px; background: var(--ground); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.68rem; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
+
+  .meters { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; font-size: 0.72rem; }
+  .meter { position: relative; height: 10px; background: var(--edge); border-radius: 3px; overflow: hidden; }
+  .meter .rms { position: absolute; top: 0; bottom: 0; left: 0; background: var(--good); }
+  .meter .peak { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+
+  .keyboard-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.72rem; color: var(--muted); }
+  #keyboard { position: relative; height: 104px; touch-action: none; }
+  .key { position: absolute; top: 0; box-sizing: border-box; border-radius: 0 0 5px 5px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 5px; font-size: 0.58rem; }
+  .key.white { height: 100%; background: var(--key-white); color: var(--key-white-ink); border: 1px solid var(--ground); }
+  .key.black { height: 60%; background: var(--key-black); border: 1px solid var(--ground); z-index: 1; }
+  .key.lit { background: var(--accent); color: var(--key-white-ink); }
+
+  .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .transport input[type=file] { display: none; }
+  #clip-name { font-size: 0.7rem; color: var(--muted); flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  #timeline { display: block; width: 100%; height: 56px; background: var(--ground); border: 1px solid var(--edge); border-radius: 6px; touch-action: pan-y; cursor: pointer; }
+  .loop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.7rem; color: var(--muted); }
+  #loop-text { flex: 1 1 12em; min-width: 0; }
+  .volume { display: flex; align-items: center; gap: 10px; font-size: 0.72rem; color: var(--muted); }
+  .volume input { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+  #start {
+    position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--ground) 90%, transparent); border: 0; border-radius: 0;
+    font-size: 1.4rem; letter-spacing: 0.12em;
+    padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px));
+  }
+  #start span { border: 1px solid var(--ink); border-radius: 8px; padding: 14px 22px; }
+</style>
+</head>
+<body>
+<nav class="site-nav" aria-label="vox-warpuli"><b>vox-warpuli</b><a href="../">Cheatsheet</a><a href="../primer/">Primer</a><a href="../simulator/" aria-current=page>Simulator</a><a class="site-nav-end" href="https://github.com/adam-p/vox-warpuli">GitHub</a></nav>
+<button id="start"><span>Tap to start audio</span></button>
+<main>
+  <header>
+    <h1>vox-warpuli</h1>
+    <div id="status">fork b5fbe03</div>
+    <button id="play">Play</button>
+    <button id="mute" aria-pressed="false">Mute</button>
+    <button id="copy">Copy settings</button>
+    <textarea id="settings-text" readonly hidden aria-label="Settings"></textarea>
+  </header>
+
+  <section aria-label="Controls">
+    <div class="knobs">
+      <div class="control" data-pot="0"><div class="label">Level 1</div><svg class="knob" viewBox="0 0 100 100"></svg><div class="value"></div></div>
+      <div class="control" data-pot="1"><div class="label">Level 2</div><svg class="knob" viewBox="0 0 100 100"></svg><div class="value"></div></div>
+      <div class="control" data-pot="2"><div class="label">Algorithm</div><svg class="knob" viewBox="0 0 100 100"></svg><div class="value"></div></div>
+      <div class="control" data-pot="3"><div class="label">Timbre</div><svg class="knob" viewBox="0 0 100 100"></svg><div class="value"></div></div>
+    </div>
+    <div class="strip" id="zones" aria-label="Algorithm zones"></div>
+    <div class="row">
+      <button id="button" aria-label="Button: tap to freeze, double-tap for the pitch, hold for the next carrier, hold and turn Timbre or Algorithm for their settings"><span class="led" id="osc-led"></span></button>
+      <div>carrier <span id="carrier">–</span> · pitch <span id="pitch-source">–</span><br><span class="help">button: tap for the freeze switch (the main LED pulses while on); double-tap (within 250 ms): the pitch follows your voice, or Level 1 again (the small LED dims while following and no pitch is heard); hold 1 s and let go: the next carrier, saw → swarm → noise → FM → external (silent: input 1 unpatched); hold 10 s: calibration. Hold and turn Timbre: the FM carrier's ratio (×0.5 to ×5, eleven steps); hold and turn Algorithm: how input 1 works the freeze switch (gate left of noon, trigger right). While held, the main LED shows the setting and blinks dark at each step; on release each knob goes back to its usual job at once, from where it now points. Here, the controls below set them too.</span></div>
+    </div>
+    <div class="direct" id="direct" aria-label="What the button does, as separate controls, and the output played">
+      <span>carrier</span><div class="options" id="carrier-options"></div>
+      <span>pitch</span><div class="options" id="pitch-options"></div>
+      <span>freeze</span><div class="options" id="freeze-options"></div>
+      <span>wander</span><div class="options" id="wander-options"></div>
+      <span>FM ratio</span><div class="options" id="fm-ratio-options"></div>
+      <span>input 1 freeze</span><div class="options" id="freeze-method-options"></div>
+      <span>listen to</span><div class="options" id="listen-options"></div>
+      <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
+      <span>Level 1 CV</span><div class="cv"><input id="level-1-cv" type="range" min="-5" max="5" step="0.0833333" value="0" aria-label="Level 1 CV in volts, 1 V an octave"><span id="level-1-cv-value">0.00 V</span><button id="level-1-cv-zero">0 V</button></div>
+      <span>input 1</span><div class="options" id="input-1-options"></div>
+      <span>input 1 level</span><div class="cv"><input id="input-1-volts" type="range" min="0" max="8" step="0.1" aria-label="Input 1's peak level in volts"><span id="input-1-volts-value"></span></div>
+      <span>input 1 pitch</span><div class="cv"><input id="input-1-note" type="range" min="24" max="84" step="1" aria-label="Input 1's oscillator pitch"><span id="input-1-note-value"></span></div>
+      <span></span><span class="help">Page only, as a module patched into input 1 (the carrier input) while the voice plays: a drum loop (120 BPM), a denser one (hats on every sixteenth, a shaker, claps, toms), a saw at the pitch, a pad (four minor chords, two seconds each, on the pitch as the root, detuned saws through a slowly sweeping low-pass), plucks (the same chords arpeggiated in eighths, bright and decaying), a gate (1 s high, 1 s low) or a trigger (10 ms, every second; the gate and trigger are for the freeze switch and are silent as a carrier), at the level (peak volts; full scale taken as 8 V). The external carrier plays it; with an internal carrier, input 1 works the freeze switch: each trigger toggles it, or a gate holds it while high (input 1 freeze, above; from about 0.8 V).</span>
+    </div>
+    <div class="keyboard-head">
+      <button id="octave-down" aria-label="Octave down">−</button>
+      <span id="keyboard-mode">keys set Level 1</span>
+      <button id="octave-up" aria-label="Octave up">+</button>
+    </div>
+    <div id="keyboard"></div>
+    <div class="direct" aria-label="Sequencer">
+      <span>sequence</span><div class="options"><button id="seq-play" aria-pressed="false">Play</button><button id="seq-new">New notes</button></div>
+      <span></span><div id="seq-notes">–</div>
+      <span>steps</span><div class="options" id="seq-steps"></div>
+      <span>spread</span><div class="cv"><input id="seq-spread" type="range" min="0" max="24" step="1" aria-label="Spread in semitones"><span id="seq-spread-value"></span></div>
+      <span>tempo</span><div class="cv"><input id="seq-tempo" type="range" min="1" max="16" step="0.5" aria-label="Tempo in steps a second"><span id="seq-tempo-value"></span></div>
+      <span></span><span class="help">Page only, as a sequencer patched into the Level 1 CV: steps the CV (1 V an octave) through random notes of the minor pentatonic scale above the Level 1 knob's note, the root; the first step is the root, the others up to the spread above it. Keys and the knob move the root while it plays. While the pitch follows your voice, the steps transpose it. Stop returns the CV to 0 V.</span>
+    </div>
+  </section>
+
+  <section aria-label="Algorithm">
+    <h2><span class="led" id="main-led"></span>Algorithm <span class="model" id="a-model">–</span></h2>
+    <p class="help">The knob picks the voice model: six equal zones, and at either end of the knob, within 0.002 of it, the knob's freeze (your voice held: one pulse of its last loud voiced window, repeated at the pitch through that window's vowel, with Timbre the ring modulation). Within a zone, the position is the formant shift: an octave down at the zone's start, none at its centre, an octave up at its end. With the freeze switch on, the position in the zone is instead the place in the last 2 s of your voice, from the oldest to the newest, wandering a little when left alone; the zone keeps its carrier and its Timbre. An Algorithm CV past 0.2 V takes over from the knob and stops the wandering for the rest of that freeze: 0 V is the middle of the voice held and about ±5 V its ends. Each change of voice model fades out, changes in the silence and fades back in, about 50 ms in all. (In the channel vocoder, the switch holds the last 2 s of the bands' own levels instead, at the formant shift set before it, and Timbre's band effects work on the held bands as on the live ones.) Tap a zone above for its centre, or the strip's ends for the knob's freeze. Drag along the bar below (in zone) to move the knob within its zone only: its marker is the knob, its fill the formant shift.</p>
+    <dl class="values">
+      <dt>zone</dt><dd id="a-zone">–</dd>
+      <dt>formant shift</dt><dd id="a-formant">–</dd>
+      <dt>in zone</dt><dd><div class="zone-drag" id="a-zone-drag" aria-label="The position in the zone: drag to move the Algorithm knob within its zone"><div class="bar" id="a-formant-bar"><div></div><span class="marker"></span></div></div></dd>
+      <dt>freeze</dt><dd id="a-freeze">–</dd>
+    </dl>
+  </section>
+
+  <section aria-label="Timbre">
+    <h2>Timbre <span class="model" id="t-model">–</span></h2>
+    <p class="help" id="t-help"></p>
+    <p class="help">The main LED (beside Algorithm) goes dark for 100 ms as the Timbre knob turns into the zone’s neutral position, where Timbre adds nothing: fully counter-clockwise in the vocoder zone, noon in the others; the chords zone has none. Only while the knob is moving, not on its CV.</p>
+    <div class="strip" id="timbre-strip" aria-label="Timbre"></div>
+    <dl class="values" id="t-values"></dl>
+  </section>
+
+  <section aria-label="Test" id="tests" hidden>
+    <h2>Test <span class="model">page only</span></h2>
+    <p class="help">This prototype’s own controls, for listening: they are not on the module.</p>
+    <div id="test-controls"></div>
+  </section>
+
+  <section aria-label="Pitch">
+    <h2>Pitch</h2>
+    <dl class="values">
+      <dt>voice</dt><dd id="p-voice">–</dd>
+      <dt>tracked</dt><dd id="p-tracked">–</dd>
+      <dt>carrier</dt><dd id="p-carrier">–</dd>
+    </dl>
+    <canvas id="pitch-chart" data-height="150"></canvas>
+    <div class="legend">
+      <span><i style="background: var(--voice)"></i>tracker, voiced</span>
+      <span><i style="background: var(--faint)"></i>tracker, unvoiced</span>
+      <span><i style="background: var(--carrier)"></i>carrier voices</span>
+    </div>
+  </section>
+
+  <section aria-label="Spectrum">
+    <h2>Spectrum</h2>
+    <canvas id="spectrum" data-height="160"></canvas>
+    <div class="legend">
+      <span><i style="background: var(--muted)"></i>output</span>
+      <span><i style="background: var(--envelope)"></i>vocoder envelope (order <span id="s-order">–</span>)</span>
+      <span id="s-formant-legend" hidden><i style="background: var(--formant)"></i>formant filter's F1 and F2</span>
+    </div>
+    <p class="help">Envelopes: the current frame's filter (gain over |A|, de-emphasized), drawn with its peak 6 dB above the output's. Frame: <span id="s-voicing">–</span>.</p>
+  </section>
+
+  <section aria-label="Levels">
+    <h2>Levels</h2>
+    <div class="meters">
+      <span>input 2</span><div class="meter" id="m-input"><div class="rms"></div><div class="peak"></div></div><span id="m-input-text">–</span>
+      <span>output</span><div class="meter" id="m-output"><div class="rms"></div><div class="peak"></div></div><span id="m-output-text">–</span>
+      <span>aux</span><div class="meter" id="m-aux"><div class="rms"></div><div class="peak"></div></div><span id="m-aux-text">–</span>
+    </div>
+    <p class="help">Bars: RMS; line: peak; −60 to 0 dBFS; figures: RMS / peak dBFS. Output is the main output, aux the aux output (your voice, dry, after Level 2's gain and the gate, delayed 26 ms to line up with the main output). Clipped output samples: <span id="m-clipped">0</span>.</p>
+  </section>
+
+  <section aria-label="Voice">
+    <h2>Voice</h2>
+    <div class="transport">
+      <select id="builtin" aria-label="Built-in voice"><option value="" hidden>uploaded</option></select>
+      <label class="file">Upload<input id="upload" type="file" accept="audio/*"></label>
+      <div id="clip-name">–</div>
+    </div>
+    <canvas id="timeline" aria-label="The voice's waveform: drag across it to loop part of it, drag a loop's edge to move it, tap to jump"></canvas>
+    <div class="loop"><span id="loop-text">–</span><button id="loop-whole" hidden>Whole voice</button></div>
+    <div class="volume"><span>volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></div>
+    <p class="help">The fork's own firmware code (Modulator, CvScaler, Ui, Settings), compiled to WebAssembly and running at 32 kHz in 20-sample blocks, as on the module. The voice loops into input 2, scaled to a peak of 0.9: the whole voice, or the part you drag across on its waveform (remembered for each voice). Built-in voices, the first five Adam Pritchard’s own: fortuneteller, speech; flat, one pitch held; dynamic, pitch all over; happy_birthday, sung along with a guide in E♭ major; tobe, Hamlet’s “To be or not to be” spoken in a low voice (about 6 dB quieter than the others: Level 2 near 0.26); vocadito_set, four excerpts of solo singing from the <a href="https://zenodo.org/records/5578807">vocadito</a> dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein, CC BY 4.0): “Aloha ʻoe” at 0:00, “Love Me Tender” at 0:40, a Spanish song at 0:56 and a Tagalog song, lower, at 1:32. All CV inputs and input 1 are unpatched. The output is mono, in both ears: the main output, or the aux output (listen to, under the button).</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  // warps::VoiceModel's, in its order (the Algorithm knob's zones).
+  const kModels = ['vocoder', 'channel vocoder', 'choir', 'chords', 'formant filter', 'whisper'];
+  // Chords::GetChord's: the name, then the upper notes' ratios close and open.
+  const kChords = [['unison', [], []], ['fifth', [1.5], [3]], ['fifth and octave', [1.5, 2], [2, 3]],
+                   ['major', [1.25, 1.5], [1.5, 2.5]], ['minor', [1.2, 1.5], [1.5, 2.4]],
+                   ['sus4', [4 / 3, 1.5], [1.5, 8 / 3]]];
+  const kCarriers = ['external', 'saw', 'swarm', 'noise', 'FM'];
+  const kFmRatios = ['×0.5', '×0.71', '×1', '×1.41', '×1.5', '×2', '×2.76', '×3', '×3.5', '×4', '×5'];
+  const kNoteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  // Display only, for the strips' layout and ticks: cv_scaler.cc's zones
+  // (kFreezeRelease 0.97, six zones, freeze from kFreezeThreshold 0.98),
+  // modulator.cc's ring ratios (kMinRingRatio 1/8 to kMaxRingRatio 4), the
+  // formant filter's and the chords' sections. The values shown as numbers
+  // all come from the firmware.
+  const kFreezeEnd = 0.002;      // cv_scaler.cc: freeze within this of either end,
+  const kFreezeRelease = 0.004;  // let go here, with the zones between.
+  const kZoneWidth = (1 - 2 * kFreezeRelease) / 6;
+  const kZones = [{name: 'freeze', start: 0, end: kFreezeEnd}]
+      .concat(kModels.map((name, i) => ({name, start: kFreezeRelease + i * kZoneWidth, end: kFreezeRelease + (i + 1) * kZoneWidth})))
+      .concat([{name: 'freeze', start: 1 - kFreezeEnd, end: 1}]);
+  const kZoneLabels = {'channel vocoder': 'channel', 'formant filter': 'formant', freeze: ''};  // To fit the strip.
+  const kSweep = 270;
+  // Display only: the formant filter's sections of Timbre (modulator.cc's
+  // kFormantNoon and kFormantEnd), and its effects (FormantEffect).
+  const kWhisperSections = [['crowd, fry, smear', 0, 0.46], ['', 0.46, 0.54], ['comb', 0.54, 1]];
+  const kChannelSections = [['dirty', 0, 0.46], ['', 0.46, 0.54], ['singing', 0.54, 0.962], ['freeze', 0.962, 1]];
+  const kFormantSections = [['drive', 0, 0.046], ['dirty', 0.046, 0.46], ['', 0.46, 0.54], ['pretty', 0.54, 0.954], ['drive', 0.954, 1]];
+  const kFormantEffects = [['formant_smear', 'smear'], ['formant_stepped', 'stepped'], ['formant_grid', 'coarse grid'],
+                           ['formant_bit_errors', 'bit errors'], ['formant_overtones', 'overtones'],
+                           ['formant_harmonic_jumps', 'harmonic jumps'], ['formant_resonator_drive', 'resonator drive'],
+                           ['formant_sines', 'sine mix'], ['formant_plucks', 'plucks'], ['formant_output_drive', 'output drive'], ['formant_subharmonic', 'subharmonic']];
+  // Display only: the choir's sections of Timbre (Swarm, in the fork's warps/dsp/swarm.h).
+  const kSwarmSections = [['digital', 0, 0.475], ['one saw', 0.475, 0.525], ['saws join', 0.525, 0.7],
+                          ['↑', 0.7, 0.74], ['↓', 0.74, 0.78], ['ph', 0.78, 0.82], ['digital', 0.82, 1]];
+  const kTimbreHelp = {
+    vocoder: 'Ring modulation of the output by a sine at a ratio of the note’s frequency: none up to 0.01 (the neutral position), then the depth fades in up to 0.1, and the ratio rises exponentially from 1/8 to 4 across the whole knob. Whole ratios play the note in tune.',
+    freeze: 'As the vocoder: ring modulation of the frozen voice at a ratio of the note’s frequency.',
+    choir: 'Mirrored about noon, the internal carrier alone and plain from 0.475 to 0.525; each side ends in the digital effect, heaviest at the knob’s end. Counter-clockwise, the carrier alone: the digital effect rises from 0.475. Clockwise, a swarm of saws joins it: saws join from 0.525, up to 25 by 0.7, their detune spreading to ±60 cents and each drifting at random by up to 15 cents; four saws an octave up (↑) fade in by 0.74 and four an octave down (↓) by 0.78, each layer as loud as the whole unison; a phaser (ph: six allpass stages swept from 200 Hz to 4 kHz at 0.25 Hz) fades in by 0.79 and its feedback rises to 0.75 by 0.82; then the digital effect rises while the phaser recedes to half its mix and a feedback of 0.25. The digital effect: stutter first (the output in slices of whole carrier periods, from about 100 ms down to one period, repeating more and more often), then from a tenth of the way the carrier’s sample rate (8 kHz down to about three and a half times the carrier’s frequency; not for the noise carrier), then from halfway the output’s (16 kHz down to about 5.8 kHz, low-passed at half the rate); the effect stops at 85% of its full depth at the knob’s ends, where it had left the choir thin and quiet; both rates are whole multiples of the carrier’s frequency, so that aliases land on its harmonics.',
+    'channel vocoder': 'Stock Warps’ vocoder: 20 third-octave bands from 87 Hz to 7 kHz, each band’s level from your voice applied to the carrier’s, ported to 32 kHz. Timbre: within 0.04 of noon the plain vocoder at a short release. Clockwise, the release lengthens (over 8 octaves in all; stock 6) to a freeze from 0.96, the bands held, while contrast (only the loudest bands stay open, so speech thins into a few singing tones), partial freeze (bands held at random, 0.3 to 2 s at a time) and shuffle (each band toward the mirrored band’s level) rise. Counterclockwise, the release stays short while the stutter (recent band levels repeated in slices, forwards or backwards, while the carrier keeps playing), compression (the band levels flattened, so the carrier pours through), stepped levels (the bands held for up to 160 ms), level quantize (each level rounded, in steps of up to 18 dB) and a little shuffle rise. Not stock either: the bands’ envelopes are smoothed at 30 Hz (against a static at fast release); the output is low-passed at 8 kHz (against the top band’s fizz) and 4 dB down above 2 kHz. The position in the zone is the formant shift, as the other zones’: the bands’ levels move by up to an octave either way, three bands to the octave (stock instead squeezed or stretched the bands’ spacing, by up to 4 either way).',
+    chords: 'The vocoder, its carrier a chord on the pitch, just intonation, each note voiced as the carrier: one saw for the saw; a small swarm of eight saws, ±12 cents and drifting, for the swarm; noise through a comb filter at the note (feedback 0.95) for the noise. Timbre picks the chord in six steps: unison, fifth, fifth and octave, major, minor, sus4. Within each step, the voicing: close in its first third, then open (the upper notes over two octaves), and from 60% an octave below the root fades in, full at the step’s end. Notes that change pitch fade out and back in. With the external carrier, the plain vocoder.',
+    'formant filter': 'In place of the whole envelope, two resonators at the voice’s first two formants (F1, F2), found every 8 ms and held through silence; consonants go through the filter too. Timbre brings in effects that decay the voice like a damaged transmission: none within 0.04 of noon (the plain talking filter), each rising slowly at first (with the square of the turn) to its amount at the side’s end, as listed below. Counterclockwise the dirty end, reached at 0.046: stepped at 83%, coarse grid at 70%, bit errors and harmonic jumps at just over half, a quarter of the resonator drive, some output drive, a square subharmonic two octaves down, and the Choir zone’s carrier sample-rate reduction. Clockwise the pretty end, reached at 0.954: smear at 59%, bit errors at 72%, overtones at 45%, sine mix at 28%, a little stepped, coarse grid, resonator drive and output drive, faint plucks, no harmonic jumps, and a faint sine subharmonic an octave down. Beyond either end the output drive alone rises to full, to blow it out. The effects, in the order they act: smear (F1 and F2 slowed, 20 ms to 4 s); stepped (sampled and held, 30 to 300 ms); coarse grid (8 to 1 steps an octave); bit errors (F1 or F2 at a random frequency for 30 ms, 0.5 to 20 times a second); overtones (F1 snaps to the note’s harmonics, then F2, each narrowing and rising); harmonic jumps (each formant up a harmonic on random bits, 6 to 60 baud); resonator drive (the resonators saturating, F1 growing more resonant); sine mix (crossfaded to sines at the formants); plucks (a decaying tone at the harmonics nearest the formants at each syllable or vowel change, following the pitch); subharmonic (a tone below the note, at your voice’s level, silent through consonants); output drive (a soft clipper on all of it, at the same level).',
+    whisper: 'Noise replaces the carrier, with the saw or the swarm under it at half its level when either is selected. Timbre: within 0.04 of noon the plain whisper. Clockwise, the feedback of a comb filter on the noise at the pitch, 0 to 0.98: from pure whisper to pitched. Counterclockwise, rising quickly at first (with the turn to the power 0.71): a crowd (up to three more whisperers join one after another, each your voice from 110, 190 or 280 ms ago on noise of its own), fry (the noise in bursts at the pitch, sparser and lower towards the end: whisper, then vocal fry, then crackle) and smear (the voice’s envelope follows your voice slowly, up to a second or so: words drift and blur).',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const status = $('status');
+  const forkLabel = status.textContent;
+  const setStatus = (text, error) => {
+    status.textContent = text ? `${forkLabel} · ${text}` : forkLabel;
+    status.classList.toggle('error', !!error);
+  };
+  // Any script error, on the page rather than only in the console.
+  window.addEventListener('error', (e) => setStatus(`error: ${e.message}`, true));
+  window.addEventListener('unhandledrejection', (e) => setStatus(`error: ${e.reason && e.reason.message || e.reason}`, true));
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
+    },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} },
+  };
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const hex = (v) => '#' + Math.round(v).toString(16).padStart(6, '0');
+  const signed = (v, digits) => {
+    const text = Math.abs(v).toFixed(digits);
+    return `${v < 0 && Number(text) !== 0 ? '−' : '+'}${text}`;
+  };
+  const noteName = (n) => kNoteNames[((Math.round(n) % 12) + 12) % 12] + (Math.floor(Math.round(n) / 12) - 1);
+  const noteLabel = (n) => `${noteName(n)} ${signed(100 * (n - Math.round(n)), 0)}¢`;
+  const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
+
+  let node = null;
+  const send = (message) => { if (node) node.port.postMessage(message); };
+  let d = null;  // The latest diagnostics.
+
+  // Knobs.
+  // Level 2 at -15 dB: the built-in voices, at -1 dBFS peaks like a hot
+  // Eurorack source, at the level the vocoder is tuned for. (Stored as
+  // 'knobs': 'pots' held Level 2 positions on its old curve.)
+  const pots = store.get('knobs', [0.5, 0.1875, kFreezeRelease + kZoneWidth / 2, 0]);
+  const knobs = [];
+  const angle = (v) => (-kSweep / 2 + v * kSweep) * Math.PI / 180;
+  const polar = (r, a) => [50 + r * Math.sin(a), 50 - r * Math.cos(a)];
+  function drawKnob(svg) {
+    const r = 34;
+    const [x0, y0] = polar(r + 10, angle(0));
+    const [x1, y1] = polar(r + 10, angle(1));
+    svg.innerHTML =
+      `<path class="track" d="M${x0} ${y0} A${r + 10} ${r + 10} 0 1 1 ${x1} ${y1}"/>` +
+      `<circle class="body" cx="50" cy="50" r="${r}"/>` +
+      `<line class="pointer" x1="50" y1="50" x2="50" y2="${50 - r + 5}"/>`;
+    return svg.querySelector('.pointer');
+  }
+  function setPot(index, value) {
+    value = Math.min(1, Math.max(0, value));
+    pots[index] = value;
+    knobs[index].pointer.setAttribute('transform', `rotate(${-kSweep / 2 + value * kSweep} 50 50)`);
+    const strip = index === 2 ? $('zones') : index === 3 ? $('timbre-strip') : null;
+    const marker = strip && strip.querySelector('.marker');
+    if (marker) marker.style.left = `${100 * value}%`;
+    if (index === 2) showZoneMarker();
+    send({type: 'pot', index, value});
+    store.set('knobs', pots);
+  }
+  document.querySelectorAll('[data-pot]').forEach((control) => {
+    const index = Number(control.dataset.pot);
+    const svg = control.querySelector('.knob');
+    knobs[index] = {pointer: drawKnob(svg), value: control.querySelector('.value')};
+    let drag = null;
+    svg.addEventListener('pointerdown', (e) => {
+      svg.setPointerCapture(e.pointerId);
+      drag = {y: e.clientY, x: e.clientX, value: pots[index]};
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      // 220 px of travel for the whole knob; up and right turn it clockwise.
+      setPot(index, drag.value + ((drag.y - e.clientY) + (e.clientX - drag.x)) / 220);
+    });
+    const end = () => { drag = null; };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+  });
+
+  // Strips: a knob's range with labelled segments; tap to set, drag
+  // sideways to turn.
+  function buildStrip(strip, index, segments, ticks) {
+    strip.innerHTML = '';
+    for (const s of segments) {
+      const el = document.createElement('div');
+      el.className = 'segment';
+      el.style.left = `${100 * s.start}%`;
+      el.style.width = `${100 * (s.end - s.start)}%`;
+      el.textContent = s.label ?? s.name;
+      el.dataset.name = s.name;
+      strip.appendChild(el);
+    }
+    const tickBox = document.createElement('div');
+    tickBox.className = 'ticks';
+    for (const t of ticks) {
+      const span = document.createElement('span');
+      span.style.left = `${100 * t.value}%`;
+      if (t.end) span.style.transform = 'translateX(-100%)';
+      span.textContent = t.label;
+      tickBox.appendChild(span);
+    }
+    strip.appendChild(tickBox);
+    const marker = document.createElement('div');
+    marker.className = 'marker';
+    marker.style.left = `${100 * pots[index]}%`;
+    strip.appendChild(marker);
+  }
+  function stripInput(strip, index, onTap) {
+    let start = null;
+    strip.addEventListener('pointerdown', (e) => {
+      strip.setPointerCapture(e.pointerId);
+      start = {x: e.clientX, value: pots[index], moved: false};
+    });
+    strip.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      if (Math.abs(dx) > 6) start.moved = true;
+      if (start.moved) setPot(index, start.value + dx / strip.clientWidth);
+    });
+    strip.addEventListener('pointerup', (e) => {
+      if (start && !start.moved) {
+        const rect = strip.getBoundingClientRect();
+        onTap((e.clientX - rect.left) / rect.width);
+      }
+      start = null;
+    });
+    strip.addEventListener('pointercancel', () => { start = null; });
+  }
+  buildStrip($('zones'), 2, kZones.map((z) => ({...z, label: kZoneLabels[z.name] ?? z.name})),
+             [{value: 0, label: '↓ freeze'}, {value: 1, label: 'freeze ↑', end: true}]);
+  stripInput($('zones'), 2, (x) => {
+    // The freezes are too thin to tap: the strip's last 2% at either end stand for them.
+    if (x < 0.02 || x > 0.98) { setPot(2, x < 0.5 ? 0 : 1); return; }
+    const zone = kZones.find((z) => z.name !== 'freeze' && x >= z.start && x < z.end);
+    setPot(2, (zone.start + zone.end) / 2);
+  });
+
+  // The position in the zone (the Algorithm section's bar): dragging moves
+  // the knob within the zone it is in, never into the next; inert at the
+  // knob's freeze.
+  const zoneOf = (v) => Math.max(0, Math.min(5, Math.floor((v - kFreezeRelease) / kZoneWidth)));
+  const atKnobFreeze = () => pots[2] < kFreezeEnd || pots[2] > 1 - kFreezeEnd || !!(d && d.freeze);
+  function showZoneMarker() {
+    const drag = $('a-zone-drag');
+    drag.classList.toggle('inert', atKnobFreeze());
+    const start = kFreezeRelease + zoneOf(pots[2]) * kZoneWidth;
+    drag.querySelector('.marker').style.left = `${100 * Math.max(0, Math.min(1, (pots[2] - start) / kZoneWidth))}%`;
+  }
+  {
+    const drag = $('a-zone-drag');
+    let zone = null;
+    const move = (e) => {
+      const rect = drag.getBoundingClientRect();
+      const x = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
+      setPot(2, kFreezeRelease + (zone + x) * kZoneWidth);
+    };
+    drag.addEventListener('pointerdown', (e) => {
+      if (atKnobFreeze()) return;
+      drag.setPointerCapture(e.pointerId);
+      zone = zoneOf(pots[2]);
+      move(e);
+    });
+    drag.addEventListener('pointermove', (e) => { if (zone !== null) move(e); });
+    drag.addEventListener('pointerup', () => { zone = null; });
+    drag.addEventListener('pointercancel', () => { zone = null; });
+  }
+
+  let timbreLayout = '';
+  function layoutTimbreStrip(name) {
+    if (timbreLayout === name) return;
+    timbreLayout = name;
+    let segments = [], ticks = [];
+    const log = (r, lo, hi) => Math.log(r / lo) / Math.log(hi / lo);
+    if (name === 'vocoder' || name === 'freeze') {
+      segments = [{name: 'fade', start: 0, end: 0.1}, {name: 'ring ratio', start: 0.1, end: 1}];
+      ticks = [[0.25, '¼'], [0.5, '½'], [1, '1'], [2, '2'], [4, '4×']].map(([r, label]) => ({value: Math.min(0.985, log(r, 0.125, 4)), label}));
+    } else if (name === 'choir') {
+      segments = kSwarmSections.map(([name, start, end]) => ({name, start, end}));
+      ticks = [1, 9, 17, 25].map((n) => ({value: 0.5 + (n - 1) / 24 * 0.2, label: String(n)}));
+    } else if (name === 'channel vocoder') {
+      segments = kChannelSections.map(([label, start, end]) => ({name: label, start, end}));
+    } else if (name === 'chords') {
+      segments = ['unison', 'fifth', '5th + 8ve', 'major', 'minor', 'sus4'].map((label, i) => ({name: label, start: i / 6, end: (i + 1) / 6}));
+    } else if (name === 'formant filter') {
+      segments = kFormantSections.map(([label, start, end]) => ({name: label, start, end}));
+    } else if (name === 'whisper') {
+      segments = kWhisperSections.map(([label, start, end]) => ({name: label, start, end}));
+    } else {
+      segments = [{name, start: 0, end: 1}];
+      ticks = [{value: 0.02, label: '0'}, {value: 0.5, label: '0.5'}, {value: 0.98, label: '1'}];
+    }
+    buildStrip($('timbre-strip'), 3, segments, ticks);
+  }
+  stripInput($('timbre-strip'), 3, (x) => setPot(3, x));
+
+  let testSettings = [];  // Each test control's name and current value, as shown.
+
+  // A variant's test controls (VARIANT_TESTS in warps_web.cc): a slider from
+  // 0 to 1, or for "name:option,option,..." buttons sending the option's index.
+  // An entry starting with "#" is a heading over the controls after it, and
+  // takes no index.
+  function buildTests(spec) {
+    const box = $('test-controls');
+    box.innerHTML = '';
+    const entries = spec.split(';').filter((t) => t);
+    const headings = {};  // Index of the control each heading comes before.
+    const tests = [];
+    for (const entry of entries) {
+      if (entry.startsWith('#')) headings[tests.length] = entry.slice(1).trim();
+      else tests.push(entry);
+    }
+    $('tests').hidden = !tests.length;
+    testSettings = tests.map((test) => {
+      const [name, options] = test.split(':');
+      const [sliderName, initial] = name.split('=');
+      return {name: sliderName, value: options ? options.split(',')[0] : Number(initial || 0).toFixed(3)};
+    });
+    tests.forEach((test, index) => {
+      if (headings[index] !== undefined) {
+        const heading = document.createElement('h3');
+        heading.className = 'test-heading';
+        heading.textContent = headings[index];
+        box.appendChild(heading);
+      }
+      const [fullName, options] = test.split(':');
+      const [name, initial] = fullName.split('=');
+      const label = document.createElement('span');
+      label.textContent = name;
+      box.appendChild(label);
+      if (options) {
+        const row = document.createElement('div');
+        row.className = 'options';
+        options.split(',').forEach((option, i) => {
+          const b = document.createElement('button');
+          b.textContent = option;
+          b.setAttribute('aria-pressed', String(i === 0));
+          b.addEventListener('click', () => {
+            row.querySelectorAll('button').forEach((other) => other.setAttribute('aria-pressed', String(other === b)));
+            testSettings[index].value = option;
+            send({type: 'test', index, value: i});
+          });
+          row.appendChild(b);
+        });
+        box.appendChild(row);
+      } else {
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = 0;
+        input.max = 1;
+        input.step = 0.001;
+        input.value = initial || 0;
+        input.setAttribute('aria-label', name);
+        const value = document.createElement('span');
+        value.textContent = Number(input.value).toFixed(3);
+        send({type: 'test', index, value: Number(input.value)});
+        input.addEventListener('input', () => {
+          value.textContent = Number(input.value).toFixed(3);
+          testSettings[index].value = value.textContent;
+          send({type: 'test', index, value: Number(input.value)});
+        });
+        box.append(input, value);
+      }
+    });
+  }
+
+  // Button.
+  const button = $('button');
+  const press = (down) => { button.classList.toggle('down', down); send({type: 'button', pressed: down}); };
+  button.addEventListener('pointerdown', (e) => { button.setPointerCapture(e.pointerId); press(true); });
+  button.addEventListener('pointerup', () => press(false));
+  button.addEventListener('pointercancel', () => press(false));
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Separate controls for what the button does, in the order it steps through
+  // them: one button per value, the current one lit from the diagnostics.
+  const choiceRows = [];
+  function choices(id, items, type, current) {
+    const row = $(id);
+    const buttons = items.map(([text, value]) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.addEventListener('click', () => send({type, value}));
+      row.appendChild(b);
+      return {b, value};
+    });
+    choiceRows.push(() => buttons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(Number(current()) === value))));
+  }
+  choices('carrier-options', [['saw', 1], ['swarm', 2], ['noise', 3], ['FM', 4], ['external', 0]], 'carrier', () => d.carrier_shape);
+  choices('fm-ratio-options', kFmRatios.map((r, i) => [r, i]), 'fm_ratio', () => d.fm_ratio);
+  choices('freeze-method-options', [['trigger', 0], ['gate', 1]], 'freeze_on_gate', () => d.freeze_on_gate);
+  choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
+  choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
+  // Page only: the freeze switch's Wander (its held place drifting ±31 ms over
+  // 10 s once left alone), on as on the module, or stopped.
+  let wanderOn = 1;
+  const wanderButtons = [['on', 1], ['stopped (page only)', 0]].map(([text, value]) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      wanderOn = value;
+      send({type: 'wander', value});
+      showWander();
+    });
+    $('wander-options').appendChild(b);
+    return {b, value};
+  });
+  const showWander = () => wanderButtons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === wanderOn)));
+  showWander();
+
+  // The output the page plays, mono (page only): the main output or the aux
+  // output, which carries the voice.
+  let listenTo = store.get('listen', 'main');
+  const listenButtons = [['main output', 'main'], ['aux output', 'aux']].map(([text, value]) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      listenTo = value;
+      store.set('listen', value);
+      send({type: 'listen', value});
+      showListen();
+    });
+    $('listen-options').appendChild(b);
+    return {b, value};
+  });
+  const showListen = () => listenButtons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === listenTo)));
+  showListen();
+
+  // What is patched into input 1 (page only): see worklet.js.
+  const kInput1Sources = ['off', 'drums', 'dense drums', 'saw', 'pad', 'plucks', 'gate', 'trigger'];
+  const storedSource = store.get('input1Source', 'off');
+  const input1 = {source: kInput1Sources.includes(storedSource) ? storedSource : 'off', volts: store.get('input1Volts', 5), note: store.get('input1Note', 45)};
+  const sendInput1 = () => send({type: 'input1', source: input1.source, volts: input1.volts, hz: 440 * 2 ** ((input1.note - 69) / 12)});
+  const input1Buttons = kInput1Sources.map((value) => [value, value]).map(([text, value]) => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      input1.source = value;
+      store.set('input1Source', value);
+      sendInput1();
+      showInput1();
+    });
+    $('input-1-options').appendChild(b);
+    return {b, value};
+  });
+  const showInput1 = () => {
+    input1Buttons.forEach(({b, value}) => b.setAttribute('aria-pressed', String(value === input1.source)));
+    $('input-1-volts').value = input1.volts;
+    $('input-1-volts-value').textContent = `${Number(input1.volts).toFixed(1)} V`;
+    $('input-1-note').value = input1.note;
+    $('input-1-note-value').textContent = `${noteName(input1.note)} (${(440 * 2 ** ((input1.note - 69) / 12)).toFixed(1)} Hz)`;
+  };
+  $('input-1-volts').addEventListener('input', (e) => {
+    input1.volts = Number(e.target.value);
+    store.set('input1Volts', input1.volts);
+    sendInput1();
+    showInput1();
+  });
+  $('input-1-note').addEventListener('input', (e) => {
+    input1.note = Number(e.target.value);
+    store.set('input1Note', input1.note);
+    sendInput1();
+    showInput1();
+  });
+  showInput1();
+
+  const setAlgorithmCv = (volts) => {
+    $('algorithm-cv').value = volts;
+    $('algorithm-cv-value').textContent = `${Number(volts).toFixed(2)} V`;
+    send({type: 'algorithm_cv', value: Number(volts)});
+  };
+  $('algorithm-cv').addEventListener('input', (e) => setAlgorithmCv(e.target.value));
+  $('algorithm-cv-zero').addEventListener('click', () => setAlgorithmCv(0));
+
+  // The Level 1 CV, 1 V an octave, added to the knob's pitch (or, while the
+  // pitch follows the voice, to the transposition). The firmware takes a
+  // change of more than 0.4 semitones at once and glides smaller ones.
+  let level1Cv = 0;
+  const setLevel1Cv = (volts) => {
+    level1Cv = Number(volts);
+    $('level-1-cv').value = level1Cv;
+    $('level-1-cv-value').textContent = `${signed(level1Cv, 2)} V (${signed(12 * level1Cv, 0)} st)`;
+    send({type: 'level_1_cv', value: level1Cv});
+  };
+  $('level-1-cv').addEventListener('input', (e) => setLevel1Cv(e.target.value));
+  $('level-1-cv-zero').addEventListener('click', () => setLevel1Cv(0));
+  setLevel1Cv(0);
+
+  // Keyboard: two octaves from `base`. When the pitch follows the voice,
+  // Level 1 transposes the tracked pitch (whole semitones, ±24 around noon), and a
+  // key sets the transposition from C4; elsewhere a key sets Level 1 to that
+  // note (cv_scaler.cc, unpatched: note = 60 × Level 1 + 24).
+  let base = store.get('base', 48);
+  const keyboard = $('keyboard');
+  const keys = [];
+  const isBlack = (n) => [1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12);
+  function buildKeyboard() {
+    keyboard.innerHTML = '';
+    keys.length = 0;
+    const whites = [];
+    for (let n = base; n <= base + 24; ++n) if (!isBlack(n)) whites.push(n);
+    const w = 100 / whites.length;
+    for (let n = base; n <= base + 24; ++n) {
+      const black = isBlack(n);
+      const el = document.createElement('div');
+      el.className = `key ${black ? 'black' : 'white'}`;
+      el.style.left = `${black ? (whites.indexOf(n - 1) + 1) * w - w * 0.32 : whites.indexOf(n) * w}%`;
+      el.style.width = `${black ? w * 0.64 : w}%`;
+      if (!black && n % 12 === 0) el.textContent = noteName(n);
+      el.dataset.note = n;
+      keyboard.appendChild(el);
+      keys.push(el);
+    }
+  }
+  const transposing = () => !!d && !!d.follow;
+  function playKey(n) {
+    if (transposing()) setPot(0, 0.5 + (Math.max(36, Math.min(84, n)) - 60) / 48);
+    else setPot(0, (Math.max(24, Math.min(84, n)) - 24) / 60);
+    showSeq();
+  }
+  let keyPointer = null;
+  const keyAt = (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    return el && el.dataset && el.dataset.note ? Number(el.dataset.note) : null;
+  };
+  keyboard.addEventListener('pointerdown', (e) => {
+    keyboard.setPointerCapture(e.pointerId);
+    keyPointer = e.pointerId;
+    const n = keyAt(e);
+    if (n !== null) playKey(n);
+  });
+  keyboard.addEventListener('pointermove', (e) => {
+    if (keyPointer !== e.pointerId) return;
+    const n = keyAt(e);
+    if (n !== null) playKey(n);
+  });
+  keyboard.addEventListener('pointerup', () => { keyPointer = null; });
+  keyboard.addEventListener('pointercancel', () => { keyPointer = null; });
+  $('octave-down').addEventListener('click', () => { base = Math.max(24, base - 12); store.set('base', base); buildKeyboard(); });
+  $('octave-up').addEventListener('click', () => { base = Math.min(60, base + 12); store.set('base', base); buildKeyboard(); });
+  buildKeyboard();
+
+  // Sequencer (page only): the Level 1 CV stepped through random notes of
+  // the minor pentatonic scale above the knob's note, the root. Each of 16
+  // steps keeps a random value from 0 to 1 (the first 0, the root); a step's
+  // note is the scale note nearest value × spread semitones above the root,
+  // no higher than the spread.
+  const kPentatonic = [0, 3, 5, 7, 10];
+  let seqValues = store.get('seq-values', null);
+  let seqSteps = store.get('seq-steps', 4);
+  let seqSpread = store.get('seq-spread', 12);
+  let seqTempo = store.get('seq-tempo', 4);  // Steps a second.
+  let seqPlaying = false, seqStep = 0, seqCurrent = -1, seqTimer = null, seqNext = 0;
+  function rollSeq() {
+    seqValues = Array.from({length: 16}, (_, i) => (i === 0 ? 0 : Math.random()));
+    store.set('seq-values', seqValues);
+  }
+  if (!Array.isArray(seqValues) || seqValues.length !== 16) rollSeq();
+  function seqOffset(i) {
+    const target = seqValues[i] * seqSpread;
+    let best = 0;
+    for (let o = 0; o <= seqSpread; ++o) {
+      if (kPentatonic.includes(o % 12) && Math.abs(o - target) < Math.abs(best - target)) best = o;
+    }
+    return best;
+  }
+  const level1Note = () => (transposing() ? 60 + Math.round((pots[0] - 0.5) * 48) : Math.round(pots[0] * 60 + 24));
+  const seqNoteText = (n) => (transposing() ? `${signed(n - 60, 0)}` : noteName(n));
+  function seqNotesText(marked) {
+    const root = level1Note();
+    return Array.from({length: seqSteps}, (_, i) => {
+      const text = seqNoteText(root + seqOffset(i));
+      return marked && i === seqCurrent ? `<b>${text}</b>` : text;
+    }).join(' ');
+  }
+  function showSeq() {
+    $('seq-play').textContent = seqPlaying ? 'Stop' : 'Play';
+    $('seq-play').setAttribute('aria-pressed', String(seqPlaying));
+    $('seq-notes').innerHTML = `${seqNotesText(true)}${transposing() ? ' st' : ''}`;
+    $('seq-steps').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.textContent) === seqSteps)));
+    $('seq-spread').value = seqSpread;
+    $('seq-spread-value').textContent = `${seqSpread} st`;
+    $('seq-tempo').value = seqTempo;
+    $('seq-tempo-value').textContent = `${seqTempo.toFixed(1)}/s`;
+  }
+  function seqTick() {
+    const now = performance.now();
+    seqCurrent = seqStep;
+    setLevel1Cv(seqOffset(seqStep) / 12);
+    showSeq();
+    seqStep = (seqStep + 1) % seqSteps;
+    seqNext += 1000 / seqTempo;
+    if (seqNext < now) seqNext = now + 1000 / seqTempo;  // After a stall.
+    seqTimer = setTimeout(seqTick, seqNext - now);
+  }
+  $('seq-play').addEventListener('click', () => {
+    if (seqPlaying) {
+      clearTimeout(seqTimer);
+      seqPlaying = false;
+      seqCurrent = -1;
+      setLevel1Cv(0);
+    } else {
+      seqPlaying = true;
+      seqStep = 0;
+      seqNext = performance.now();
+      seqTick();
+    }
+    showSeq();
+  });
+  $('seq-new').addEventListener('click', () => { rollSeq(); showSeq(); });
+  for (const steps of [4, 8, 16]) {
+    const b = document.createElement('button');
+    b.textContent = steps;
+    b.addEventListener('click', () => {
+      seqSteps = steps;
+      store.set('seq-steps', steps);
+      if (seqStep >= steps) seqStep = 0;
+      showSeq();
+    });
+    $('seq-steps').appendChild(b);
+  }
+  $('seq-spread').addEventListener('input', (e) => { seqSpread = Number(e.target.value); store.set('seq-spread', seqSpread); showSeq(); });
+  $('seq-tempo').addEventListener('input', (e) => { seqTempo = Number(e.target.value); store.set('seq-tempo', seqTempo); showSeq(); });
+  showSeq();
+
+  // Canvases.
+  function fitCanvas(canvas) {
+    const ratio = window.devicePixelRatio || 1;
+    // The CSS height; the height attribute is the backing store's.
+    const h = Number(canvas.dataset.height);
+    const w = canvas.clientWidth;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.height = `${h}px`;
+    }
+    const g = canvas.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.font = `10px ${css('--mono')}`;
+    return {g, w, h};
+  }
+
+  // Pitch history: about 8 s at the state rate.
+  const kHistory = 240;
+  const history = [];
+  // The chord's notes as sounding: the sub-octave, the root, the upper notes.
+  function chordNotes() {
+    const [, close, open] = kChords[d.chords_chord];
+    const ratios = [...(d.chords_sub > 0 ? [0.5] : []), 1, ...(d.chords_open ? open : close)];
+    return ratios.map((r) => d.carrier_note + 12 * Math.log2(r));
+  }
+  function drawPitch() {
+    const {g, w, h} = fitCanvas($('pitch-chart'));
+    const notes = [];
+    for (const s of history) { if (s.tracked > 0) notes.push(s.tracked); notes.push(...s.carrier); }
+    if (!notes.length) return;
+    const lo = Math.floor(Math.min(...notes) / 12) * 12;
+    const hi = Math.max(lo + 24, Math.ceil(Math.max(...notes) / 12) * 12);
+    const y = (n) => h - 8 - (n - lo) / (hi - lo) * (h - 16);
+    const x = (i) => (i / (kHistory - 1)) * w;
+    for (let n = lo; n <= hi; n += 12) {
+      g.strokeStyle = css('--edge'); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, y(n)); g.lineTo(w, y(n)); g.stroke();
+      g.fillStyle = css('--faint'); g.fillText(noteName(n), 2, y(n) - 2);
+    }
+    const offset = kHistory - history.length;
+    g.lineWidth = 2;
+    g.strokeStyle = css('--carrier');
+    const voices = Math.max(...history.map((s) => s.carrier.length));
+    for (let v = 0; v < voices; ++v) {
+      g.globalAlpha = v === 0 ? 1 : 0.55;
+      g.beginPath();
+      let pen = false;
+      history.forEach((s, i) => {
+        if (s.carrier[v] === undefined) { pen = false; return; }
+        if (pen) g.lineTo(x(i + offset), y(s.carrier[v])); else g.moveTo(x(i + offset), y(s.carrier[v]));
+        pen = true;
+      });
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    history.forEach((s, i) => {
+      if (!(s.tracked > 0)) return;
+      g.fillStyle = s.voiced ? css('--voice') : css('--faint');
+      g.fillRect(x(i + offset) - 1.5, y(s.tracked) - 1.5, 3, 3);
+    });
+  }
+
+  // Spectrum: the output (AnalyserNode) and the current frames' envelopes.
+  let analyser = null, spectrumData = null;
+  let frames = {modulator: []};
+  const kSpectrumLo = 50, kSpectrumHi = 16000, kDbLo = -110, kDbHi = 0;
+  const kEnvelopeFrequencies = [];
+  for (let i = 0; i <= 200; ++i) kEnvelopeFrequencies.push(kSpectrumLo * Math.pow(kSpectrumHi / kSpectrumLo, i / 200));
+  // gain / |A(e^jw)|, A(z) = 1 + a1 z^-1 + ..., from k[1..order] by the
+  // step-up recursion (as lpc_vocoder.h's Levinson() builds a), then
+  // de-emphasized (1 / (1 - 0.95 z^-1)).
+  function envelope(k, gain, rate, frequencies) {
+    const a = [1];
+    for (let i = 0; i < k.length; ++i) {
+      const previous = a.slice();
+      a.push(k[i]);
+      for (let j = 1; j <= i; ++j) a[j] = previous[j] + k[i] * previous[i + 1 - j];
+    }
+    return frequencies.map((f) => {
+      const w = 2 * Math.PI * f / rate;
+      let re = 0, im = 0;
+      for (let j = 0; j < a.length; ++j) { re += a[j] * Math.cos(w * j); im -= a[j] * Math.sin(w * j); }
+      const dre = 1 - 0.95 * Math.cos(w), dim = 0.95 * Math.sin(w);
+      return db(gain) - 10 * Math.log10(re * re + im * im) - 10 * Math.log10(dre * dre + dim * dim);
+    });
+  }
+  function drawSpectrum() {
+    const {g, w, h} = fitCanvas($('spectrum'));
+    const x = (f) => Math.log(f / kSpectrumLo) / Math.log(kSpectrumHi / kSpectrumLo) * w;
+    const y = (v) => (kDbHi - v) / (kDbHi - kDbLo) * (h - 14);
+    for (const f of [100, 300, 1000, 3000, 10000]) {
+      g.strokeStyle = css('--edge'); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), h - 14); g.stroke();
+      g.fillStyle = css('--faint'); g.fillText(f >= 1000 ? `${f / 1000}k` : String(f), x(f) + 2, h - 3);
+    }
+    for (const v of [-20, -40, -60, -80, -100]) {
+      g.fillStyle = css('--faint'); g.fillText(String(v), 2, y(v) - 2);
+    }
+    let peak = kDbLo;
+    if (analyser) {
+      analyser.getFloatFrequencyData(spectrumData);
+      const binHz = analyser.context.sampleRate / analyser.fftSize;
+      g.strokeStyle = css('--muted'); g.lineWidth = 1;
+      g.beginPath();
+      let pen = false;
+      for (let i = 1; i < spectrumData.length; ++i) {
+        const f = i * binHz;
+        if (f < kSpectrumLo || f > kSpectrumHi) continue;
+        const v = Math.max(kDbLo, spectrumData[i]);
+        peak = Math.max(peak, v);
+        if (pen) g.lineTo(x(f), y(v)); else g.moveTo(x(f), y(v));
+        pen = true;
+      }
+      g.stroke();
+    }
+    const top = Math.min(kDbHi, peak + 6);
+    const drawEnvelope = (k, gain, rate, color) => {
+      const band = kEnvelopeFrequencies.filter((f) => f < rate / 2);
+      const e = envelope(k, Math.max(gain, 1e-9), rate, band);
+      const shift = top - Math.max(...e);
+      g.strokeStyle = color; g.lineWidth = 2;
+      g.beginPath();
+      band.forEach((f, i) => {
+        if (i) g.lineTo(x(f), y(Math.max(kDbLo, e[i] + shift))); else g.moveTo(x(f), y(Math.max(kDbLo, e[i] + shift)));
+      });
+      g.stroke();
+    };
+    if (frames.modulator.length) drawEnvelope(frames.modulator, d.modulator_gain, 32000, css('--envelope'));
+    // The formant filter's F1 and F2 (as played).
+    if (kModels[d.voice_model] === 'formant filter' && !d.freeze) {
+      g.strokeStyle = css('--formant'); g.lineWidth = 2;
+      for (const f of [d.formant_f1_played_hz, d.formant_f2_played_hz]) {
+        g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), h - 14); g.stroke();
+      }
+    }
+  }
+
+  // Firmware state.
+  const row = (dt, dd, cls) => `<dt>${dt}</dt><dd${cls ? ` class="${cls}"` : ''}>${dd}</dd>`;
+  function meter(id, rms, peakValue) {
+    const position = (v) => `${Math.max(0, Math.min(100, (db(v) + 60) / 60 * 100))}%`;
+    $(id).querySelector('.rms').style.width = position(rms);
+    $(id).querySelector('.peak').style.left = position(peakValue);
+    $(`${id}-text`).textContent = `${db(rms).toFixed(0)} / ${db(peakValue).toFixed(0)}`;
+  }
+  let clipped = 0;
+  function showState(m) {
+    d = m.diagnostics;
+    frames = {modulator: m.modulatorK};
+    const name = d.freeze ? 'freeze' : kModels[d.voice_model];
+    const follows = transposing();
+
+    // Controls.
+    for (const [id, led] of [['main-led', d.main_led], ['osc-led', d.osc_led]]) {
+      $(id).style.background = hex(led);
+      $(id).style.boxShadow = led ? `0 0 8px 1px ${hex(led)}` : '';
+    }
+    choiceRows.forEach((update) => update());
+    $('carrier').textContent = kCarriers[d.carrier_shape];
+    $('pitch-source').textContent = follows ? 'follows your voice' : 'Level 1';
+    knobs[0].value.textContent = follows ? `${signed(d.transpose, 0)} st` : noteName(d.note);
+    knobs[1].value.textContent = `${signed(d.modulator_gain_db, 1)} dB${d.input_boost ? ' (boost)' : ''}`;
+    // What the position in the zone is, with the freeze switch.
+    const channelZone = kModels[d.voice_model] === 'channel vocoder';
+    const scanning = d.freeze_switch && !d.freeze;
+    const scanFrames = channelZone ? d.channel_scan_frames : d.scan_frames;
+    const scanPosition = channelZone ? d.channel_scan_position : d.scan_position;
+    const holding = scanning && scanFrames >= d.scan_frames_least;
+    knobs[2].value.textContent = d.freeze ? 'freeze' : holding ? `at ${scanPosition.toFixed(2)}` : `${signed(d.formant_octaves, 2)} oct`;
+    knobs[3].value.textContent = d.variation.toFixed(3);
+    showZoneMarker();
+    if (!seqPlaying) $('seq-notes').innerHTML = `${seqNotesText(false)}${follows ? ' st' : ''}`;
+    $('zones').querySelectorAll('.segment').forEach((s) => s.classList.toggle('current', s.dataset.name === name));
+    $('keyboard-mode').textContent = follows ? 'keys transpose from C4' : 'keys set Level 1';
+    const lit = follows ? 60 + d.transpose : Math.round(d.note);
+    keys.forEach((k) => k.classList.toggle('lit', Number(k.dataset.note) === lit));
+
+    // Algorithm.
+    $('a-model').textContent = name;
+    $('a-zone').textContent = d.freeze ? `the knob's freeze (within ${kFreezeEnd} of an end)` : `${d.zone + 1} of 6: ${kModels[d.zone]}`;
+    $('a-formant').textContent = d.freeze
+      ? 'none while frozen: the vowel as sung'
+      : holding
+      ? 'as it was while the voice was analyzed: the position is the place in the voice'
+      : `${signed(d.formant_octaves, 2)} octave (envelope × ${Math.pow(2, d.formant_octaves).toFixed(3)} in frequency)`;
+    const fo = d.freeze || holding ? 0 : Math.max(-1, Math.min(1, d.formant_octaves));
+    const fb = $('a-formant-bar').firstElementChild;
+    fb.style.left = `${50 + Math.min(0, fo) * 50}%`;
+    fb.style.width = `${Math.max(0.6, Math.abs(fo) * 50)}%`;
+    $('a-freeze').innerHTML = d.freeze_switch && !d.freeze
+      ? (!holding ? `<span class="on-value">switch on</span> · not enough voice heard yet${channelZone ? ' in this zone' : ''}: live`
+        : `<span class="on-value">switch on</span> · at ${scanPosition.toFixed(3)} of ${(scanFrames * 0.008).toFixed(1)} s of ${channelZone ? 'band levels' : 'voice'}${d.freeze_cv ? ', from the CV' : ''} · wander ${d.scan_wander_amount.toFixed(2)}`)
+      : !d.freeze ? `<span class="off-value">off</span>`
+      : d.freeze_grain_playing
+      ? `<span class="on-value">holding your voice</span> · a pulse of its ${d.freeze_grain_hz.toFixed(0)} Hz period, repeated at ${noteLabel(d.carrier_note)} (${d.carrier_hz.toFixed(1)} Hz) · recent voiced peak RMS ${db(d.freeze_peak_rms).toFixed(1)} dBFS`
+      : `<span class="on-value">knob</span> · no voiced window held yet: live until there is one`;
+
+    // Timbre.
+    $('t-model').textContent = name;
+    $('t-help').textContent = kTimbreHelp[name];
+    layoutTimbreStrip(name);
+    $('timbre-strip').querySelectorAll('.segment').forEach((s, i) => {
+      let current = false;
+      if (name === 'choir') current = d.variation >= kSwarmSections[i][1] && (d.variation < kSwarmSections[i][2] || i === kSwarmSections.length - 1);
+      else if (name === 'channel vocoder') current = d.variation >= kChannelSections[i][1] && (d.variation < kChannelSections[i][2] || i === kChannelSections.length - 1);
+      else if (name === 'chords') current = i === d.chords_chord;
+      else if (name === 'whisper') current = d.variation >= kWhisperSections[i][1] && (d.variation < kWhisperSections[i][2] || i === kWhisperSections.length - 1);
+      else if (name === 'formant filter') current = d.variation >= kFormantSections[i][1] && (d.variation < kFormantSections[i][2] || i === kFormantSections.length - 1);
+      else if (name === 'vocoder' || name === 'freeze') current = (i === 0) === (d.ring_depth < 1);
+      s.classList.toggle('current', current);
+    });
+    let rows = row('Timbre', d.variation.toFixed(3));
+    if (name === 'vocoder' || name === 'freeze') {
+      rows += row('ring depth', d.ring_depth > 0 ? `${(100 * d.ring_depth).toFixed(0)}%` : 'off: the classic vocoder', d.ring_depth > 0 ? '' : 'off-value');
+      rows += row('ring ratio', `${d.ring_ratio.toFixed(3)} × the note`);
+      rows += row('ring frequency', d.ring_depth > 0 ? `${d.ring_hz.toFixed(1)} Hz (the pitch: ${noteLabel(d.carrier_note)}, ${d.carrier_hz.toFixed(1)} Hz)` : '–');
+    } else if (name === 'choir') {
+      rows += row('saws', `${d.swarm_count.toFixed(1)} of 25 in unison${d.swarm_octave_up >= 0.01 ? ', + 4 octave up' : ''}${d.swarm_octave_down >= 0.01 ? ', + 4 octave down' : ''}`);
+      rows += row('spread', `±${d.swarm_spread_cents.toFixed(1)}¢`);
+      rows += row('drift', `±${d.swarm_drift_cents.toFixed(1)}¢ each, at random`);
+      rows += row('octave up', `${(100 * d.swarm_octave_up).toFixed(0)}% of the unison's power`, d.swarm_octave_up > 0 ? '' : 'off-value');
+      rows += row('octave down', `${(100 * d.swarm_octave_down).toFixed(0)}% of the unison's power`, d.swarm_octave_down > 0 ? '' : 'off-value');
+      rows += row('phaser', d.swarm_phaser > 0 ? `${(100 * d.swarm_phaser).toFixed(0)}%, feedback ${d.swarm_phaser_feedback.toFixed(2)}` : 'off', d.swarm_phaser > 0 ? '' : 'off-value');
+      rows += row('carrier rate', d.swarm_carrier_amount > 0 ? `${d.swarm_carrier_rate_held_hz.toFixed(0)} Hz, held: ${Math.round(d.swarm_carrier_rate_held_hz / d.carrier_hz)} × the carrier` : 'off: 32 kHz', d.swarm_carrier_amount > 0 ? '' : 'off-value');
+      rows += row('output rate', d.swarm_output_amount > 0 ? `${d.swarm_output_rate_held_hz.toFixed(0)} Hz, held: ${Math.round(d.swarm_output_rate_held_hz / d.carrier_hz)} × the carrier` : 'off: 32 kHz', d.swarm_output_amount > 0 ? '' : 'off-value');
+      rows += row('stutter', d.swarm_stutter > 0 ? `${(100 * d.swarm_stutter * d.swarm_stutter).toFixed(1)}% of slices repeat · slice ${d.swarm_stutter_ms.toFixed(1)} ms${d.swarm_stutter_repeating ? ' · repeating' : ''}` : 'off', d.swarm_stutter > 0 ? '' : 'off-value');
+    } else if (name === 'channel vocoder') {
+      // The followers: the lowest band's decay coefficient is 0.5 f / its
+      // rate, f = 80 Hz 2^(-8 r): a time constant of 2 / f.
+      const singing = Math.max(0, (d.variation - 0.54) / 0.46);
+      const r = 0.25 + 0.75 * singing * (2 - singing);
+      const seconds = 2 / (80 * 2 ** (-8 * r));
+      rows += row('release', r > 0.995 ? 'frozen: the bands held' : `${seconds < 1 ? `${(1000 * seconds).toFixed(0)} ms` : `${seconds.toFixed(2)} s`} in the lowest band, an 80th of that in the highest (f × 1.26 a band)`);
+    } else if (name === 'chords') {
+      rows += row('chord', kChords[d.chords_chord][0]);
+      rows += row('voicing', `${d.chords_open ? 'open' : 'close'}${d.chords_sub > 0 ? `, octave below at ${(100 * d.chords_sub).toFixed(0)}%` : ''}`);
+      rows += row('notes', chordNotes().map(noteName).join(' · '));
+    } else if (name === 'formant filter') {
+      const played = (found, f) => `${found.toFixed(0)} Hz${Math.abs(f - found) > 1 ? ` → ${f.toFixed(0)} Hz played` : ''}`;
+      rows += row('F1', `${played(d.formant_f1_hz, d.formant_f1_played_hz)}, Q ${d.formant_q1.toFixed(1)}`);
+      rows += row('F2', `${played(d.formant_f2_hz, d.formant_f2_played_hz)}, Q ${d.formant_q2.toFixed(1)}, ${signed(d.formant_f2_db, 1)} dB against F1`);
+      const effects = kFormantEffects.filter(([key]) => d[key] > 0).map(([key, label]) => `${label} ${(100 * d[key]).toFixed(0)}%`);
+      rows += row('effects', effects.length ? effects.join(' · ') : 'none: the talking filter', effects.length ? '' : 'off-value');
+      rows += row('leveler', `${signed(d.formant_leveler_db, 1)} dB (to the vocoder's power)`);
+    } else if (name === 'whisper') {
+      const folded = Math.abs(d.comb_hz - d.carrier_hz) > 0.5;
+      rows += row('comb feedback', d.comb_feedback.toFixed(3), d.comb_feedback > 0 ? '' : 'off-value');
+      rows += row('crowd · fry · smear', d.whisper_crowd > 0
+          ? `${d.whisper_crowd.toFixed(2)} (${Math.min(3, d.whisper_crowd * 4).toFixed(1)} more whisperers) · ${d.whisper_fry.toFixed(2)} · ${d.whisper_smear.toFixed(2)}`
+          : 'off', d.whisper_crowd > 0 ? '' : 'off-value');
+      rows += row('comb pitch', `${d.comb_hz.toFixed(1)} Hz ${folded ? `(the pitch, ${d.carrier_hz.toFixed(1)} Hz, taken up to fit the delay line)` : `(${noteLabel(d.carrier_note)})`}`);
+    }
+    $('t-values').innerHTML = rows;
+
+    // Pitch.
+    $('p-voice').innerHTML = d.tracker_voiced
+      ? `<span class="on-value">voiced</span> · ${d.tracker_frequency.toFixed(1)} Hz · aperiodicity ${d.tracker_aperiodicity.toFixed(2)}`
+      : `<span class="off-value">unvoiced</span> · aperiodicity ${d.tracker_aperiodicity.toFixed(2)}`;
+    $('p-tracked').textContent = `${noteLabel(d.tracked_note)} (held through unvoiced hops)`;
+    // The swarm: its centre, the edges of its spread, and the octave layers.
+    const swarmCarriers = () => [0, d.swarm_spread_cents / 100, -d.swarm_spread_cents / 100]
+        .concat(d.swarm_octave_up > 0 ? [12] : [], d.swarm_octave_down > 0 ? [-12] : [])
+        .map((v) => d.carrier_note + v);
+    const carriers = name === 'choir' ? swarmCarriers() : name === 'chords' ? chordNotes() : [d.carrier_note];
+    $('p-carrier').textContent = d.carrier_shape === 0 ? 'external (silent)' : carriers.map(noteLabel).join(' · ');
+    history.push({
+      tracked: d.tracker_frequency > 0 ? 69 + 12 * Math.log2(d.tracker_frequency / 440) : 0,
+      voiced: !!d.tracker_voiced,
+      carrier: d.carrier_shape === 0 ? [] : carriers,
+    });
+    if (history.length > kHistory) history.shift();
+
+    // Spectrum and levels.
+    $('s-order').textContent = d.modulator_order;
+    $('s-formant-legend').hidden = kModels[d.voice_model] !== 'formant filter' || !!d.freeze;
+    $('s-voicing').textContent = `${d.modulator_noise > 0.5 ? 'unvoiced' : 'voiced'} (noise ${d.modulator_noise.toFixed(2)}), RMS ${db(d.modulator_rms).toFixed(1)} dBFS`;
+    meter('m-input', m.levels.inputRms, m.levels.inputPeak);
+    meter('m-output', m.levels.outputRms, m.levels.outputPeak);
+    meter('m-aux', m.levels.auxRms, m.levels.auxPeak);
+    clipped += m.levels.clipped;
+    $('m-clipped').textContent = clipped;
+    voicePosition = m.position;
+    drawTimeline();
+  }
+
+  // Copy settings: the page's state as text, to paste into a conversation
+  // about it (the raw knob positions reproduce it in web/render.mjs). Shown in
+  // a text box to copy by hand if the clipboard refuses.
+  function settingsText() {
+    const lines = [`${document.title}, fork b5fbe03`];
+    const names = ['Level 1', 'Level 2', 'Algorithm', 'Timbre'];
+    pots.forEach((v, i) => {
+      let shown = knobs[i].value.textContent;
+      if (i === 2 && d) shown = `${d.freeze ? 'freeze' : kModels[d.voice_model]}, ${shown}`;
+      lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
+    });
+    if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}, FM ratio: ${kFmRatios[d.fm_ratio]}, input 1 freeze: ${d.freeze_on_gate ? 'gate' : 'trigger'}`);
+    lines.push(`input 1: ${input1.source}` + (input1.source === 'off' ? '' : `, ${Number(input1.volts).toFixed(1)} V` + (['saw', 'pad', 'plucks'].includes(input1.source) ? `, ${noteName(input1.note)}` : '')));
+    lines.push(`listening to: the ${listenTo} output`);
+    const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
+    lines.push(`voice: ${voiceName || 'none'} at ${voicePosition.toFixed(1)} s${looped}${playing ? '' : ' (paused)'}`);
+    lines.push(`Level 1 CV: ${signed(level1Cv, 2)} V, Algorithm CV: ${signed(Number($('algorithm-cv').value), 2)} V`);
+    lines.push(`sequence: ${seqPlaying ? 'playing' : 'stopped'}, ${seqSteps} steps, spread ${seqSpread} st, ${seqTempo.toFixed(1)} steps/s: ${seqNotesText(false)}${transposing() ? ' st' : ''}`);
+    for (const test of testSettings) lines.push(`test ${test.name}: ${test.value}`);
+    return lines.join('\n');
+  }
+  $('copy').addEventListener('click', () => {
+    const text = settingsText();
+    const shown = $('settings-text');
+    const fallback = () => { shown.value = text; shown.hidden = false; shown.select(); setStatus('select the settings below and copy them'); };
+    try {
+      navigator.clipboard.writeText(text).then(() => {
+        shown.hidden = true;
+        $('copy').textContent = 'Copied';
+        setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 1500);
+      }, fallback);
+    } catch (e) {
+      fallback();
+    }
+  });
+  function frame() {
+    if (d) { drawPitch(); drawSpectrum(); }
+    requestAnimationFrame(frame);
+  }
+
+  // Voice.
+  let voice = null;
+  let voiceName = '';
+  let voicePosition = 0;  // Seconds into the voice.
+  let playing = false;
+  async function to32k(buffer) {
+    let samples;
+    if (buffer.sampleRate === 32000) {
+      samples = new Float32Array(buffer.length);
+      for (let c = 0; c < buffer.numberOfChannels; ++c) {
+        const data = buffer.getChannelData(c);
+        for (let i = 0; i < data.length; ++i) samples[i] += data[i] / buffer.numberOfChannels;
+      }
+    } else {
+      const offline = new OfflineAudioContext(1, Math.ceil(buffer.duration * 32000), 32000);
+      const source = offline.createBufferSource();
+      source.buffer = buffer;
+      source.connect(offline.destination);
+      source.start();
+      samples = (await offline.startRendering()).getChannelData(0);
+    }
+    let peakValue = 0;
+    for (const s of samples) peakValue = Math.max(peakValue, Math.abs(s));
+    if (peakValue > 0) for (let i = 0; i < samples.length; ++i) samples[i] *= 0.9 / peakValue;
+    return samples;
+  }
+  async function loadVoice(bytes, name) {
+    voice = await to32k(await context.decodeAudioData(bytes));
+    send({type: 'voice', samples: voice});
+    voiceName = name;
+    $('clip-name').textContent = `${name} · ${(voice.length / 32000).toFixed(1)} s`;
+    peaks = null;
+    const stored = store.get(`loop:${name}`, null);
+    setLoop(Array.isArray(stored) && stored[1] <= voiceSeconds() ? stored : null);
+  }
+
+  // The voice's timeline: its waveform, the loop window and the playhead.
+  // Drag across it for a loop window, drag a window's edge to move it, tap to
+  // jump (within the window).
+  let loop = null;   // [start, end] in seconds, or null for the whole voice.
+  let peaks = null;  // The voice's peak level in each column of the timeline.
+  const voiceSeconds = () => voice ? voice.length / 32000 : 0;
+  function setLoop(range) {
+    if (range && range[1] - range[0] < 0.1) return;
+    loop = range && !(range[0] <= 0 && range[1] >= voiceSeconds()) ? range : null;
+    const [start, end] = loop || [0, voiceSeconds()];
+    send({type: 'loop', start: Math.round(start * 32000), end: Math.round(end * 32000)});
+    store.set(`loop:${voiceName}`, loop);
+    $('loop-text').textContent = loop
+      ? `looping ${start.toFixed(2)} to ${end.toFixed(2)} s (${(end - start).toFixed(2)} s)`
+      : 'whole voice: drag across the waveform to loop part of it';
+    $('loop-whole').hidden = !loop;
+    drawTimeline();
+  }
+  function drawTimeline() {
+    const canvas = $('timeline');
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; peaks = null; }
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    if (!voice || !w) return;
+    if (!peaks) {
+      peaks = new Float32Array(w);
+      const per = voice.length / w;
+      for (let i = 0; i < w; ++i) {
+        let p = 0;
+        for (let j = Math.floor(i * per); j < Math.floor((i + 1) * per); ++j) p = Math.max(p, Math.abs(voice[j]));
+        peaks[i] = p / 0.9;
+      }
+    }
+    const x = (s) => s / voiceSeconds() * w;
+    const [start, end] = loop || [0, voiceSeconds()];
+    if (loop) {
+      g.globalAlpha = 0.18; g.fillStyle = css('--accent');
+      g.fillRect(x(start), 0, x(end) - x(start), h);
+      g.globalAlpha = 1;
+    }
+    const inside = css('--muted'), outside = css('--faint');
+    for (let i = 0; i < w; ++i) {
+      const half = Math.max(0.5, peaks[i] * h * 0.45);
+      g.fillStyle = i >= x(start) && i <= x(end) ? inside : outside;
+      g.fillRect(i, h / 2 - half, 1, 2 * half);
+    }
+    if (loop) {
+      g.fillStyle = css('--accent');
+      g.fillRect(x(start) - ratio, 0, 2 * ratio, h);
+      g.fillRect(x(end) - ratio, 0, 2 * ratio, h);
+    }
+    g.fillStyle = css('--ink');
+    g.fillRect(x(voicePosition) - 0.75 * ratio, 0, 1.5 * ratio, h);
+  }
+  const timeline = $('timeline');
+  let gesture = null;
+  const secondsAt = (e) => {
+    const r = timeline.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * voiceSeconds();
+  };
+  timeline.addEventListener('pointerdown', (e) => {
+    if (!voice) return;
+    timeline.setPointerCapture(e.pointerId);
+    const s = secondsAt(e);
+    const near = (edge) => loop && Math.abs(edge - s) / voiceSeconds() * timeline.clientWidth < 16;
+    gesture = {x: e.clientX, from: s, moved: false, edge: near(loop?.[0]) ? 0 : near(loop?.[1]) ? 1 : -1};
+  });
+  timeline.addEventListener('pointermove', (e) => {
+    if (!gesture) return;
+    if (Math.abs(e.clientX - gesture.x) > 6) gesture.moved = true;
+    if (!gesture.moved) return;
+    const s = secondsAt(e);
+    let next = [gesture.from, s];
+    if (gesture.edge >= 0) {
+      next = [...loop];
+      next[gesture.edge] = s;
+    }
+    if (next[0] > next[1]) {
+      next.reverse();
+      if (gesture.edge >= 0) gesture.edge = 1 - gesture.edge;
+    }
+    setLoop(next);
+  });
+  timeline.addEventListener('pointerup', (e) => {
+    if (gesture && !gesture.moved && voice) {
+      const [start, end] = loop || [0, voiceSeconds()];
+      const s = Math.max(start, Math.min(end, secondsAt(e)));
+      send({type: 'seek', position: Math.round(s * 32000)});
+      voicePosition = s;
+      drawTimeline();
+    }
+    gesture = null;
+  });
+  timeline.addEventListener('pointercancel', () => { gesture = null; });
+  $('loop-whole').addEventListener('click', () => setLoop(null));
+  window.addEventListener('resize', drawTimeline);
+  const kVoices = ["fortuneteller", "flat", "dynamic", "happy_birthday", "tobe", "vocadito_set"];
+  for (const name of kVoices) $('builtin').append(new Option(name, name));
+  $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
+  async function loadBuiltin() {
+    const name = $('builtin').value;
+    setStatus(`loading the voice ${name}…`);
+    const bytes = await (await fetch(`voices/${name}.flac`)).arrayBuffer();
+    setStatus(`decoding the voice ${name} (${(bytes.byteLength / 1e6).toFixed(1)} MB)…`);
+    await loadVoice(bytes, name);
+  }
+  function setPlaying(p) {
+    playing = p;
+    $('play').textContent = p ? 'Pause' : 'Play';
+    send({type: 'play', playing: p});
+  }
+  $('play').addEventListener('click', () => setPlaying(!playing));
+  $('builtin').addEventListener('change', () => {
+    store.set('voice', $('builtin').value);
+    if (context) loadBuiltin().catch((e) => setStatus(`voice: ${e.message}`, true));
+  });
+  $('upload').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $('builtin').value = '';
+    file.arrayBuffer().then((b) => loadVoice(b, file.name)).catch((err) => setStatus(`could not decode ${file.name}: ${err.message}`, true));
+  });
+
+  // Audio. Mute silences the output; the firmware keeps running.
+  let context = null;
+  let gain = null;
+  let muted = false;
+  const outputGain = () => muted ? 0 : Number($('volume').value) ** 2 * 6;
+  $('volume').value = store.get('volume', 0.7);
+  $('volume').addEventListener('input', (e) => {
+    store.set('volume', Number(e.target.value));
+    if (gain) gain.gain.value = outputGain();
+  });
+  $('mute').addEventListener('click', () => {
+    muted = !muted;
+    $('mute').classList.toggle('on', muted);
+    $('mute').setAttribute('aria-pressed', String(muted));
+    $('mute').textContent = muted ? 'Muted' : 'Mute';
+    if (gain) gain.gain.value = outputGain();
+  });
+
+  async function addWorklet() {
+    try {
+      await context.audioWorklet.addModule('worklet.js');
+    } catch (e) {
+      const text = await (await fetch('worklet.js')).text();
+      await context.audioWorklet.addModule(URL.createObjectURL(new Blob([text], {type: 'text/javascript'})));
+    }
+  }
+  // The audio's state in the status line; a browser can leave it suspended
+  // (on a phone, after a call or another app), and then any tap resumes it.
+  function showAudioState() {
+    if (!context) return;
+    if (context.state === 'running') setStatus(`${context.sampleRate / 1000} kHz`);
+    else setStatus(`audio ${context.state}: tap anywhere to resume`, true);
+  }
+  const resumeOnTap = () => {
+    if (context && context.state !== 'running') context.resume().then(showAudioState, showAudioState);
+  };
+  document.addEventListener('pointerdown', resumeOnTap, true);
+  document.addEventListener('keydown', resumeOnTap, true);
+  let starting = false;
+  async function start() {
+    if (starting) return;
+    starting = true;
+    $('start').hidden = true;
+    setStatus('starting the audio…');
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    try {
+      context = new AudioContext({sampleRate: 32000, latencyHint: 'interactive'});
+    } catch (e) {
+      context = new AudioContext({latencyHint: 'interactive'});
+    }
+    context.resume();
+    context.addEventListener('statechange', showAudioState);
+    try {
+      setStatus('loading the firmware…');
+      const wasm = await (await fetch('warps.wasm')).arrayBuffer();
+      setStatus('starting the firmware…');
+      await addWorklet();
+      node = new AudioWorkletNode(context, 'warps', {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: {wasm},
+      });
+      gain = context.createGain();
+      gain.gain.value = outputGain();
+      analyser = context.createAnalyser();
+      analyser.fftSize = 4096;
+      analyser.smoothingTimeConstant = 0.6;
+      spectrumData = new Float32Array(analyser.frequencyBinCount);
+      node.connect(gain).connect(context.destination);
+      node.connect(analyser);
+      node.port.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'state') showState(m);
+        else if (m.type === 'ready') { timbreLayout = ''; buildTests(m.tests); }
+        else if (m.type === 'error') setStatus(`firmware: ${m.message}`, true);
+      };
+      pots.forEach((v, i) => setPot(i, v));
+      send({type: 'listen', value: listenTo});
+      send({type: 'wander', value: wanderOn});
+      sendInput1();
+      await loadBuiltin();
+      setPlaying(true);
+      showAudioState();
+      requestAnimationFrame(frame);
+    } catch (e) {
+      setStatus(e.message || String(e), true);
+    }
+  }
+  $('start').addEventListener('pointerup', start);
+  $('start').addEventListener('click', start);
+  pots.forEach((v, i) => setPot(i, v));
+  document.addEventListener('visibilitychange', () => {
+    if (context && document.visibilityState === 'visible') context.resume();
+  });
+})();
+</script>
+</body>
+</html>

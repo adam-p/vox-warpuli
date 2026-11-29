@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.site-nav{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;max-width:1072px;margin:0 auto;padding:10px 16px;box-sizing:border-box;font:500 14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}.site-nav b{font-weight:700}.site-nav a{color:inherit;opacity:.7;text-decoration:none}.site-nav a:hover{opacity:1;text-decoration:underline}.site-nav a[aria-current=page]{opacity:1;text-decoration:underline;text-underline-offset:4px}.site-nav .site-nav-end{margin-left:auto}</style>
 <title>vox-warpuli cheatsheet</title>
 <meta name="description" content="What each knob, button and jack does in vox-warpuli, alternative vocoder firmware for Mutable Instruments Warps.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -107,10 +109,11 @@ a { color: var(--accent); }
 </style>
 </head>
 <body>
+<nav class="site-nav" aria-label="vox-warpuli"><b>vox-warpuli</b><a href="./" aria-current=page>Cheatsheet</a><a href="primer/">Primer</a><a href="simulator/">Simulator</a><a class="site-nav-end" href="https://github.com/adam-p/vox-warpuli">GitHub</a></nav>
 <div class="page">
   <header>
     <h1>vox-warpuli cheatsheet</h1>
-    <p class="sub">What each knob position does in <a href="https://github.com/adam-p/vox-warpuli">vox-warpuli</a> 1.2, alternative firmware for the Mutable Instruments Warps module: a vocoder for your voice. Patch your voice into input 2 and listen at the main output.</p>
+    <p class="sub">What each knob position does in <a href="https://github.com/adam-p/vox-warpuli">vox-warpuli</a> 1.2, alternative firmware for the Mutable Instruments Warps module: a vocoder for your voice. Patch your voice into input 2 and listen at the main output. To try it without the module, the <a href="simulator/">simulator</a> runs the firmware in your browser; for how it works, read <a href="primer/">Voice, Taken Apart</a>.</p>
     <p class="sub">To install, download <span class="mono">vox-warpuli.wav</span> from the <a href="https://github.com/adam-p/vox-warpuli/releases/latest">latest release</a> and play it into the module in its bootloader, as for a stock Warps update.</p>
     <p class="sub">Algorithm's clock positions were measured on one module, whose reading doesn't change for about 25° from the counterclockwise stop and 22° from the clockwise one. Timbre's assume 300° of even travel, 7:00 to 5:00, so treat them as approximate.</p>
   </header>

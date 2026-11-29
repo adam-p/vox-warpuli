@@ -1,0 +1,1780 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.site-nav{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;max-width:1072px;margin:0 auto;padding:10px 16px;box-sizing:border-box;font:500 14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}.site-nav b{font-weight:700}.site-nav a{color:inherit;opacity:.7;text-decoration:none}.site-nav a:hover{opacity:1;text-decoration:underline}.site-nav a[aria-current=page]{opacity:1;text-decoration:underline;text-underline-offset:4px}.site-nav .site-nav-end{margin-left:auto}</style>
+<title>Voice, Taken Apart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column of lessons; each demo is a wider bench panel. Colour is semantic everywhere:
+   orange = the voice (modulator), blue = the source / carrier, purple = the filter / envelope. */
+:root {
+  --bg: #eef1f5;
+  --panel: #ffffff;
+  --plot: #fbfcfe;
+  --grid: #e3e7ee;
+  --line: #d3d9e2;
+  --ink: #141820;
+  --muted: #4c5566;
+  --voice: #c2410c;
+  --carrier: #1f5fcf;
+  --env: #7a3fe0;
+  --chip: #e6eaf1;
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1015; --panel: #151a21; --plot: #10141a; --grid: #222a34; --line: #2c3541;
+    --ink: #e8ebf1; --muted: #aab3c1; --voice: #ff8c4a; --carrier: #6ea6ff; --env: #b98dff; --chip: #1e252f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1015; --panel: #151a21; --plot: #10141a; --grid: #222a34; --line: #2c3541;
+  --ink: #e8ebf1; --muted: #aab3c1; --voice: #ff8c4a; --carrier: #6ea6ff; --env: #b98dff; --chip: #1e252f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 16px/1.6 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; }
+.prose { max-width: 680px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2.3rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.55rem, 3.4vw, 2.05rem); font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 1.12rem; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--carrier); }
+.prose > * + * { margin-top: 0.9em; }
+.eyebrow { font: 500 0.74rem/1.2 var(--f-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+.v { color: var(--voice); font-weight: 600; }
+.c { color: var(--carrier); font-weight: 600; }
+.e { color: var(--env); font-weight: 600; }
+
+header.hero { padding-block: 48px 28px; display: grid; gap: 18px; }
+.notice { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; max-width: 640px; }
+.hero .lead { font-size: 1.18rem; max-width: 640px; }
+
+nav.toc { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-block: 14px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; counter-reset: l; }
+nav.toc li { counter-increment: l; }
+nav.toc a {
+  display: inline-flex; gap: 6px; align-items: baseline; text-decoration: none; color: var(--ink);
+  background: var(--chip); padding: 4px 10px; border-radius: 999px; font-size: 0.9rem;
+}
+nav.toc a::before { content: counter(l); font: 500 0.72rem var(--f-mono); color: var(--muted); }
+nav.toc a:hover { color: var(--carrier); }
+
+section.lesson { padding-block: 56px 8px; display: grid; gap: 20px; scroll-margin-top: 16px; }
+section.lesson > header { display: grid; gap: 6px; }
+
+.bench {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px; display: grid; gap: 14px; min-width: 0;
+}
+.bench .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.bench .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; }
+@media (max-width: 760px) { .bench .cols { grid-template-columns: minmax(0, 1fr); } }
+.bench canvas { width: 100%; display: block; border-radius: 6px; touch-action: none; }
+.caption { font-size: 0.86rem; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.84rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+.legend .lv { color: var(--voice); } .legend .lc { color: var(--carrier); } .legend .le { color: var(--env); } .legend .li { color: var(--muted); }
+.legend .dash::before { background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); }
+
+button, .btn {
+  font: 600 0.9rem var(--f-body); color: var(--ink); background: var(--chip);
+  border: 1px solid var(--line); border-radius: 7px; padding: 7px 13px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible, select:focus-visible, label.pill:focus-within { outline: 2px solid var(--carrier); outline-offset: 2px; }
+button.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.vowels { display: flex; flex-wrap: wrap; gap: 6px; }
+.vowels button { padding: 4px 9px; font-weight: 500; font-size: 0.84rem; }
+.vowels button i { font-style: normal; font-family: var(--f-mono); color: var(--muted); margin-left: 4px; }
+.vowels button[aria-pressed="true"] i { color: inherit; }
+
+.ctl { display: grid; gap: 2px; min-width: 150px; flex: 1 1 170px; }
+.ctl label { font-size: 0.8rem; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.ctl output { font-family: var(--f-mono); color: var(--ink); font-size: 0.8rem; }
+input[type="range"] { width: 100%; accent-color: var(--carrier); }
+select { font: 500 0.9rem var(--f-body); color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label.pill { display: inline-flex; align-items: center; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label.pill span { padding: 6px 11px; font-size: 0.86rem; font-weight: 500; background: var(--chip); }
+.seg label.pill + label.pill span { border-left: 1px solid var(--line); }
+.seg input:checked + span { background: var(--ink); color: var(--panel); }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.88rem; }
+.check input { accent-color: var(--carrier); width: 16px; height: 16px; }
+.status { font: 0.8rem var(--f-mono); color: var(--muted); min-height: 1.2em; }
+
+aside.note {
+  border-left: 3px solid var(--env); padding: 4px 0 4px 14px; font-size: 0.95rem; max-width: 680px;
+}
+aside.note .eyebrow { color: var(--env); margin-bottom: 4px; }
+aside.note p + p { margin-top: 0.5em; }
+.try { font-size: 0.95rem; max-width: 680px; }
+.try ul { margin: 0.3em 0 0; padding-left: 1.2em; }
+.try li + li { margin-top: 0.25em; }
+
+.diagram { overflow-x: auto; }
+.diagram svg { min-width: 600px; width: 100%; height: auto; display: block; }
+.diagram text { font-family: var(--f-body); font-size: 13px; fill: var(--ink); }
+.diagram .small { font-size: 11px; fill: var(--muted); }
+.diagram rect { fill: var(--plot); stroke: var(--line); }
+.diagram .vbox { stroke: var(--voice); } .diagram .cbox { stroke: var(--carrier); } .diagram .ebox { stroke: var(--env); }
+.diagram .wave { stroke: var(--voice); fill: none; stroke-width: 1.3; }
+.diagram .win { fill: var(--env); fill-opacity: 0.14; stroke: var(--env); stroke-width: 1.5; }
+.diagram .dot { fill: var(--env); }
+.diagram .axis { stroke: var(--muted); stroke-width: 1; }
+.diagram .mark { stroke: var(--carrier); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.diagram .arrow { stroke: var(--muted); fill: none; stroke-width: 1.5; }
+.diagram .head { fill: var(--muted); stroke: none; }
+
+.zones { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.zone { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; }
+.zone h3 { display: flex; gap: 8px; align-items: center; }
+.zone dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 0.9rem; }
+.zone dt { font: 500 0.7rem/1.9 var(--f-mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.zone dd { margin: 0; }
+.zone p { font-size: 0.9rem; color: var(--muted); }
+
+ol.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; max-width: 760px; }
+ol.timeline li { display: grid; grid-template-columns: 4.2em 1fr; gap: 14px; }
+ol.timeline .yr { font: 500 0.95rem var(--f-mono); color: var(--env); padding-top: 1px; }
+
+dl.gloss { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; max-width: 820px; }
+dl.gloss div { display: grid; grid-template-columns: 12em minmax(0, 1fr); gap: 16px; padding-block: 9px; border-top: 1px solid var(--line); }
+@media (max-width: 600px) { dl.gloss div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+dl.gloss dt { font-weight: 600; }
+dl.gloss dd { margin: 0; color: var(--muted); }
+footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); max-width: 760px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<nav class="site-nav" aria-label="vox-warpuli"><b>vox-warpuli</b><a href="../">Cheatsheet</a><a href="../primer/" aria-current=page>Primer</a><a href="../simulator/">Simulator</a><a class="site-nav-end" href="https://github.com/adam-p/vox-warpuli">GitHub</a></nav>
+<div class="wrap">
+<header class="hero">
+  <div class="eyebrow">A crash course for vox-warpuli, the Warps vocoder firmware</div>
+  <h1>Voice, Taken Apart</h1>
+  <p class="lead">Nearly every voice effect in vox-warpuli rests on one idea: a voice is two things you can pull apart. A <span class="c">source</span> makes the sound (buzzing vocal folds, or breath). A <span class="e">filter</span> shapes it (throat, mouth and lips). Pitch lives in the source; the words live in the filter. Every zone on the Algorithm knob measures the filter from your voice and then swaps or reworks one half.</p>
+  <p class="notice" role="note"><strong>Firefox:</strong> the spectrograms disappear while sound is playing. Brave and other Chromium-based browsers show them correctly.</p>
+  <p class="caption">Everything that makes sound on this page is mono and runs at 16 kHz in your browser. Demos are interactive; press a Play button first, since browsers only allow sound after a click.</p>
+</header>
+
+<nav class="toc" aria-label="Lessons">
+  <ol>
+    <li><a href="#source-filter">Source and filter</a></li>
+    <li><a href="#breath">Breath and consonants</a></li>
+    <li><a href="#spectrogram">Speech moves</a></li>
+    <li><a href="#vocoder">The vocoder trick</a></li>
+    <li><a href="#filter-bank">Filter-bank vocoder</a></li>
+    <li><a href="#lpc">Linear prediction</a></li>
+    <li><a href="#pitch">Pitch tracking</a></li>
+    <li><a href="#workbench">Workbench</a></li>
+    <li><a href="#zones">The zones, decoded</a></li>
+    <li><a href="#history">Where it came from</a></li>
+    <li><a href="#glossary">Glossary</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<section class="lesson" id="source-filter">
+  <header><div class="eyebrow">Lesson 1</div><h2>A voice is a buzz through a tube</h2></header>
+  <div class="prose">
+    <p>When you speak, your vocal folds snap open and shut roughly 80 to 250 times a second, chopping the air from your lungs into puffs. That pulse train is harmonically rich, a lot like a saw: energy at the fundamental and at every whole-number multiple of it. Heard on its own it is a flat, duck-call buzz. This is the <span class="c">source</span>.</p>
+    <p>Above the folds sits the vocal tract: throat, mouth, and sometimes nose, a bent tube about 17 cm long. A tube resonates. A uniform tube of that length, closed at the folds and open at the lips, resonates near 500, 1500 and 2500 Hz, which is roughly the neutral vowel in "about". Those resonances are the <span class="e">formants</span>, named F1, F2, F3 from the bottom. Your jaw, tongue and lips change the tube's shape, and that moves the formants. A vowel is nothing more than a set of formant frequencies.</p>
+    <p>In synth terms: a saw into a few band-pass filters in parallel. A vowel is one setting of those filters; speech is that setting changing about fifty times a second.</p>
+  </div>
+  <div class="bench" id="benchA">
+    <div class="cols">
+      <div style="display:grid;gap:8px;min-width:0">
+        <canvas id="pad" style="height:270px" aria-label="Vowel chart: drag to set the first two formants"></canvas>
+        <div class="caption">The vowel chart, laid out the way phoneticians draw it, which is roughly a map of your mouth: tongue forward on the left, jaw open at the bottom. Drag anywhere.</div>
+      </div>
+      <div style="display:grid;gap:8px;min-width:0">
+        <canvas id="specA" style="height:270px" aria-label="Spectrum of the synthesized vowel"></canvas>
+        <div class="legend"><span class="lc">source harmonics</span><span class="le">filter (vocal tract)</span><span class="lv">what comes out</span></div>
+      </div>
+    </div>
+    <div class="vowels" id="vowelsA" aria-label="Vowels"></div>
+    <div class="row">
+      <button class="primary" id="playA">Play</button>
+      <button id="glideA" aria-pressed="false">Glide through vowels</button>
+      <div class="seg" role="radiogroup" aria-label="Source">
+        <label class="pill"><input type="radio" name="srcA" value="buzz" checked><span>Buzz (vocal folds)</span></label>
+        <label class="pill"><input type="radio" name="srcA" value="breath"><span>Breath (whisper)</span></label>
+      </div>
+      <div class="ctl"><label for="pitchA">Pitch <output id="pitchAOut"></output></label><input id="pitchA" type="range" min="0" max="1000" value="300"></div>
+    </div>
+  </div>
+  <div class="try">
+    <strong>Try this.</strong>
+    <ul>
+      <li>Hold a vowel and sweep Pitch. The <span class="e">purple</span> filter curve stays put while the harmonics slide underneath it. Pitch and vowel are independent. That independence is what makes a vocoder possible.</li>
+      <li>Hold a pitch and drag the dot. The harmonics stay where they are; only their heights change. You hear a different vowel at the same note.</li>
+      <li>Two numbers are enough to tell most vowels apart. F1 rises as the jaw opens ("heed" to "had"). F2 rises as the tongue moves forward ("who'd" to "heed").</li>
+      <li>Set Pitch near 600 Hz on "heed". The harmonics are so far apart that they barely touch the formants, and the vowel gets vague. This is why sopranos' high notes are hard to understand, and it matters again in lesson 6.</li>
+    </ul>
+  </div>
+  <div class="prose">
+    <p>The smooth purple curve has a name you will see everywhere: the <strong>spectral envelope</strong>. The source puts energy only at the harmonics, so you only ever hear the envelope at those points. The source decides <em>where</em> the energy is; the envelope decides <em>how much</em> each harmonic gets.</p>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="lesson" id="breath">
+  <header><div class="eyebrow">Lesson 2</div><h2>Breath and consonants</h2></header>
+  <div class="prose">
+    <p>Switch the demo above to <strong>Breath</strong>. Now the source is hiss: when you whisper, your vocal folds stop vibrating and air rushing through them makes noise. The tube still shapes it, so the vowel survives, but there is no pitch, because noise has no harmonics. That is exactly what the <strong>🩵 whisper</strong> zone does: it keeps your envelope and swaps the source for noise.</p>
+    <p>Consonants are where noise matters most. Fricatives (s, sh, f) are noise made by forcing air through a narrow gap somewhere in the mouth. Plosives (p, t, k) are a full closure then a burst. Phoneticians sort every sound by whether the folds are buzzing: <strong>voiced</strong> (vowels, z, v, m) or <strong>unvoiced</strong> (s, f, t, h). "z" is "s" with the buzz switched on.</p>
+  </div>
+  <aside class="note">
+    <div class="eyebrow">In vox-warpuli</div>
+    <p>A vocoder has to decide, every frame, whether the voice is voiced, because an "s" played through a saw comes out as a buzzy lisp. The decision comes from the <strong>zero-crossing rate</strong>: hiss crosses zero thousands of times a second, a vowel only a few hundred. Frames that look unvoiced blend the carrier towards noise, so consonants stay crisp whatever the carrier is.</p>
+  </aside>
+</section>
+
+<!-- 3 -->
+<section class="lesson" id="spectrogram">
+  <header><div class="eyebrow">Lesson 3</div><h2>Speech moves: reading a spectrogram</h2></header>
+  <div class="prose">
+    <p>A vowel chart is a snapshot. Real speech glides from one shape to the next, and the tool for seeing that is a <strong>spectrogram</strong>: time runs left to right, frequency runs up, and darker means more energy. It is a stack of spectra like the one in lesson 1, one every few milliseconds, turned on its side.</p>
+    <p>Below is the test voice that every later demo uses. The default is a crude formant-synthesis talker, built from the same source-and-filter model you just played with, saying "I see you… hello". You can switch to a sung vowel exercise or load a recording of your own.</p>
+  </div>
+  <div class="bench">
+    <div class="row">
+      <div class="seg" role="radiogroup" aria-label="Test voice">
+        <label class="pill"><input type="radio" name="voice" value="talker" checked><span>Talker</span></label>
+        <label class="pill"><input type="radio" name="voice" value="singer"><span>Singer</span></label>
+        <label class="pill"><input type="radio" name="voice" value="file"><span>Your file…</span></label>
+      </div>
+      <input type="file" id="fileIn" accept="audio/*,.wav" hidden>
+      <button class="primary" id="playVoice">Play voice</button>
+      <span class="status" id="voiceStatus"></span>
+    </div>
+    <canvas id="specVoice" style="height:240px" aria-label="Spectrogram of the test voice"></canvas>
+    <div class="caption">Spectrogram of the test voice, 0 to 5 kHz. A file is mixed to mono, resampled to 16 kHz and cut at 30 seconds; it never leaves your browser.</div>
+  </div>
+  <div class="try">
+    <strong>How to read it.</strong>
+    <ul>
+      <li>Fine horizontal stripes are the <span class="c">harmonics</span>. Where they rise and fall together, the pitch is moving.</li>
+      <li>The darker bands they pass through are the <span class="e">formants</span>. Watch F2 swoop up from "I" into "see" and down again into "you".</li>
+      <li>The fuzzy patch without stripes, high up, is the "s": noise, unvoiced, no harmonics.</li>
+    </ul>
+  </div>
+  <aside class="note">
+    <div class="eyebrow">In vox-warpuli</div>
+    <p>An analysis has to chop the voice into <strong>frames</strong> and pretend each one is steady. Every 8 ms (the <strong>hop</strong>), vox-warpuli takes the last 24 ms of voice (the <strong>window</strong>: 768 samples at 32 kHz) and analyzes it. 24 ms is long enough to hold a few pitch periods and short enough that the mouth has barely moved.</p>
+    <p>A new window starts every 8 ms and each lasts 24, so the windows overlap and every sample is analyzed three times. Each window is also tapered (a Hann window): samples near its edges count for less than those in the middle. A hard-edged slice would add false high frequencies at the cut, and a loud syllable would jump into the analysis the moment it entered a window.</p>
+    <p>Between frames the filter glides, so you never hear the steps. The cost is latency: the envelope reaches the output two hops after the window ends.</p>
+  </aside>
+  <div class="bench diagram" aria-label="Overlapping analysis windows">
+    <svg viewBox="0 0 720 262" role="img" aria-label="Five analysis windows, each 24 ms long and starting 8 ms apart, under a voice waveform; one sample falls in three of them.">
+      <text class="small" x="4" y="48">voice</text>
+      <path class="wave" d="M70.0,52.0 L71.1,34.0 L72.2,30.9 L73.4,37.7 L74.5,43.7 L75.6,44.2 L76.8,43.4 L77.9,46.8 L79.0,54.5 L80.1,61.4 L81.2,63.2 L82.4,60.3 L83.5,56.4 L84.6,54.0 L85.8,53.0 L86.9,51.6 L88.0,49.3 L89.1,47.2 L90.2,46.8 L91.4,48.2 L92.5,50.3 L93.6,52.0 L94.8,52.9 L95.9,53.4 L97.0,53.9 L98.1,54.3 L99.2,54.1 L100.4,53.4 L101.5,52.4 L102.6,51.5 L103.8,51.1 L104.9,50.9 L106.0,50.9 L107.1,51.0 L108.2,51.3 L109.4,51.6 L110.5,52.1 L111.6,52.5 L112.8,52.6 L113.9,52.6 L115.0,52.5 L116.1,52.4 L117.2,52.2 L118.4,52.0 L119.5,51.8 L120.6,51.7 L121.8,51.7 L122.9,51.7 L124.0,51.8 L125.1,51.9 L126.2,52.0 L127.4,52.1 L128.5,52.1 L129.6,52.2 L130.8,52.2 L131.9,52.1 L133.0,52.1 L134.1,52.0 L135.2,52.0 L136.4,51.9 L137.5,51.9 L138.6,51.9 L139.8,51.9 L140.9,52.0 L142.0,52.0 L143.1,52.0 L144.2,34.0 L145.4,30.9 L146.5,37.8 L147.6,43.7 L148.8,44.2 L149.9,43.4 L151.0,46.8 L152.1,54.5 L153.2,61.3 L154.4,63.2 L155.5,60.3 L156.6,56.4 L157.8,54.0 L158.9,53.0 L160.0,51.6 L161.1,49.3 L162.2,47.3 L163.4,46.8 L164.5,48.2 L165.6,50.3 L166.8,52.0 L167.9,52.9 L169.0,53.4 L170.1,53.9 L171.2,54.3 L172.4,54.1 L173.5,53.4 L174.6,52.4 L175.8,51.5 L176.9,51.1 L178.0,50.9 L179.1,50.9 L180.2,51.0 L181.4,51.3 L182.5,51.6 L183.6,52.1 L184.8,52.5 L185.9,52.6 L187.0,52.6 L188.1,52.5 L189.2,52.4 L190.4,52.2 L191.5,52.0 L192.6,51.8 L193.8,51.7 L194.9,51.7 L196.0,51.7 L197.1,51.8 L198.2,51.9 L199.4,52.0 L200.5,52.1 L201.6,52.1 L202.8,52.2 L203.9,52.2 L205.0,52.1 L206.1,52.1 L207.2,52.0 L208.4,52.0 L209.5,51.9 L210.6,51.9 L211.8,51.9 L212.9,51.9 L214.0,52.0 L215.1,52.0 L216.2,52.0 L217.4,34.0 L218.5,30.9 L219.6,37.8 L220.8,43.7 L221.9,44.2 L223.0,43.4 L224.1,46.8 L225.2,54.5 L226.4,61.3 L227.5,63.2 L228.6,60.3 L229.8,56.4 L230.9,54.0 L232.0,53.0 L233.1,51.6 L234.2,49.3 L235.4,47.3 L236.5,46.8 L237.6,48.2 L238.8,50.3 L239.9,52.0 L241.0,52.9 L242.1,53.4 L243.2,53.9 L244.4,54.3 L245.5,54.1 L246.6,53.4 L247.8,52.4 L248.9,51.5 L250.0,51.1 L251.1,50.9 L252.2,50.9 L253.4,51.0 L254.5,51.3 L255.6,51.6 L256.8,52.1 L257.9,52.5 L259.0,52.6 L260.1,52.6 L261.2,52.5 L262.4,52.4 L263.5,52.2 L264.6,52.0 L265.8,51.8 L266.9,51.7 L268.0,51.7 L269.1,51.7 L270.2,51.8 L271.4,51.9 L272.5,52.0 L273.6,52.1 L274.8,52.1 L275.9,52.2 L277.0,52.2 L278.1,52.1 L279.2,52.1 L280.4,52.0 L281.5,52.0 L282.6,51.9 L283.8,51.9 L284.9,51.9 L286.0,51.9 L287.1,52.0 L288.2,52.0 L289.4,52.0 L290.5,34.0 L291.6,30.9 L292.8,37.8 L293.9,43.7 L295.0,44.2 L296.1,43.4 L297.2,46.8 L298.4,54.5 L299.5,61.3 L300.6,63.2 L301.8,60.3 L302.9,56.4 L304.0,54.0 L305.1,53.0 L306.2,51.6 L307.4,49.3 L308.5,47.3 L309.6,46.8 L310.8,48.2 L311.9,50.3 L313.0,52.0 L314.1,52.9 L315.2,53.4 L316.4,53.9 L317.5,54.3 L318.6,54.1 L319.8,53.4 L320.9,52.4 L322.0,51.5 L323.1,51.1 L324.2,50.9 L325.4,50.9 L326.5,51.0 L327.6,51.3 L328.8,51.6 L329.9,52.1 L331.0,52.5 L332.1,52.6 L333.2,52.6 L334.4,52.5 L335.5,52.4 L336.6,52.2 L337.8,52.0 L338.9,51.8 L340.0,51.7 L341.1,51.7 L342.2,51.7 L343.4,51.8 L344.5,51.9 L345.6,52.0 L346.8,52.1 L347.9,52.1 L349.0,52.2 L350.1,52.2 L351.2,52.1 L352.4,52.1 L353.5,52.0 L354.6,52.0 L355.8,51.9 L356.9,51.9 L358.0,51.9 L359.1,51.9 L360.2,52.0 L361.4,52.0 L362.5,52.0 L363.6,34.0 L364.8,30.9 L365.9,37.8 L367.0,43.7 L368.1,44.2 L369.2,43.4 L370.4,46.8 L371.5,54.5 L372.6,61.3 L373.8,63.2 L374.9,60.3 L376.0,56.4 L377.1,54.0 L378.2,53.0 L379.4,51.6 L380.5,49.3 L381.6,47.3 L382.8,46.8 L383.9,48.2 L385.0,50.3 L386.1,52.0 L387.2,52.9 L388.4,53.4 L389.5,53.9 L390.6,54.3 L391.8,54.1 L392.9,53.4 L394.0,52.4 L395.1,51.5 L396.2,51.1 L397.4,50.9 L398.5,50.9 L399.6,51.0 L400.8,51.3 L401.9,51.6 L403.0,52.1 L404.1,52.5 L405.2,52.6 L406.4,52.6 L407.5,52.5 L408.6,52.4 L409.8,52.2 L410.9,52.0 L412.0,51.8 L413.1,51.7 L414.2,51.7 L415.4,51.7 L416.5,51.8 L417.6,51.9 L418.8,52.0 L419.9,52.1 L421.0,52.1 L422.1,52.2 L423.2,52.2 L424.4,52.1 L425.5,52.1 L426.6,52.0 L427.8,52.0 L428.9,51.9 L430.0,51.9 L431.1,51.9 L432.2,51.9 L433.4,52.0 L434.5,52.0 L435.6,52.0 L436.8,34.0 L437.9,30.9 L439.0,37.8 L440.1,43.7 L441.2,44.2 L442.4,43.4 L443.5,46.8 L444.6,54.5 L445.8,61.3 L446.9,63.2 L448.0,60.3 L449.1,56.4 L450.2,54.0 L451.4,53.0 L452.5,51.6 L453.6,49.3 L454.8,47.3 L455.9,46.8 L457.0,48.2 L458.1,50.3 L459.2,52.0 L460.4,52.9 L461.5,53.4 L462.6,53.9 L463.8,54.3 L464.9,54.1 L466.0,53.4 L467.1,52.4 L468.2,51.5 L469.4,51.1 L470.5,50.9 L471.6,50.9 L472.8,51.0 L473.9,51.3 L475.0,51.6 L476.1,52.1 L477.2,52.5 L478.4,52.6 L479.5,52.6 L480.6,52.5 L481.8,52.4 L482.9,52.2 L484.0,52.0 L485.1,51.8 L486.2,51.7 L487.4,51.7 L488.5,51.7 L489.6,51.8 L490.8,51.9 L491.9,52.0 L493.0,52.1 L494.1,52.1 L495.2,52.2 L496.4,52.2 L497.5,52.1 L498.6,52.1 L499.8,52.0 L500.9,52.0 L502.0,51.9 L503.1,51.9 L504.2,51.9 L505.4,51.9 L506.5,52.0 L507.6,52.0 L508.8,52.0 L509.9,34.0 L511.0,30.9 L512.1,37.8 L513.2,43.7 L514.4,44.2 L515.5,43.4 L516.6,46.8 L517.8,54.5 L518.9,61.3 L520.0,63.2 L521.1,60.3 L522.2,56.4 L523.4,54.0 L524.5,53.0 L525.6,51.6 L526.8,49.3 L527.9,47.3 L529.0,46.8 L530.1,48.2 L531.2,50.3 L532.4,52.0 L533.5,52.9 L534.6,53.4 L535.8,53.9 L536.9,54.3 L538.0,54.1 L539.1,53.4 L540.2,52.4 L541.4,51.5 L542.5,51.1 L543.6,50.9 L544.8,50.9 L545.9,51.0 L547.0,51.3 L548.1,51.6 L549.2,52.1 L550.4,52.5 L551.5,52.6 L552.6,52.6 L553.8,52.5 L554.9,52.4 L556.0,52.2 L557.1,52.0 L558.2,51.8 L559.4,51.7 L560.5,51.7 L561.6,51.7 L562.8,51.8 L563.9,51.9 L565.0,52.0 L566.1,52.1 L567.2,52.1 L568.4,52.2 L569.5,52.2 L570.6,52.1 L571.8,52.1 L572.9,52.0 L574.0,52.0 L575.1,51.9 L576.2,51.9 L577.4,51.9 L578.5,51.9 L579.6,52.0 L580.8,52.0 L581.9,52.0 L583.0,34.0 L584.1,30.9 L585.2,37.8 L586.4,43.7 L587.5,44.2 L588.6,43.4 L589.8,46.8 L590.9,54.5 L592.0,61.3 L593.1,63.2 L594.2,60.3 L595.4,56.4 L596.5,54.0 L597.6,53.0 L598.8,51.6 L599.9,49.3 L601.0,47.3 L602.1,46.8 L603.2,48.2 L604.4,50.3 L605.5,52.0 L606.6,52.9 L607.8,53.4 L608.9,53.9 L610.0,54.3 L611.1,54.1 L612.2,53.4 L613.4,52.4 L614.5,51.5 L615.6,51.1 L616.8,50.9 L617.9,50.9 L619.0,51.0 L620.1,51.3 L621.2,51.6 L622.4,52.1 L623.5,52.5 L624.6,52.6 L625.8,52.6 L626.9,52.5 L628.0,52.4 L629.1,52.2 L630.2,52.0 L631.4,51.8 L632.5,51.7 L633.6,51.7 L634.8,51.7 L635.9,51.8 L637.0,51.9 L638.1,52.0 L639.2,52.1 L640.4,52.1 L641.5,52.2 L642.6,52.2 L643.8,52.1 L644.9,52.1 L646.0,52.0 L647.1,52.0 L648.2,51.9 L649.4,51.9 L650.5,51.9 L651.6,51.9 L652.8,52.0 L653.9,52.0 L655.0,52.0 L656.1,34.0 L657.2,30.9 L658.4,37.8 L659.5,43.7 L660.6,44.2 L661.8,43.4 L662.9,46.8 L664.0,54.5 L665.1,61.3 L666.2,63.2 L667.4,60.3 L668.5,56.4 L669.6,54.0 L670.8,53.0 L671.9,51.6 L673.0,49.3 L674.1,47.3 L675.2,46.8 L676.4,48.2 L677.5,50.3 L678.6,52.0 L679.8,52.9 L680.9,53.4 L682.0,53.9 L683.1,54.3 L684.2,54.1 L685.4,53.4 L686.5,52.4 L687.6,51.5 L688.8,51.1 L689.9,50.9 L691.0,50.9 L692.1,51.0 L693.2,51.3 L694.4,51.6 L695.5,52.1 L696.6,52.5 L697.8,52.6 L698.9,52.6 L700.0,52.5"/>
+      <path class="win" d="M70.0,118 L70.0,118.0 L75.6,117.9 L81.2,117.7 L86.9,117.3 L92.5,116.8 L98.1,116.1 L103.8,115.4 L109.4,114.5 L115.0,113.5 L120.6,112.4 L126.2,111.3 L131.9,110.2 L137.5,109.0 L143.1,107.8 L148.8,106.7 L154.4,105.6 L160.0,104.5 L165.6,103.5 L171.2,102.6 L176.9,101.9 L182.5,101.2 L188.1,100.7 L193.8,100.3 L199.4,100.1 L205.0,100.0 L210.6,100.1 L216.2,100.3 L221.9,100.7 L227.5,101.2 L233.1,101.9 L238.8,102.6 L244.4,103.5 L250.0,104.5 L255.6,105.6 L261.2,106.7 L266.9,107.8 L272.5,109.0 L278.1,110.2 L283.8,111.3 L289.4,112.4 L295.0,113.5 L300.6,114.5 L306.2,115.4 L311.9,116.1 L317.5,116.8 L323.1,117.3 L328.8,117.7 L334.4,117.9 L340.0,118.0 Z"/><circle class="dot" cx="340.0" cy="118" r="3.5"/><text class="small" x="4" y="115">frame 1</text><path class="win" d="M160.0,142 L160.0,142.0 L165.6,141.9 L171.2,141.7 L176.9,141.3 L182.5,140.8 L188.1,140.1 L193.8,139.4 L199.4,138.5 L205.0,137.5 L210.6,136.4 L216.2,135.3 L221.9,134.2 L227.5,133.0 L233.1,131.8 L238.8,130.7 L244.4,129.6 L250.0,128.5 L255.6,127.5 L261.2,126.6 L266.9,125.9 L272.5,125.2 L278.1,124.7 L283.8,124.3 L289.4,124.1 L295.0,124.0 L300.6,124.1 L306.2,124.3 L311.9,124.7 L317.5,125.2 L323.1,125.9 L328.8,126.6 L334.4,127.5 L340.0,128.5 L345.6,129.6 L351.2,130.7 L356.9,131.8 L362.5,133.0 L368.1,134.2 L373.8,135.3 L379.4,136.4 L385.0,137.5 L390.6,138.5 L396.2,139.4 L401.9,140.1 L407.5,140.8 L413.1,141.3 L418.8,141.7 L424.4,141.9 L430.0,142.0 Z"/><circle class="dot" cx="430.0" cy="142" r="3.5"/><text class="small" x="4" y="139">frame 2</text><path class="win" d="M250.0,166 L250.0,166.0 L255.6,165.9 L261.2,165.7 L266.9,165.3 L272.5,164.8 L278.1,164.1 L283.8,163.4 L289.4,162.5 L295.0,161.5 L300.6,160.4 L306.2,159.3 L311.9,158.2 L317.5,157.0 L323.1,155.8 L328.8,154.7 L334.4,153.6 L340.0,152.5 L345.6,151.5 L351.2,150.6 L356.9,149.9 L362.5,149.2 L368.1,148.7 L373.8,148.3 L379.4,148.1 L385.0,148.0 L390.6,148.1 L396.2,148.3 L401.9,148.7 L407.5,149.2 L413.1,149.9 L418.8,150.6 L424.4,151.5 L430.0,152.5 L435.6,153.6 L441.2,154.7 L446.9,155.8 L452.5,157.0 L458.1,158.2 L463.8,159.3 L469.4,160.4 L475.0,161.5 L480.6,162.5 L486.2,163.4 L491.9,164.1 L497.5,164.8 L503.1,165.3 L508.8,165.7 L514.4,165.9 L520.0,166.0 Z"/><circle class="dot" cx="520.0" cy="166" r="3.5"/><text class="small" x="4" y="163">frame 3</text><path class="win" d="M340.0,190 L340.0,190.0 L345.6,189.9 L351.2,189.7 L356.9,189.3 L362.5,188.8 L368.1,188.1 L373.8,187.4 L379.4,186.5 L385.0,185.5 L390.6,184.4 L396.2,183.3 L401.9,182.2 L407.5,181.0 L413.1,179.8 L418.8,178.7 L424.4,177.6 L430.0,176.5 L435.6,175.5 L441.2,174.6 L446.9,173.9 L452.5,173.2 L458.1,172.7 L463.8,172.3 L469.4,172.1 L475.0,172.0 L480.6,172.1 L486.2,172.3 L491.9,172.7 L497.5,173.2 L503.1,173.9 L508.8,174.6 L514.4,175.5 L520.0,176.5 L525.6,177.6 L531.2,178.7 L536.9,179.8 L542.5,181.0 L548.1,182.2 L553.8,183.3 L559.4,184.4 L565.0,185.5 L570.6,186.5 L576.2,187.4 L581.9,188.1 L587.5,188.8 L593.1,189.3 L598.8,189.7 L604.4,189.9 L610.0,190.0 Z"/><circle class="dot" cx="610.0" cy="190" r="3.5"/><text class="small" x="4" y="187">frame 4</text><path class="win" d="M430.0,214 L430.0,214.0 L435.6,213.9 L441.2,213.7 L446.9,213.3 L452.5,212.8 L458.1,212.1 L463.8,211.4 L469.4,210.5 L475.0,209.5 L480.6,208.4 L486.2,207.3 L491.9,206.2 L497.5,205.0 L503.1,203.8 L508.8,202.7 L514.4,201.6 L520.0,200.5 L525.6,199.5 L531.2,198.6 L536.9,197.9 L542.5,197.2 L548.1,196.7 L553.8,196.3 L559.4,196.1 L565.0,196.0 L570.6,196.1 L576.2,196.3 L581.9,196.7 L587.5,197.2 L593.1,197.9 L598.8,198.6 L604.4,199.5 L610.0,200.5 L615.6,201.6 L621.2,202.7 L626.9,203.8 L632.5,205.0 L638.1,206.2 L643.8,207.3 L649.4,208.4 L655.0,209.5 L660.6,210.5 L666.2,211.4 L671.9,212.1 L677.5,212.8 L683.1,213.3 L688.8,213.7 L694.4,213.9 L700.0,214.0 Z"/><circle class="dot" cx="700.0" cy="214" r="3.5"/><text class="small" x="4" y="211">frame 5</text>
+      <line class="axis" x1="70" y1="236" x2="700" y2="236"/>
+      <line class="axis" x1="70.0" y1="236" x2="70.0" y2="242"/><text class="small" x="70.0" y="256" text-anchor="middle">0 ms</text><line class="axis" x1="160.0" y1="236" x2="160.0" y2="242"/><text class="small" x="160.0" y="256" text-anchor="middle">8 ms</text><line class="axis" x1="250.0" y1="236" x2="250.0" y2="242"/><text class="small" x="250.0" y="256" text-anchor="middle">16 ms</text><line class="axis" x1="340.0" y1="236" x2="340.0" y2="242"/><text class="small" x="340.0" y="256" text-anchor="middle">24 ms</text><line class="axis" x1="430.0" y1="236" x2="430.0" y2="242"/><text class="small" x="430.0" y="256" text-anchor="middle">32 ms</text><line class="axis" x1="520.0" y1="236" x2="520.0" y2="242"/><text class="small" x="520.0" y="256" text-anchor="middle">40 ms</text><line class="axis" x1="610.0" y1="236" x2="610.0" y2="242"/><text class="small" x="610.0" y="256" text-anchor="middle">48 ms</text><line class="axis" x1="700.0" y1="236" x2="700.0" y2="242"/><text class="small" x="700.0" y="256" text-anchor="middle">56 ms</text>
+      <line class="mark" x1="385.0" y1="14" x2="385.0" y2="236"/>
+      <text class="small" x="391.0" y="14">one sample, in three windows</text>
+    </svg>
+  </div>
+  <div class="caption">Five consecutive analysis windows over 56 ms of voice. Each is 24 ms long, starts 8 ms after the one before, and is analyzed when it ends (the dot). The dashed line is one sample: near the end of frame 2's window, in the middle of frame 3's, near the start of frame 4's. The hump is the taper: how much each sample counts.</div>
+</section>
+
+<!-- 4 -->
+<section class="lesson" id="vocoder">
+  <header><div class="eyebrow">Lesson 4</div><h2>The vocoder trick</h2></header>
+  <div class="prose">
+    <p>If a voice really is a source times a filter, you can take the two apart and recombine them with other things. A vocoder does it like this:</p>
+  </div>
+  <div class="bench diagram" aria-label="Vocoder signal flow">
+    <svg viewBox="0 0 860 250" role="img" aria-label="The voice is analyzed for its envelope; the carrier is flattened; the carrier is filtered by the voice's envelope.">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="vbox" x="10" y="22" width="190" height="66" rx="8"/>
+      <text x="24" y="48" style="font-weight:600;fill:var(--voice)">Modulator: your voice</text>
+      <text class="small" x="24" y="70">Warps input 2</text>
+      <rect class="ebox" x="260" y="22" width="230" height="66" rx="8"/>
+      <text x="274" y="48" style="font-weight:600;fill:var(--env)">Measure the envelope</text>
+      <text class="small" x="274" y="70">every 8 ms: LPC or a filter bank</text>
+      <rect class="cbox" x="10" y="160" width="190" height="66" rx="8"/>
+      <text x="24" y="186" style="font-weight:600;fill:var(--carrier)">Carrier: any sound</text>
+      <text class="small" x="24" y="208">input 1, or saw, swarm, noise, FM</text>
+      <rect class="cbox" x="260" y="160" width="230" height="66" rx="8"/>
+      <text x="274" y="186" style="font-weight:600;fill:var(--carrier)">Flatten it (whiten)</text>
+      <text class="small" x="274" y="208">remove its own envelope, keep its pitch</text>
+      <rect class="ebox" x="560" y="90" width="170" height="70" rx="8"/>
+      <text x="574" y="117" style="font-weight:600">Filter the carrier</text>
+      <text class="small" x="574" y="139">with the voice's envelope</text>
+      <rect x="770" y="100" width="80" height="50" rx="8"/>
+      <text x="790" y="130" style="font-weight:600">Out</text>
+      <path class="arrow" d="M200,55 L256,55" marker-end="url(#ah)"/>
+      <path class="arrow" d="M200,193 L256,193" marker-end="url(#ah)"/>
+      <path class="arrow" d="M490,55 C530,55 520,112 556,112" marker-end="url(#ah)"/>
+      <path class="arrow" d="M490,193 C530,193 520,140 556,140" marker-end="url(#ah)"/>
+      <path class="arrow" d="M730,125 L766,125" marker-end="url(#ah)"/>
+      <text class="small" x="505" y="40">the words</text>
+      <text class="small" x="505" y="222">the pitch and timbre</text>
+    </svg>
+  </div>
+  <div class="prose">
+    <p>The voice's own source is thrown away. That has three consequences you can hear on the module:</p>
+    <ul>
+      <li><strong>All pitch comes from the carrier.</strong> Sing flat and the output stays in tune, because your pitch never reaches it. If you want the output to follow your pitch, something has to measure it and tune the carrier (lesson 7, the follow switch).</li>
+      <li><strong>The carrier has to have energy where the formants are.</strong> A sine has one harmonic, so there is nothing for the envelope to shape and the words vanish. This is why the Warps manual asks for harmonically rich carriers, and why a swarm of saws sounds fuller than one.</li>
+      <li><strong>The carrier's own colour gets in the way.</strong> A saw is loud at the bottom and quiet at the top. Played straight through the voice's envelope, every vowel would come out dull. So the carrier is <strong>whitened</strong> first: its own envelope is measured and divided out, leaving a flat spectrum with the carrier's harmonics intact.</li>
+    </ul>
+    <p>There are two classic ways to measure the envelope. The next two lessons cover them; vox-warpuli uses both.</p>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="lesson" id="filter-bank">
+  <header><div class="eyebrow">Lesson 5</div><h2>Filter-bank vocoder: a row of VCAs</h2></header>
+  <div class="prose">
+    <p>The original vocoder, Homer Dudley's from 1939, is the one most synth people picture. Split the voice into N frequency bands with band-pass filters. Put an envelope follower on each band. Split the carrier into the same N bands, run each through a VCA driven by the matching follower, and sum. That is the whole design: N filters, N envelope followers, N VCAs, twice over.</p>
+    <p>The band levels are a staircase approximation of the spectral envelope. Here is the same steady vowel as lesson 1, analyzed by a bank of N bands:</p>
+  </div>
+  <div class="bench">
+    <canvas id="specBank" style="height:260px" aria-label="Filter-bank estimate of a vowel's envelope"></canvas>
+    <div class="legend"><span class="lc">spectrum of one 24 ms frame</span><span class="li dash">true envelope</span><span class="le">band levels</span></div>
+    <div class="row">
+      <label class="ctl" style="flex:0 1 auto;min-width:0"><span class="caption">Vowel</span><select id="vowelBank"></select></label>
+      <div class="ctl"><label for="pitchBank">Pitch <output id="pitchBankOut"></output></label><input id="pitchBank" type="range" min="0" max="1000" value="300"></div>
+      <div class="ctl"><label for="bands">Bands <output id="bandsOut"></output></label><input id="bands" type="range" min="3" max="48" value="12"></div>
+    </div>
+    <div class="caption">Curves are lined up vertically; only their shapes matter. Bands run from 100 Hz to 5 kHz, evenly spaced in octaves.</div>
+  </div>
+  <div class="try">
+    <strong>Try this.</strong>
+    <ul>
+      <li>At 4 to 6 bands the vowel is mush. Around 10 to 20 the staircase follows the formants, which is where classic hardware vocoders sit (stock Warps uses 20).</li>
+      <li>Push past 30 bands at a low pitch. The bottom bands get narrower than the gap between harmonics, so some bands land on a harmonic and some fall between two. The staircase starts tracing the harmonics instead of the envelope. More bands is not always better.</li>
+    </ul>
+  </div>
+  <div class="prose">
+    <p>The envelope followers are the other half of the sound. Their <strong>release</strong> sets how fast a band can fall. A short release follows the mouth closely but also ripples at the voice's own pitch, and that ripple amplitude-modulates the carrier: a buzz or an insect-like whine. A long release smears syllables into each other: a reverb-like wash.</p>
+  </div>
+  <aside class="note">
+    <div class="eyebrow">In vox-warpuli</div>
+    <p><strong>🟧 channel vocoder</strong> is stock Warps' 20-band bank, ported to 32 kHz. At a fast release it buzzed with exactly that pitch ripple; two 30 Hz one-pole smoothers on each envelope cure it. Its formant shift moves the band levels across the bank, three bands per octave, up to an octave either way, instead of resampling the voice.</p>
+  </aside>
+</section>
+
+<!-- 6 -->
+<section class="lesson" id="lpc">
+  <header><div class="eyebrow">Lesson 6</div><h2>Linear prediction: guessing the next sample</h2></header>
+  <div class="prose">
+    <p>The second method is cleverer and is the engine of most of vox-warpuli. It starts from a property of resonant filters: they ring. Ping a resonator and every output sample after that is almost exactly a fixed weighted sum of the previous few. So <strong>linear prediction</strong> (LPC, linear predictive coding) asks: what weights would best predict each sample of this frame of voice from the <em>p</em> samples before it?</p>
+    <p>Those weights are the filter. Turned around, they form an all-pole filter whose resonances match the frame's formants. Whatever the weights cannot predict is the <strong>residual</strong> (also called the prediction error, or the excitation): mostly the sudden kicks of the vocal folds, which no amount of ringing could have seen coming. One calculation splits the voice into <span class="e">filter</span> and <span class="c">source</span>. Solving for the weights is fast: compute the frame's autocorrelation, then run the Levinson-Durbin recursion.</p>
+    <p><em>p</em> is the <strong>order</strong>. Each pair of weights buys one resonance, so order 10 can draw five peaks.</p>
+  </div>
+  <div class="bench">
+    <div class="cols">
+      <div style="display:grid;gap:8px;min-width:0">
+        <canvas id="specLpc" style="height:260px" aria-label="LPC envelope fitted to a vowel"></canvas>
+        <div class="legend"><span class="lc">spectrum of one frame</span><span class="li dash">true envelope</span><span class="le">LPC envelope</span></div>
+      </div>
+      <div style="display:grid;gap:8px;min-width:0">
+        <canvas id="zplane" style="height:260px" aria-label="Poles of the LPC filter"></canvas>
+        <div class="caption">The filter's poles. Angle is frequency (0 Hz at the right, 8 kHz at the left); closer to the circle means a sharper resonance. Filled poles are narrow enough to count as formants.</div>
+      </div>
+    </div>
+    <div class="row">
+      <label class="ctl" style="flex:0 1 auto;min-width:0"><span class="caption">Vowel</span><select id="vowelLpc"></select></label>
+      <div class="ctl"><label for="pitchLpc">Pitch <output id="pitchLpcOut"></output></label><input id="pitchLpc" type="range" min="0" max="1000" value="300"></div>
+      <div class="ctl"><label for="order">Order <output id="orderOut"></output></label><input id="order" type="range" min="2" max="48" value="10"></div>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="preemph" checked>Pre-emphasis</label>
+      <label class="check"><input type="checkbox" id="lagwin">80 Hz lag window</label>
+      <span class="status" id="lpcReadout"></span>
+    </div>
+    <canvas id="resid" style="height:150px" aria-label="Frame waveform and its residual"></canvas>
+    <div class="legend"><span class="lv">the frame (what was analyzed)</span><span class="lc">the residual: what the prediction missed</span></div>
+  </div>
+  <div class="try">
+    <strong>Try this.</strong>
+    <ul>
+      <li>Order 2 to 4: one or two broad humps. Order 4 is what vox-warpuli uses to whiten a carrier: enough to remove a saw's overall tilt, too coarse to touch its harmonics.</li>
+      <li>Order 10: the formants appear. This is the Speak &amp; Spell's order, and the order the <strong>⬜ formant filter</strong> analyzes at to find F1 and F2.</li>
+      <li>Order 40 with the lag window off, at a pitch around 300 Hz: the fit starts wrapping individual harmonics with poles. That turns the vowel into a fixed chord that fights the carrier. Turn the <strong>lag window</strong> on: it blurs the fit just enough that it follows the formants again. The main vocoder always uses it.</li>
+      <li>Turn <strong>pre-emphasis</strong> off at low order. A voice falls off at about 6 dB per octave, and without help the fit spends its few poles on that slope. Pre-emphasis is a gentle high-boost (<code>y = x − 0.95·x[n−1]</code>) applied before analysis so the poles go to the formants. The output gets the matching high cut, de-emphasis, which puts the slope back.</li>
+      <li>Watch the residual. With a good fit it collapses to a row of spikes, one per glottal pulse, with the ringing gone. That flat, spiky signal is the voice's source.</li>
+    </ul>
+  </div>
+  <div class="prose">
+    <h3>What one analysis produces</h3>
+    <p>Every hop, the main vocoder analyzes one window and keeps the result as a <strong>frame</strong>. A frame holds:</p>
+    <ul>
+      <li><strong>40 reflection coefficients.</strong> Together they are one filter, whose response is a smooth curve across the whole spectrum, 0 to 16 kHz. The purple curve in the demo above is one of these, at this page's lower order and sample rate.</li>
+      <li><strong>A gain</strong> (the prediction error's level) and the window's level: how loud the voice was.</li>
+      <li><strong>An unvoiced amount</strong>, 0 to 1, from the zero-crossing rate: how much the window was hiss rather than buzz.</li>
+    </ul>
+    <p>No formant frequencies are in that list. The formants are bumps in the curve: of the up to 20 resonances order 40 can draw, a few land on F1, F2, F3 and above, and the rest shape the slope, the valleys between formants, and the hiss of consonants. The synthesis plays the carrier through the whole curve, never through named formants.</p>
+    <p>Other parts of vox-warpuli analyze the same hop differently. The <strong>⬜ formant filter</strong> is the only one that names formants: it runs a second, coarser analysis (order 10 at 8 kHz), solves for its poles, and stores two numbers in the frame, F1 and F2. The <strong>🟧 channel vocoder</strong>'s frame is 20 band levels: a staircase instead of a curve. The carrier gets its own order-4 analysis every hop, used only for whitening, and the pitch tracker produces one pitch per hop.</p>
+  </div>
+  <aside class="note">
+    <div class="eyebrow">In vox-warpuli</div>
+    <p>The main vocoder runs order 40 at 32 kHz (this page runs at 16 kHz, so order 20 here is about the same). Rule of thumb: one pole pair per kilohertz of bandwidth, plus a few spare.</p>
+    <p>Between frames, vox-warpuli stores the filter as <strong>reflection coefficients</strong> (<em>k</em>), a lattice form of the same filter. Any set of <em>k</em> values between −1 and +1 is a stable filter, so two frames can be blended halfway and the blend is still stable. That is how the filter glides between hops without blowing up, and why freeze and scan can interpolate frames freely.</p>
+    <p>The <strong>⬜ formant filter</strong> takes this lesson literally: it solves for the poles (the roots of the polynomial, with the Durand-Kerner method), keeps the lowest two narrow ones as F1 and F2, and throws the rest of the envelope away. Two resonators instead of twenty.</p>
+    <p>The <strong>🟦 freeze</strong> voice uses the residual. With the Algorithm knob at either end, vox-warpuli keeps two pitch periods of your residual (one real glottal pulse) as a grain and repeats it at the Level 1 pitch (or the followed pitch). That is your own source, re-pitched, under your own held filter. With input 1 as the carrier, the carrier plays through the held filter instead.</p>
+  </aside>
+</section>
+
+<!-- 7 -->
+<section class="lesson" id="pitch">
+  <header><div class="eyebrow">Lesson 7</div><h2>Pitch tracking: when does it repeat?</h2></header>
+  <div class="prose">
+    <p>The vocoder throws your pitch away, so following it needs a separate measurement. A voiced sound is nearly periodic, so the question becomes: what is the shortest delay at which the waveform lines up with itself?</p>
+    <p>The pitch tracker in vox-warpuli is <strong>YIN</strong> (de Cheveigné and Kawahara, 2002). Take a window of signal, compare it with a copy of itself delayed by every lag from 1 ms to about 17 ms, and measure how different they are. Normalize so that the curve starts at 1, then take the <em>first</em> dip below a threshold (0.12 in vox-warpuli). The lag of that dip is the period; one over it is the pitch.</p>
+  </div>
+  <div class="bench">
+    <canvas id="pitchStrip" style="height:120px" aria-label="Tracked pitch over time; click to pick a frame"></canvas>
+    <div class="ctl"><label for="yinPos">Frame <output id="yinPosOut"></output></label><input id="yinPos" type="range" min="0" max="100" value="20"></div>
+    <div class="cols">
+      <div style="display:grid;gap:8px;min-width:0">
+        <canvas id="yinWave" style="height:170px" aria-label="The window and its delayed copy"></canvas>
+        <div class="legend"><span class="lv">32 ms window</span><span class="lc">the same signal, delayed by the period found</span></div>
+      </div>
+      <div style="display:grid;gap:8px;min-width:0">
+        <canvas id="yinCurve" style="height:170px" aria-label="YIN difference function"></canvas>
+        <div class="legend"><span class="li">normalized difference</span><span class="le dash">threshold 0.12</span><span class="lv">first dip</span></div>
+      </div>
+    </div>
+    <div class="caption">Click the pitch strip or move the slider to pick a frame. The strip's scale runs from 60 to 600 Hz.</div>
+  </div>
+  <div class="try">
+    <strong>Things to notice.</strong>
+    <ul>
+      <li>The difference curve dips at the period and again at twice and three times the period, because a signal that repeats every 8 ms also repeats every 16. "Take the first dip" is what keeps the answer in the right octave.</li>
+      <li>When the first dip is weak, the tracker can skip it and land on the second: an <strong>octave error</strong>. On the module, following the voice, that is heard as popping: the carrier jumps an octave and back. vox-warpuli's fix is hysteresis: once the pitch has been steady for 48 ms, an octave jump has to persist (for up to 128 ms) before the tracker believes it.</li>
+      <li>In unvoiced frames (the "s") and silence there is no dip under the threshold, so the tracker reports nothing and the follow switch holds the last note.</li>
+    </ul>
+  </div>
+  <aside class="note">
+    <div class="eyebrow">In vox-warpuli</div>
+    <p>YIN runs on the voice low-passed at 1 kHz and decimated to 8 kHz, 32 ms window, 60 to 1000 Hz, once per 8 ms hop, which is what this page does too. With the follow switch on, the tracked pitch (plus the Level 1 transpose) tunes the internal carriers and everything else that would otherwise play at the Level 1 pitch.</p>
+  </aside>
+</section>
+
+<!-- 8 -->
+<section class="lesson" id="workbench">
+  <header><div class="eyebrow">Lesson 8</div><h2>Workbench: a vocoder in your browser</h2></header>
+  <div class="prose">
+    <p>Everything so far, assembled. The <strong>LPC vocoder</strong> here is the <strong>🟩 vocoder</strong> in miniature: pre-emphasis, 24 ms windows every 8 ms, the 80 Hz lag window, Levinson-Durbin, a carrier whitened at order 4, a zero-crossing voicing blend, reflection coefficients interpolated across each hop, de-emphasis. The <strong>channel vocoder</strong> is a plain filter bank, deliberately without the 🟧 channel vocoder zone's envelope smoothing, so you can hear the buzz at short release. The test voice is the one picked in lesson 3. To hear the firmware itself, every zone and control, try the <a href="../simulator/">simulator</a>: the module's own code, running in your browser.</p>
+  </div>
+  <div class="bench">
+    <div class="row">
+      <div class="seg" role="radiogroup" aria-label="Method">
+        <label class="pill"><input type="radio" name="method" value="lpc" checked><span>LPC vocoder</span></label>
+        <label class="pill"><input type="radio" name="method" value="channel"><span>Channel vocoder</span></label>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Carrier">
+        <label class="pill"><input type="radio" name="carrier" value="saw" checked><span>Saw</span></label>
+        <label class="pill"><input type="radio" name="carrier" value="swarm"><span>Swarm</span></label>
+        <label class="pill"><input type="radio" name="carrier" value="noise"><span>Noise</span></label>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Carrier pitch">
+        <label class="pill"><input type="radio" name="pmode" value="fixed" checked><span>Fixed note</span></label>
+        <label class="pill"><input type="radio" name="pmode" value="follow"><span>Follow voice</span></label>
+      </div>
+    </div>
+    <div class="row">
+      <div class="ctl" id="noteCtl"><label for="note">Note <output id="noteOut"></output></label><input id="note" type="range" min="33" max="69" value="48"></div>
+      <div class="ctl lpcOnly"><label for="wOrder">Order <output id="wOrderOut"></output></label><input id="wOrder" type="range" min="2" max="40" value="20"></div>
+      <div class="ctl lpcOnly"><label for="shift">Formant shift <output id="shiftOut"></output></label><input id="shift" type="range" min="-100" max="100" value="0"></div>
+      <div class="ctl chOnly" hidden><label for="wBands">Bands <output id="wBandsOut"></output></label><input id="wBands" type="range" min="4" max="40" value="16"></div>
+      <div class="ctl chOnly" hidden><label for="release">Release <output id="releaseOut"></output></label><input id="release" type="range" min="0" max="1000" value="350"></div>
+    </div>
+    <div class="row">
+      <button class="primary" id="playOut">Play vocoded</button>
+      <button id="playDry">Play voice</button>
+      <button id="playCar">Play carrier</button>
+      <span class="status" id="wbStatus"></span>
+    </div>
+    <canvas id="specOut" style="height:240px" aria-label="Spectrogram of the vocoded output"></canvas>
+    <div class="caption">Spectrogram of the output. Every Play is level-matched so comparisons are fair.</div>
+  </div>
+  <div class="try">
+    <strong>Try this.</strong>
+    <ul>
+      <li>Compare the voice's spectrogram (lesson 3) with the output's. The formant bands move the same way; the harmonic stripes are now the carrier's, flat at one note.</li>
+      <li>Switch to <strong>Follow voice</strong>: the stripes bend with the talker's intonation again. That is the follow switch.</li>
+      <li><strong>Noise</strong> carrier: a whisper. <strong>Swarm</strong>: seven drifting, detuned saws. Real vocal folds are never perfectly periodic (the jitter in each cycle broadens every harmonic slightly), which is why one saw sounds synthetic and a swarm sounds closer to a choir: this is 🟪 choir's idea.</li>
+      <li><strong>Formant shift</strong>: slides the whole envelope up or down while the carrier keeps its pitch. Up sounds small and childlike, down sounds huge. On the module it is the Algorithm knob's position inside a zone. How it works is just below.</li>
+      <li>LPC order 4 against 20, at a fixed note: from incomprehensibly digitized to almost natural.</li>
+      <li>Channel vocoder at release under 10 ms: listen for the buzz riding on top. Then 200 ms and up: syllables smear into a wash.</li>
+    </ul>
+  </div>
+  <div class="prose">
+    <h3>How the formant shift works</h3>
+    <p>Every hop, the analysis still takes a window ending at the newest sample, but it changes the spacing of the samples it takes. To shift up an octave it takes every second sample, so its window reaches back twice as far. To shift down an octave it takes a sample every half sample, interpolating between neighbours, so its window reaches back half as far. Either way it then analyzes those samples as if they were ordinary consecutive ones.</p>
+    <p>LPC knows no hertz, only samples per cycle. At this page's 16 kHz, a resonance at 500 Hz rings once every 32 samples. Take every second sample and it completes a cycle every 16 samples of what the analysis sees, which at 16 kHz means 1000 Hz. Every resonance moves by the same ratio, so the whole envelope stretches up an octave with its shape intact. The window's pitch doubles too, but the vocoder throws the voice's pitch away, so only the envelope moves in the output.</p>
+    <p>Nothing falls behind or runs ahead: every hop grabs a fresh window ending at now, and discards it after the analysis. The range is an octave each way. An upward shift is a little blurrier in time, because its window spans twice as much voice.</p>
+  </div>
+</section>
+
+<!-- 9 -->
+<section class="lesson" id="zones">
+  <header><div class="eyebrow">Lesson 9</div><h2>The zones, decoded</h2></header>
+  <div class="prose">
+    <p>Every zone on the Algorithm knob, described in this page's terms: what supplies the <span class="c">source</span> and what supplies the <span class="e">filter</span>. Timbre does something different in each zone; the <a href="../">cheatsheet</a> has those details.</p>
+  </div>
+  <div class="zones">
+    <div class="zone"><h3>🟩 vocoder</h3><dl><dt>Source</dt><dd>The carrier: input 1, or an internal saw, swarm, noise or FM voice; all but the noise and FM whitened at order 4</dd><dt>Filter</dt><dd>Your voice's order-40 LPC envelope, every 8 ms</dd></dl><p>The reference cross-synthesis. Lessons 4 and 6.</p></div>
+    <div class="zone"><h3>🟧 channel vocoder</h3><dl><dt>Source</dt><dd>The carrier, split into 20 bands</dd><dt>Filter</dt><dd>20 envelope followers on your voice, a staircase envelope</dd></dl><p>Coarser, smoother, with the release as a tool. Lesson 5.</p></div>
+    <div class="zone"><h3>🟪 choir</h3><dl><dt>Source</dt><dd>A swarm: up to a couple of dozen detuned, drifting saws plus octaves (with input 1, slowly detuned copies of it)</dd><dt>Filter</dt><dd>The LPC envelope</dd></dl><p>Many slightly-wrong oscillators broaden the harmonics, as a crowd of voices does.</p></div>
+    <div class="zone"><h3>🟨 chords</h3><dl><dt>Source</dt><dd>A chord in just intonation, each note a saw, a swarm, an FM voice, or noise through a comb</dd><dt>Filter</dt><dd>The LPC envelope</dd></dl><p>The vocoder trick with a polyphonic source, so one voice sings a chord.</p></div>
+    <div class="zone"><h3>⬜ formant filter</h3><dl><dt>Source</dt><dd>The carrier</dd><dt>Filter</dt><dd>Only two resonators, at F1 and F2, found from the poles of an order-10 fit at 8 kHz</dd></dl><p>Make the resonators narrow enough and each picks out a single harmonic: overtone singing, the same trick as Tuvan throat singing.</p></div>
+    <div class="zone"><h3>🩵 whisper</h3><dl><dt>Source</dt><dd>Noise</dd><dt>Filter</dt><dd>The LPC envelope</dd></dl><p>Literally a whisper, lesson 2. A comb filter tuned to the pitch can pull a note back out of the noise.</p></div>
+    <div class="zone"><h3>🟦 freeze</h3><dl><dt>Source</dt><dd>One grain of your own residual, repeated at the Level 1 pitch (with input 1, the carrier)</dd><dt>Filter</dt><dd>One held frame</dd></dl><p>The voice's own source and filter, stopped in time and re-pitched. The button's freeze switch is different: in any zone it holds the last 2 s of frames, and the knob scans through them.</p></div>
+  </div>
+  <div class="prose">
+    <p>Two controls cut across the zones. The <strong>follow switch</strong> sends the YIN pitch (lesson 7) to the carrier. The <strong>formant shift</strong> (the knob's position inside a zone) slides the envelope up or down by changing how far apart the analysis takes its samples (lesson 8).</p>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="lesson" id="history">
+  <header><div class="eyebrow">Lesson 10</div><h2>Where it came from</h2></header>
+  <ol class="timeline">
+    <li><span class="yr">1939</span><div><strong>Homer Dudley's Vocoder and Voder</strong> at Bell Labs. The vocoder ("voice coder") was built to squeeze speech down telephone lines by sending only the band envelopes; the Voder was a keyboard-played voice synthesizer shown at the New York World's Fair.</div></li>
+    <li><span class="yr">1943</span><div><strong>SIGSALY</strong>, the encrypted Allied telephone link, digitized a vocoder's band levels and encrypted those instead of the audio.</div></li>
+    <li><span class="yr">1960s</span><div><strong>Linear prediction</strong> for speech, developed at Bell Labs (Bishnu Atal and colleagues) and at NTT in Japan (Fumitada Itakura and Shuzo Saito). Same goal, fewer bits: a handful of coefficients per frame instead of a waveform.</div></li>
+    <li><span class="yr">1971</span><div><strong>Wendy Carlos</strong> used a vocoder built with Robert Moog on the <em>A Clockwork Orange</em> soundtrack, one of the first famous musical uses. Kraftwerk and many others followed through the 1970s.</div></li>
+    <li><span class="yr">1978</span><div><strong>Texas Instruments' Speak &amp; Spell</strong>: an LPC synthesis chip, order 10, 8 kHz, about 40 frames a second, with the coefficients squeezed into a few bits each. That quantization is the "chip voice" that vox-warpuli's early LPC-10 zone imitated, before it was retired.</div></li>
+    <li><span class="yr">1970s</span><div><strong>The talk box</strong> takes the idea physically: a speaker driver pipes a synth or guitar up a tube into the player's mouth. The carrier is the instrument and the filter is a real vocal tract.</div></li>
+    <li><span class="yr">Today</span><div>Your phone's speech codecs are still linear prediction at heart: a filter per frame plus a cleverly coded residual (the CELP family).</div></li>
+  </ol>
+</section>
+
+<!-- 11 -->
+<section class="lesson" id="glossary">
+  <header><div class="eyebrow">Reference</div><h2>Glossary</h2></header>
+  <dl class="gloss">
+    <div><dt>Modulator</dt><dd>The signal whose envelope is measured: your voice, on input 2.</dd></div>
+    <div><dt>Carrier</dt><dd>The signal that supplies the source and pitch: input 1, or the internal saw, swarm, noise or FM voice.</dd></div>
+    <div><dt>Source / excitation</dt><dd>What makes the sound before any filtering: the vocal folds' pulses, breath noise, or the whitened carrier.</dd></div>
+    <div><dt>Harmonic</dt><dd>A component at a whole-number multiple of the fundamental frequency (f0).</dd></div>
+    <div><dt>Formant (F1, F2, F3)</dt><dd>A resonance of the vocal tract. F1 tracks how open the jaw is, F2 how far forward the tongue is.</dd></div>
+    <div><dt>Spectral envelope</dt><dd>The smooth curve over a spectrum that the harmonics' peaks follow: the filter part of a sound.</dd></div>
+    <div><dt>Voiced / unvoiced</dt><dd>Whether the vocal folds are buzzing. vox-warpuli judges it per frame by the zero-crossing rate.</dd></div>
+    <div><dt>Frame, window, hop</dt><dd>The slice analyzed at once (a 24 ms window in vox-warpuli) and how often a new one starts (every 8 ms hop).</dd></div>
+    <div><dt>Spectrogram</dt><dd>Spectra over time: time across, frequency up, energy as darkness or colour.</dd></div>
+    <div><dt>LPC (linear prediction)</dt><dd>Fitting an all-pole filter by predicting each sample from the previous ones; the weights are the filter.</dd></div>
+    <div><dt>Order</dt><dd>How many previous samples LPC uses; half of it is the number of resonances it can draw.</dd></div>
+    <div><dt>Pole</dt><dd>One root of the LPC filter's denominator. Its angle is a frequency; its closeness to the unit circle is how sharp the resonance is.</dd></div>
+    <div><dt>Residual / prediction error</dt><dd>What LPC fails to predict: approximately the source, with a flat spectrum.</dd></div>
+    <div><dt>Whitening</dt><dd>Dividing out a signal's own envelope (vox-warpuli uses order-4 LPC on the carrier) so it has a flat spectrum.</dd></div>
+    <div><dt>Pre-emphasis / de-emphasis</dt><dd>A gentle high boost before analysis so LPC spends its poles on formants, undone by the matching high cut on the output.</dd></div>
+    <div><dt>Lag window</dt><dd>Tapering the autocorrelation (an 80 Hz Gaussian in vox-warpuli) so the fit follows formants instead of individual harmonics.</dd></div>
+    <div><dt>Levinson-Durbin</dt><dd>The fast recursion that turns autocorrelation into LPC weights and reflection coefficients.</dd></div>
+    <div><dt>Reflection coefficients (k)</dt><dd>The lattice form of the LPC filter. Each stays between −1 and +1, so frames can be interpolated safely.</dd></div>
+    <div><dt>Envelope follower</dt><dd>Rectifier plus smoother per band in a channel vocoder; its release sets smear against buzz.</dd></div>
+    <div><dt>Formant shift</dt><dd>Moving the envelope up or down in frequency without changing the carrier's pitch.</dd></div>
+    <div><dt>YIN</dt><dd>The pitch tracker: the first lag at which the signal's normalized difference from itself dips under a threshold.</dd></div>
+    <div><dt>Octave error</dt><dd>A pitch tracker landing on twice or half the true period.</dd></div>
+  </dl>
+</section>
+
+<footer>
+  Vowel formants are Peterson and Barney's 1952 averages for adult male speakers. The demos are simplified models of vox-warpuli's DSP at half its sample rate; numbers in the "In vox-warpuli" boxes come from its source.
+</footer>
+</div>
+
+<script>
+'use strict';
+// ---- DSP (pure functions, no DOM) ----
+const FS = 16000;
+const TAU = Math.PI * 2;
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -TAU / len, wr = Math.cos(ang), wi = Math.sin(ang), half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let j = 0; j < half; j++) {
+        const p = i + j, q = p + half;
+        const br = re[q] * cr - im[q] * ci, bi = re[q] * ci + im[q] * cr;
+        re[q] = re[p] - br; im[q] = im[p] - bi;
+        re[p] += br; im[p] += bi;
+        const ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
+      }
+    }
+  }
+}
+
+function hann(N) {
+  const w = new Float64Array(N);
+  for (let n = 0; n < N; n++) w[n] = 0.5 - 0.5 * Math.cos(TAU * n / (N - 1));
+  return w;
+}
+
+// Gaussian lag window, the same shape the firmware uses (80 Hz wide).
+function lagWindow(p, hz) {
+  const w = new Float64Array(p + 1);
+  for (let i = 0; i <= p; i++) { const x = TAU * hz * i / FS; w[i] = Math.exp(-0.5 * x * x); }
+  return w;
+}
+
+function autocorr(x, p, lagw) {
+  const N = x.length, r = new Float64Array(p + 1);
+  for (let k = 0; k <= p; k++) {
+    let s = 0;
+    for (let n = k; n < N; n++) s += x[n] * x[n - k];
+    r[k] = s / N * (lagw ? lagw[k] : 1);
+  }
+  r[0] *= 1 + 1e-9;
+  return r;
+}
+
+// Prediction x^[n] = sum a[j] x[n-j]; A(z) = 1 - sum a[j] z^-j.
+function levinson(r, p) {
+  const a = new Float64Array(p + 1), k = new Float64Array(p + 1), tmp = new Float64Array(p + 1);
+  let E = r[0];
+  if (!(E > 1e-14)) return { a, k, E: 0 };
+  for (let i = 1; i <= p; i++) {
+    let acc = r[i];
+    for (let j = 1; j < i; j++) acc -= a[j] * r[i - j];
+    let ki = acc / E;
+    if (ki > 0.9999) ki = 0.9999; else if (ki < -0.9999) ki = -0.9999;
+    tmp.set(a);
+    a[i] = ki;
+    for (let j = 1; j < i; j++) a[j] = tmp[j] - ki * tmp[i - j];
+    E *= 1 - ki * ki;
+    k[i] = ki;
+  }
+  return { a, k, E };
+}
+
+function kToA(k, p, a, tmp) {
+  a.fill(0);
+  for (let i = 1; i <= p; i++) {
+    tmp.set(a);
+    a[i] = k[i];
+    for (let j = 1; j < i; j++) a[j] = tmp[j] - k[i] * tmp[i - j];
+  }
+}
+
+// |A(e^jw)|^2 at frequency f.
+function aMag2(a, p, f) {
+  const w = TAU * f / FS;
+  let re = 1, im = 0;
+  for (let j = 1; j <= p; j++) { re -= a[j] * Math.cos(w * j); im += a[j] * Math.sin(w * j); }
+  return re * re + im * im;
+}
+
+// Klatt's two-pole resonator, unity gain at DC.
+class Reso {
+  constructor() { this.y1 = 0; this.y2 = 0; this.A = 1; this.B = 0; this.C = 0; }
+  set(f, bw) {
+    const T = 1 / FS;
+    this.C = -Math.exp(-TAU * bw * T);
+    this.B = 2 * Math.exp(-Math.PI * bw * T) * Math.cos(TAU * f * T);
+    this.A = 1 - this.B - this.C;
+  }
+  tick(x) {
+    const y = this.A * x + this.B * this.y1 + this.C * this.y2;
+    this.y2 = this.y1; this.y1 = y;
+    return y;
+  }
+}
+function resoMag(F, bw, f) {
+  const T = 1 / FS;
+  const C = -Math.exp(-TAU * bw * T), B = 2 * Math.exp(-Math.PI * bw * T) * Math.cos(TAU * F * T), A = 1 - B - C;
+  const w = TAU * f / FS;
+  const re = 1 - B * Math.cos(w) - C * Math.cos(2 * w), im = B * Math.sin(w) + C * Math.sin(2 * w);
+  return Math.abs(A) / Math.hypot(re, im);
+}
+
+// Peterson & Barney (1952), average adult male formants.
+const VOWELS = [
+  { word: 'heed', ipa: 'i', F: [270, 2290, 3010] },
+  { word: 'hid', ipa: 'ɪ', F: [390, 1990, 2550] },
+  { word: 'head', ipa: 'ɛ', F: [530, 1840, 2480] },
+  { word: 'had', ipa: 'æ', F: [660, 1720, 2410] },
+  { word: 'hod', ipa: 'ɑ', F: [730, 1090, 2440] },
+  { word: 'hawed', ipa: 'ɔ', F: [570, 840, 2410] },
+  { word: 'hood', ipa: 'ʊ', F: [440, 1020, 2240] },
+  { word: "who'd", ipa: 'u', F: [300, 870, 2240] },
+  { word: 'hud', ipa: 'ʌ', F: [640, 1190, 2390] },
+  { word: 'heard', ipa: 'ɝ', F: [490, 1350, 1690] },
+];
+
+const FRAME_BW = [80, 100, 140, 250];
+const TILT = 0.97;
+const FRAME_N = 384; // 24 ms at 16 kHz, the firmware's window length.
+
+// One analysis window of a steady vowel: an impulse train (every harmonic
+// equal) through a -6 dB/octave tilt and four formant resonators.
+function makeFrame(F, f0) {
+  const P = Math.max(2, Math.round(FS / f0));
+  const FF = [F[0], F[1], F[2], 3500];
+  const res = FF.map((f, i) => { const r = new Reso(); r.set(f, FRAME_BW[i]); return r; });
+  const L = 3072, x = new Float64Array(L);
+  let t = 0;
+  for (let n = 0; n < L; n++) {
+    t = (n % P === 0 ? 1 : 0) + TILT * t;
+    let y = t;
+    for (const r of res) y = r.tick(y);
+    x[n] = y;
+  }
+  return { raw: x.slice(L - FRAME_N - 1), f0: FS / P, F: FF };
+}
+function frameTrueDb(fr, f) {
+  const w = TAU * f / FS;
+  let m = 1 / Math.hypot(1 - TILT * Math.cos(w), TILT * Math.sin(w));
+  for (let i = 0; i < 4; i++) m *= resoMag(fr.F[i], FRAME_BW[i], f);
+  return 20 * Math.log10(m);
+}
+// Power spectrum (dB) of the Hann-windowed frame, 1024-point FFT.
+function frameSpectrum(raw) {
+  const N = 1024, re = new Float64Array(N), im = new Float64Array(N), w = hann(FRAME_N);
+  for (let n = 0; n < FRAME_N; n++) re[n] = raw[n + 1] * w[n];
+  fft(re, im);
+  const db = new Float64Array(N / 2 + 1), pw = new Float64Array(N / 2 + 1);
+  for (let i = 0; i <= N / 2; i++) { pw[i] = re[i] * re[i] + im[i] * im[i]; db[i] = 10 * Math.log10(pw[i] + 1e-20); }
+  return { db, pw, binHz: FS / N };
+}
+// LPC of the frame. Returns a, k, E and the analyzed signal (for the residual).
+function frameLpc(raw, order, preemph, lag) {
+  const x = new Float64Array(FRAME_N), w = hann(FRAME_N);
+  for (let n = 0; n < FRAME_N; n++) x[n] = preemph ? raw[n + 1] - 0.95 * raw[n] : raw[n + 1];
+  const xw = x.map((v, n) => v * w[n]);
+  const r = autocorr(xw, order, lag ? lagWindow(order, 80) : null);
+  const L = levinson(r, order);
+  const res = new Float64Array(FRAME_N);
+  for (let n = 0; n < FRAME_N; n++) {
+    let e = x[n];
+    for (let j = 1; j <= order && j <= n; j++) e -= L.a[j] * x[n - j];
+    res[n] = e;
+  }
+  return { ...L, x, res };
+}
+function lpcDb(L, order, f, preemph) {
+  let p = L.E / aMag2(L.a, order, f);
+  if (preemph) { const w = TAU * f / FS; p /= (1 - 0.95 * Math.cos(w)) ** 2 + (0.95 * Math.sin(w)) ** 2; }
+  return 10 * Math.log10(p + 1e-30);
+}
+
+// Durand-Kerner roots of z^p - a1 z^(p-1) - ... - ap.
+function polyRoots(a, p) {
+  const c = [1];
+  for (let j = 1; j <= p; j++) c.push(-a[j]);
+  const R = [];
+  for (let i = 0; i < p; i++) { const ang = TAU * (i + 0.25) / p + 0.4; R.push([0.9 * Math.cos(ang), 0.9 * Math.sin(ang)]); }
+  for (let it = 0; it < 600; it++) {
+    let maxd = 0;
+    for (let i = 0; i < p; i++) {
+      const zr = R[i][0], zi = R[i][1];
+      let pr = 1, pi = 0;
+      for (let j = 1; j <= p; j++) { const nr = pr * zr - pi * zi + c[j]; pi = pr * zi + pi * zr; pr = nr; }
+      let dr = 1, di = 0;
+      for (let j = 0; j < p; j++) {
+        if (j === i) continue;
+        const er = zr - R[j][0], ei = zi - R[j][1];
+        const nr = dr * er - di * ei; di = dr * ei + di * er; dr = nr;
+      }
+      const den = dr * dr + di * di;
+      if (!(den > 1e-300)) continue;
+      const qr = (pr * dr + pi * di) / den, qi = (pi * dr - pr * di) / den;
+      R[i] = [zr - qr, zi - qi];
+      maxd = Math.max(maxd, Math.abs(qr) + Math.abs(qi));
+    }
+    if (maxd < 1e-12) break;
+  }
+  return R;
+}
+// Poles as resonances, and F1/F2 picked the way the formant filter picks them.
+function polesToFormants(R) {
+  const res = [];
+  for (const [re, im] of R) {
+    if (im <= 1e-9) continue;
+    const r = Math.hypot(re, im);
+    res.push({ re, im, f: Math.atan2(im, re) * FS / TAU, bw: -Math.log(Math.min(r, 0.999999)) * FS / Math.PI });
+  }
+  res.sort((p, q) => p.f - q.f);
+  const narrow = res.filter(q => q.bw < 500);
+  const f1 = narrow.find(q => q.f >= 200 && q.f <= 1100) || null;
+  const f2 = f1 ? (narrow.find(q => q.f > f1.f + 1 && q.f <= 3200) || null) : null;
+  return { res, f1, f2 };
+}
+
+// ---- Glottal source and a crude formant-synthesis talker ----
+function rosenberg(p) {
+  if (p < 0.4) return 0.5 * (1 - Math.cos(Math.PI * p / 0.4));
+  if (p < 0.56) return Math.cos(Math.PI * (p - 0.4) / 0.32);
+  return 0;
+}
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+// keys: [ms, F1, F2, F3, voicing, aspiration, frication, frication Hz, f0]
+function synthKeys(keys, vibrato) {
+  const L = Math.round(keys[keys.length - 1][0] / 1000 * FS);
+  const out = new Float32Array(L);
+  const casc = [new Reso(), new Reso(), new Reso(), new Reso()];
+  const fric = new Reso();
+  const rnd = rng(7);
+  let ki = 0, phase = 0, gPrev = 0, jit = 0;
+  const v = new Array(9);
+  for (let n = 0; n < L; n++) {
+    const ms = n / FS * 1000;
+    while (ki < keys.length - 2 && keys[ki + 1][0] <= ms) ki++;
+    const A = keys[ki], B = keys[ki + 1];
+    const t = Math.min(1, Math.max(0, (ms - A[0]) / Math.max(1e-6, B[0] - A[0])));
+    for (let i = 1; i < 9; i++) v[i] = A[i] + (B[i] - A[i]) * t;
+    if ((n & 7) === 0) {
+      casc[0].set(v[1], 70); casc[1].set(v[2], 90); casc[2].set(v[3], 130); casc[3].set(3500, 250);
+      fric.set(v[7], v[7] * 0.35);
+    }
+    jit += (rnd() - 0.5) * 0.02; jit *= 0.995;
+    const f0 = v[8] * (1 + 0.004 * jit + (vibrato ? 0.012 * Math.sin(TAU * 5.2 * n / FS) : 0));
+    phase += f0 / FS; if (phase >= 1) phase -= 1;
+    const g = rosenberg(phase), dg = g - gPrev; gPrev = g;
+    const noise = (rnd() - 0.5) * 2;
+    let x = dg * v[4] * 6 + noise * v[5] * 0.25;
+    for (const r of casc) x = r.tick(x);
+    x += fric.tick(noise * v[6]) * 0.17;
+    out[n] = x;
+  }
+  normalizePeak(out, 0.9);
+  return out;
+}
+const TALKER_KEYS = [
+  [0, 700, 1200, 2500, 0, 0, 0, 5500, 125],
+  [90, 720, 1150, 2500, 0, 0, 0, 5500, 125],
+  [125, 740, 1180, 2500, 1, 0, 0, 5500, 128],
+  [210, 720, 1250, 2500, 1, 0, 0, 5500, 135],
+  [330, 340, 2100, 2700, 0.9, 0, 0, 5500, 142],
+  [355, 300, 2150, 2800, 0, 0, 0.3, 5500, 142],
+  [385, 300, 2150, 2800, 0, 0, 1, 5500, 142],
+  [500, 300, 2200, 2900, 0, 0, 1, 5500, 145],
+  [530, 280, 2250, 2950, 1, 0, 0.1, 5500, 148],
+  [545, 280, 2250, 2950, 1, 0, 0, 5500, 148],
+  [700, 280, 2250, 2950, 1, 0, 0, 5500, 135],
+  [860, 320, 900, 2300, 1, 0, 0, 5500, 115],
+  [960, 310, 870, 2250, 0.9, 0, 0, 5500, 105],
+  [1030, 310, 870, 2250, 0, 0, 0, 5500, 100],
+  [1200, 530, 1840, 2480, 0, 0, 0, 5500, 150],
+  [1215, 530, 1840, 2480, 0, 0.9, 0, 5500, 150],
+  [1280, 530, 1840, 2480, 0, 0.9, 0, 5500, 150],
+  [1310, 530, 1840, 2480, 1, 0.1, 0, 5500, 152],
+  [1400, 500, 1800, 2500, 1, 0, 0, 5500, 146],
+  [1440, 360, 1100, 2600, 0.7, 0, 0, 5500, 140],
+  [1500, 360, 1000, 2600, 0.7, 0, 0, 5500, 135],
+  [1560, 570, 900, 2410, 1, 0, 0, 5500, 130],
+  [1700, 500, 880, 2400, 1, 0, 0, 5500, 120],
+  [1820, 330, 850, 2300, 0.8, 0, 0, 5500, 110],
+  [1900, 330, 850, 2300, 0, 0, 0, 5500, 105],
+  [2150, 330, 850, 2300, 0, 0, 0, 5500, 105],
+];
+function singerKeys() {
+  const seq = [['hod', 110], ['head', 123.47], ['heed', 138.59], ['hawed', 146.83], ["who'd", 164.81], ['hod', 138.59], ['heed', 110]];
+  const k = [];
+  const F = w => VOWELS.find(v => v.word === w).F;
+  let t = 80;
+  const f0 = seq[0];
+  k.push([0, ...F(f0[0]), 0, 0, 0, 5500, f0[1]]);
+  k.push([t, ...F(f0[0]), 0, 0, 0, 5500, f0[1]]);
+  k.push([t + 40, ...F(f0[0]), 1, 0, 0, 5500, f0[1]]);
+  for (let i = 0; i < seq.length; i++) {
+    const [w, hz] = seq[i];
+    if (i > 0) k.push([t + 70, ...F(w), 1, 0, 0, 5500, hz]);
+    t += 480;
+    k.push([t, ...F(w), 1, 0, 0, 5500, hz]);
+  }
+  k.push([t + 80, ...F(seq[seq.length - 1][0]), 0, 0, 0, 5500, 110]);
+  k.push([t + 250, ...F(seq[seq.length - 1][0]), 0, 0, 0, 5500, 110]);
+  return k;
+}
+
+function normalizePeak(x, target) {
+  let m = 0;
+  for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i]));
+  if (m > 0) { const g = target / m; for (let i = 0; i < x.length; i++) x[i] *= g; }
+  return x;
+}
+function rms(x) { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / Math.max(1, x.length)); }
+// Same loudness for everything played, so comparisons are fair.
+function levelMatch(x) {
+  const r = rms(x);
+  if (r > 0) { const g = 0.12 / r; for (let i = 0; i < x.length; i++) x[i] *= g; }
+  let m = 0;
+  for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i]));
+  if (m > 0.98) normalizePeak(x, 0.98);
+  return x;
+}
+
+// ---- Biquads ----
+function bandpassCoefs(fc, Q) {
+  const w = TAU * fc / FS, al = Math.sin(w) / (2 * Q), a0 = 1 + al;
+  return [al / a0, 0, -al / a0, -2 * Math.cos(w) / a0, (1 - al) / a0];
+}
+function lowpassCoefs(fc, Q) {
+  const w = TAU * fc / FS, al = Math.sin(w) / (2 * Q), c = Math.cos(w), a0 = 1 + al;
+  return [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0];
+}
+function biquad(x, c, out) {
+  const [b0, b1, b2, a1, a2] = c;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  out = out || new Float32Array(x.length);
+  for (let n = 0; n < x.length; n++) {
+    const xn = x[n], y = b0 * xn + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = xn; y2 = y1; y1 = y;
+    out[n] = y;
+  }
+  return out;
+}
+
+// ---- YIN pitch tracker (as the firmware: 8 kHz, 32 ms window, 60-1000 Hz, threshold 0.12) ----
+const YIN = { fs: FS / 2, W: 256, minLag: 8, maxLag: 133, thr: 0.12, hop16: 128 };
+function decimate2(x) {
+  const c = lowpassCoefs(1000, 0.707);
+  const y = biquad(biquad(x, c), c);
+  const d = new Float32Array(x.length >> 1);
+  for (let i = 0; i < d.length; i++) d[i] = y[2 * i];
+  return d;
+}
+function yinCmnd(xd, end) {
+  const { W, maxLag } = YIN, d = new Float64Array(maxLag + 1), c = new Float64Array(maxLag + 1);
+  const s0 = end - W;
+  for (let tau = 1; tau <= maxLag; tau++) {
+    let s = 0;
+    for (let j = s0; j < end; j++) { const v = xd[j] - xd[j - tau]; s += v * v; }
+    d[tau] = s;
+  }
+  c[0] = 1;
+  let run = 0;
+  for (let tau = 1; tau <= maxLag; tau++) { run += d[tau]; c[tau] = run > 0 ? d[tau] * tau / run : 1; }
+  return c;
+}
+function yinPick(c) {
+  const { minLag, maxLag, thr } = YIN;
+  for (let tau = minLag; tau < maxLag; tau++) {
+    if (c[tau] < thr) {
+      while (tau + 1 < maxLag && c[tau + 1] < c[tau]) tau++;
+      const a = c[tau - 1], b = c[tau], d = c[tau + 1], den = a - 2 * b + d;
+      const off = den !== 0 ? 0.5 * (a - d) / den : 0;
+      return { tau: tau + Math.max(-0.5, Math.min(0.5, off)), at: tau };
+    }
+  }
+  return null;
+}
+function yinTrack(x) {
+  const xd = decimate2(x);
+  const hops = Math.floor(x.length / YIN.hop16), pitch = new Float32Array(hops);
+  for (let h = 0; h < hops; h++) {
+    const end = (h + 1) * (YIN.hop16 >> 1);
+    if (end - YIN.W - YIN.maxLag < 0 || end > xd.length) continue;
+    let p = 0;
+    for (let j = end - YIN.W; j < end; j++) p += xd[j] * xd[j];
+    if (p / YIN.W < 1e-5) continue;
+    const pick = yinPick(yinCmnd(xd, end));
+    if (pick) pitch[h] = YIN.fs / pick.tau;
+  }
+  return { pitch, xd };
+}
+
+// ---- Carriers ----
+function polyblep(t, dt) {
+  if (t < dt) { t /= dt; return t + t - t * t - 1; }
+  if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
+  return 0;
+}
+// freq: Float32Array of Hz per sample.
+function makeCarrier(kind, freq) {
+  const L = freq.length, out = new Float32Array(L), rnd = rng(11);
+  if (kind === 'noise') {
+    for (let n = 0; n < L; n++) out[n] = (rnd() - 0.5) * 3.4641;
+    return out;
+  }
+  const cents = kind === 'swarm' ? [-21, -14, -7, 0, 7, 14, 21] : [0];
+  const V = cents.map((c, i) => ({ c, ph: rnd(), drift: 0, target: 0, left: 0 }));
+  for (let n = 0; n < L; n++) {
+    let s = 0;
+    for (const v of V) {
+      if (kind === 'swarm') {
+        if (--v.left <= 0) { v.target = (rnd() - 0.5) * 16; v.left = Math.round((0.1 + 0.3 * rnd()) * FS); }
+        v.drift += (v.target - v.drift) * 0.0008;
+      }
+      const dt = freq[n] * Math.pow(2, (v.c + v.drift) / 1200) / FS;
+      v.ph += dt; if (v.ph >= 1) v.ph -= 1;
+      s += 2 * v.ph - 1 - polyblep(v.ph, dt);
+    }
+    out[n] = s / Math.sqrt(V.length);
+  }
+  return out;
+}
+// Per-sample carrier pitch: a fixed note, or the tracked pitch (held through
+// unvoiced hops, glided over about 20 ms).
+function carrierFreq(L, mode, note, track) {
+  const f = new Float32Array(L);
+  if (mode !== 'follow') { f.fill(440 * Math.pow(2, (note - 69) / 12)); return f; }
+  let last = 0;
+  for (const p of track) if (p > 0) { last = p; break; }
+  if (!last) last = 130.81;
+  let cur = last;
+  const a = 1 - Math.exp(-1 / (0.02 * FS));
+  for (let n = 0; n < L; n++) {
+    const h = Math.min(track.length - 1, Math.floor(n / YIN.hop16));
+    if (track[h] > 0) last = track[h];
+    cur += (last - cur) * a;
+    f[n] = cur;
+  }
+  return f;
+}
+
+// ---- LPC vocoder: the 🟩 vocoder in miniature ----
+// The modulator's envelope every 8 ms hop from a 24 ms window (pre-emphasis,
+// 80 Hz lag window, Levinson-Durbin), the carrier whitened by its own order-4
+// LPC, unvoiced frames (zero-crossing rate) blended to noise, reflection
+// coefficients interpolated across the hop, then de-emphasis.
+function lpcVocode(mod, car, order, shiftOct) {
+  const HOP = 128, WIN = FRAME_N, L = Math.min(mod.length, car.length);
+  const scale = Math.pow(2, shiftOct);
+  const me = new Float32Array(L), ce = new Float32Array(L);
+  for (let n = 1; n < L; n++) { me[n] = mod[n] - 0.95 * mod[n - 1]; ce[n] = car[n] - 0.95 * car[n - 1]; }
+  const w = hann(WIN), lag = lagWindow(order, 80), lag4 = lagWindow(4, 80);
+  const hops = Math.ceil(L / HOP);
+  const frames = [];
+  const buf = new Float64Array(WIN);
+  for (let h = 0; h < hops; h++) {
+    const end = Math.min(L, (h + 1) * HOP) - 1;
+    for (let i = 0; i < WIN; i++) {
+      const pos = end - (WIN - 1 - i) * scale;
+      const i0 = Math.floor(pos), fr = pos - i0;
+      const a = i0 >= 0 && i0 < L ? me[i0] : 0, b = i0 + 1 >= 0 && i0 + 1 < L ? me[i0 + 1] : 0;
+      buf[i] = (a + (b - a) * fr) * w[i];
+    }
+    const Lm = levinson(autocorr(buf, order, lag), order);
+    let zc = 0;
+    for (let i = Math.max(1, end - WIN + 1); i <= end; i++) if ((mod[i] >= 0) !== (mod[i - 1] >= 0)) zc++;
+    const noise = Math.max(0, Math.min(1, (zc / WIN - 0.3) / 0.3));
+    for (let i = 0; i < WIN; i++) { const j = end - WIN + 1 + i; buf[i] = j >= 0 ? ce[j] * w[i] : 0; }
+    const Lc = levinson(autocorr(buf, 4, lag4), 4);
+    frames.push({ k: Lm.k, g: Math.sqrt(Math.max(0, Lm.E)), noise, ca: Lc.a });
+  }
+  const out = new Float32Array(L), y = new Float64Array(order + 1), a = new Float64Array(order + 1), tmp = new Float64Array(order + 1);
+  const kk = new Float64Array(order + 1), cx = new Float64Array(5);
+  const rnd = rng(3);
+  let resPow = 1e-4, de = 0;
+  const pa = 1 - Math.exp(-1 / (0.02 * FS));
+  const empty = { k: new Float64Array(order + 1), g: 0, noise: 0, ca: new Float64Array(5) };
+  for (let n = 0; n < L; n++) {
+    const h = Math.floor(n / HOP), pos = n % HOP;
+    const cur = h >= 1 ? frames[h - 1] : empty, prev = h >= 2 ? frames[h - 2] : empty;
+    if ((pos & 15) === 0) {
+      const t = (pos + 16) / HOP;
+      for (let i = 1; i <= order; i++) kk[i] = prev.k[i] + (cur.k[i] - prev.k[i]) * t;
+      kToA(kk, order, a, tmp);
+    }
+    const t = (pos + 1) / HOP;
+    const g = prev.g + (cur.g - prev.g) * t, nz = prev.noise + (cur.noise - prev.noise) * t;
+    for (let j = 4; j > 0; j--) cx[j] = cx[j - 1];
+    cx[0] = ce[n];
+    let wc = cx[0];
+    for (let j = 1; j <= 4; j++) wc -= cur.ca[j] * cx[j];
+    resPow += (wc * wc - resPow) * pa;
+    const ex = Math.sqrt(1 - nz) * wc / Math.sqrt(resPow + 1e-12) + Math.sqrt(nz) * (rnd() - 0.5) * 3.4641;
+    let s = g * ex;
+    for (let j = 1; j <= order; j++) s += a[j] * y[j];
+    for (let j = order; j > 1; j--) y[j] = y[j - 1];
+    y[1] = s;
+    de = s + 0.95 * de;
+    out[n] = de;
+  }
+  return out;
+}
+
+// ---- Channel vocoder: the 🟧 channel vocoder in miniature ----
+function bandEdges(bands, lo, hi) {
+  const e = [];
+  for (let i = 0; i <= bands; i++) e.push(lo * Math.pow(hi / lo, i / bands));
+  return e;
+}
+function channelVocode(mod, car, bands, releaseMs) {
+  const L = Math.min(mod.length, car.length), out = new Float32Array(L);
+  const e = bandEdges(bands, 120, 7000);
+  const att = 1 - Math.exp(-1 / (0.002 * FS)), rel = 1 - Math.exp(-1 / (releaseMs / 1000 * FS));
+  const catt = 1 - Math.exp(-1 / (0.005 * FS)), crel = 1 - Math.exp(-1 / (0.05 * FS));
+  const floor = rms(car) * 0.01 + 1e-9;
+  const mb = new Float32Array(L), cb = new Float32Array(L), t1 = new Float32Array(L);
+  for (let b = 0; b < bands; b++) {
+    const fc = Math.sqrt(e[b] * e[b + 1]), Q = fc / (e[b + 1] - e[b]);
+    const c = bandpassCoefs(fc, Q);
+    biquad(biquad(mod, c, t1), c, mb);
+    biquad(biquad(car, c, t1), c, cb);
+    let me = 0, ceEnv = 0;
+    for (let n = 0; n < L; n++) {
+      const m = Math.abs(mb[n]); me += (m - me) * (m > me ? att : rel);
+      const cc = Math.abs(cb[n]); ceEnv += (cc - ceEnv) * (cc > ceEnv ? catt : crel);
+      out[n] += cb[n] / Math.max(ceEnv, floor) * me;
+    }
+  }
+  return out;
+}
+
+// ---- Spectrogram: 512-point FFT every 4 ms, 0-5 kHz ----
+function spectrogram(x) {
+  const N = 512, hop = 64, rows = Math.round(5000 / (FS / N));
+  const cols = Math.max(1, Math.floor((x.length - N) / hop) + 1);
+  const db = new Float32Array(cols * rows), w = hann(N), re = new Float64Array(N), im = new Float64Array(N);
+  let max = -200;
+  for (let c = 0; c < cols; c++) {
+    re.fill(0); im.fill(0);
+    for (let n = 0; n < N; n++) { const v = x[c * hop + n]; re[n] = (v || 0) * w[n]; }
+    fft(re, im);
+    for (let r = 0; r < rows; r++) {
+      const v = 10 * Math.log10(re[r] * re[r] + im[r] * im[r] + 1e-12);
+      db[c * rows + r] = v;
+      if (v > max) max = v;
+    }
+  }
+  return { db, cols, rows, max, hopSec: hop / FS, winSec: N / FS };
+}
+
+
+
+// ---------- theme ----------
+const root = document.documentElement;
+function tok(n) { return getComputedStyle(root).getPropertyValue(n).trim(); }
+function col() {
+  return { plot: tok('--plot'), grid: tok('--grid'), line: tok('--line'), ink: tok('--ink'), muted: tok('--muted'),
+    voice: tok('--voice'), carrier: tok('--carrier'), env: tok('--env'), panel: tok('--panel') };
+}
+function rgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const v = parseInt(h, 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+function rgba(h, a) { const [r, g, b] = rgb(h); return `rgba(${r},${g},${b},${a})`; }
+const MONO = '11px "JetBrains Mono", ui-monospace, Consolas, monospace';
+const $ = id => document.getElementById(id);
+
+function prep(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+// Frequency plot frame: x linear 0..fmax Hz, y dB.
+function freqFrame(cv, fmax, top, range) {
+  const { ctx, w, h } = prep(cv), c = col();
+  const L = 30, R = 8, T = 8, B = 20;
+  const X = f => L + (w - L - R) * f / fmax, Y = d => T + (h - T - B) * (top - d) / range;
+  ctx.fillStyle = c.plot; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = c.grid; ctx.lineWidth = 1; ctx.font = MONO; ctx.fillStyle = c.muted;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let f = 1000; f <= fmax; f += 1000) {
+    const x = Math.round(X(f)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke();
+    ctx.fillText(`${f / 1000}k`, x, h - B + 5);
+  }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let d = 0; d <= range; d += 20) {
+    const y = Math.round(Y(top - d)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke();
+    ctx.fillText(d === 0 ? '0' : `-${d}`, L - 4, y);
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('dB', 2, h - B + 5);
+  return { ctx, w, h, X, Y, c, L, R, T, B };
+}
+function curve(P, fmax, fn, color, width, dash) {
+  const { ctx, X, Y, T, h, B } = P;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(P.L, T, P.w - P.L - P.R, h - T - B); ctx.clip();
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  const n = 400;
+  for (let i = 0; i <= n; i++) { const f = fmax * i / n, x = X(f), y = Y(fn(f)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke(); ctx.restore();
+}
+function noteName(hz) {
+  const m = 69 + 12 * Math.log2(hz / 440), r = Math.round(m);
+  const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  return names[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1);
+}
+const pitchFromSlider = v => 70 * Math.pow(10, v / 1000);  // 70..700 Hz
+const fmtHz = hz => `${Math.round(hz)} Hz · ${noteName(hz)}`;
+
+// ---------- audio ----------
+let actx = null;
+function ac() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+let playing = null;  // { src, t0, dur, spec }
+function stopBuffer() {
+  if (playing) { try { playing.src.stop(); } catch (e) {} const s = playing.spec; playing = null; if (s) s.draw(); }
+}
+function playBuffer(x, spec) {
+  liveStop();
+  stopBuffer();
+  const c = ac(), b = c.createBuffer(1, x.length, FS);
+  b.copyToChannel(x, 0);
+  const s = c.createBufferSource(), g = c.createGain();
+  g.gain.value = 0.8;
+  s.buffer = b; s.connect(g); g.connect(c.destination);
+  s.start();
+  const me = { src: s, t0: c.currentTime, dur: x.length / FS, spec };
+  playing = me;
+  s.onended = () => { if (playing === me) { playing = null; if (spec) spec.draw(); } };
+  const tick = () => {
+    if (playing !== me) return;
+    if (spec) spec.draw(c.currentTime - me.t0);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// ---------- Lesson 1: live source-filter ----------
+const A = { F1: 730, F2: 1090, F3: 2440, f0: pitchFromSlider(300), src: 'buzz', live: null, glide: null };
+const A_BW = [90, 110, 170], A_GAIN = [1, 0.6, 0.3], A_FS = 48000;
+function bpResp(F, bw, f) {
+  const w0 = 2 * Math.PI * F / A_FS, Q = F / bw, al = Math.sin(w0) / (2 * Q), w = 2 * Math.PI * f / A_FS;
+  const nr = al * (1 - Math.cos(2 * w)), ni = al * Math.sin(2 * w);
+  const dr = 1 + al - 2 * Math.cos(w0) * Math.cos(w) + (1 - al) * Math.cos(2 * w);
+  const di = 2 * Math.cos(w0) * Math.sin(w) - (1 - al) * Math.sin(2 * w);
+  const den = dr * dr + di * di;
+  return [(nr * dr + ni * di) / den, (ni * dr - nr * di) / den];
+}
+function filterDbA(f) {
+  let re = 0, im = 0;
+  const F = [A.F1, A.F2, A.F3];
+  for (let i = 0; i < 3; i++) { const [r, j] = bpResp(F[i], A_BW[i], f); re += A_GAIN[i] * r; im += A_GAIN[i] * j; }
+  return 10 * Math.log10(re * re + im * im + 1e-12);
+}
+const PAD = { f2min: 650, f2max: 2600, f1min: 200, f1max: 900 };
+function padGeom(w, h) {
+  const L = 34, R = 10, T = 10, B = 26;
+  return {
+    L, R, T, B,
+    X: f2 => L + (w - L - R) * (PAD.f2max - f2) / (PAD.f2max - PAD.f2min),
+    Y: f1 => T + (h - T - B) * (f1 - PAD.f1min) / (PAD.f1max - PAD.f1min),
+    F2: x => PAD.f2max - (x - L) / (w - L - R) * (PAD.f2max - PAD.f2min),
+    F1: y => PAD.f1min + (y - T) / (h - T - B) * (PAD.f1max - PAD.f1min),
+  };
+}
+function drawPad() {
+  const cv = $('pad'), { ctx, w, h } = prep(cv), c = col(), g = padGeom(w, h);
+  ctx.fillStyle = c.plot; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = c.grid; ctx.font = MONO; ctx.fillStyle = c.muted;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let f = 1000; f <= 2500; f += 500) { const x = Math.round(g.X(f)) + 0.5; ctx.beginPath(); ctx.moveTo(x, g.T); ctx.lineTo(x, h - g.B); ctx.stroke(); ctx.fillText(`${f}`, x, h - g.B + 4); }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let f = 300; f <= 900; f += 200) { const y = Math.round(g.Y(f)) + 0.5; ctx.beginPath(); ctx.moveTo(g.L, y); ctx.lineTo(w - g.R, y); ctx.stroke(); ctx.fillText(`${f}`, g.L - 4, y); }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('F2 Hz →back', g.L + 2, h - 12);
+  ctx.save(); ctx.translate(10, g.T + 2); ctx.rotate(Math.PI / 2); ctx.fillText('F1 Hz ↓open', 0, -6); ctx.restore();
+  ctx.font = '500 12px "Instrument Sans", system-ui, sans-serif';
+  for (const v of VOWELS) {
+    const x = g.X(v.F[1]), y = g.Y(v.F[0]);
+    ctx.fillStyle = c.muted; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill();
+    ctx.fillStyle = c.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(v.word, x + 5, y);
+  }
+  const x = g.X(A.F2), y = g.Y(A.F1);
+  ctx.strokeStyle = c.voice; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.stroke();
+  ctx.fillStyle = c.voice; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill();
+  ctx.font = MONO; ctx.fillStyle = c.ink; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  ctx.fillText(`F1 ${Math.round(A.F1)}  F2 ${Math.round(A.F2)}`, w - g.R - 2, g.T + 2);
+}
+function drawSpecA() {
+  const fmax = 4000, P = freqFrame($('specA'), fmax, 6, 60), { ctx, X, Y, c } = P;
+  if (A.src === 'buzz') {
+    const n = Math.floor(fmax / A.f0);
+    for (let k = 1; k <= n; k++) {
+      const f = k * A.f0, x = Math.round(X(f)) + 0.5, s = -20 * Math.log10(k), o = Math.max(-60, s + filterDbA(f));
+      ctx.strokeStyle = rgba(c.carrier, 0.55); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, Y(-60)); ctx.lineTo(x, Y(s)); ctx.stroke();
+      ctx.fillStyle = rgba(c.carrier, 0.8); ctx.fillRect(x - 3, Y(s) - 1, 6, 2);
+      ctx.strokeStyle = c.voice; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x, Y(-60)); ctx.lineTo(x, Y(o)); ctx.stroke();
+    }
+  } else {
+    ctx.save(); ctx.beginPath(); ctx.rect(P.L, P.T, P.w - P.L - P.R, P.h - P.T - P.B); ctx.clip();
+    ctx.fillStyle = rgba(c.voice, 0.35); ctx.beginPath(); ctx.moveTo(X(0), Y(-60));
+    for (let i = 0; i <= 400; i++) { const f = fmax * i / 400; ctx.lineTo(X(f), Y(filterDbA(f) - 8 + Math.sin(i * 12.9898) * 1.5)); }
+    ctx.lineTo(X(fmax), Y(-60)); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = rgba(c.carrier, 0.7); ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(X(0), Y(-8)); ctx.lineTo(X(fmax), Y(-8)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  curve(P, fmax, filterDbA, c.env, 2.2);
+  ctx.font = MONO; ctx.fillStyle = c.muted; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  ctx.fillText(A.src === 'buzz' ? `f0 ${Math.round(A.f0)} Hz` : 'noise: no harmonics', P.w - P.R - 4, P.T + 4);
+}
+function drawA() { drawPad(); drawSpecA(); markVowelButtons(); }
+function markVowelButtons() {
+  let best = null, bd = 1e9;
+  for (const v of VOWELS) { const d = Math.hypot((v.F[0] - A.F1) / 300, (v.F[1] - A.F2) / 1000); if (d < bd) { bd = d; best = v; } }
+  for (const b of $('vowelsA').children) b.setAttribute('aria-pressed', String(bd < 0.06 && b.dataset.word === best.word));
+}
+let noiseBuf = null;
+function liveStart() {
+  stopBuffer();
+  const c = ac(), out = c.createGain();
+  out.gain.value = 0; out.connect(c.destination);
+  const filters = [0, 1, 2].map(i => { const f = c.createBiquadFilter(); f.type = 'bandpass'; const g = c.createGain(); g.gain.value = A_GAIN[i]; f.connect(g); g.connect(out); return f; });
+  A.live = { out, filters, src: null, srcGain: null };
+  liveSource(); liveUpdate(true);
+  out.gain.setTargetAtTime(0.32, c.currentTime, 0.03);
+  $('playA').textContent = 'Stop';
+}
+function liveSource() {
+  const c = ac(), n = A.live;
+  if (!n) return;
+  if (n.src) { try { n.src.stop(); } catch (e) {} n.srcGain.disconnect(); }
+  let s;
+  if (A.src === 'buzz') { s = c.createOscillator(); s.type = 'sawtooth'; s.frequency.value = A.f0; }
+  else {
+    if (!noiseBuf || noiseBuf.sampleRate !== c.sampleRate) {
+      noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+  }
+  const g = c.createGain(); g.gain.value = A.src === 'buzz' ? 1 : 2.5;
+  s.connect(g); n.filters.forEach(f => g.connect(f));
+  s.start(); n.src = s; n.srcGain = g;
+}
+function liveUpdate(now) {
+  const n = A.live; if (!n) return;
+  const c = ac(), t = c.currentTime, F = [A.F1, A.F2, A.F3];
+  n.filters.forEach((f, i) => {
+    if (now) { f.frequency.value = F[i]; f.Q.value = F[i] / A_BW[i]; }
+    else { f.frequency.setTargetAtTime(F[i], t, 0.015); f.Q.setTargetAtTime(F[i] / A_BW[i], t, 0.015); }
+  });
+  if (A.src === 'buzz' && n.src.frequency) n.src.frequency.setTargetAtTime(A.f0, t, 0.02);
+}
+function liveStop() {
+  if (!A.live) return;
+  const n = A.live, c = ac();
+  A.live = null;
+  n.out.gain.setTargetAtTime(0, c.currentTime, 0.02);
+  setTimeout(() => { try { n.src.stop(); } catch (e) {} n.out.disconnect(); }, 150);
+  $('playA').textContent = 'Play';
+}
+function setVowel(F1, F2, F3) { A.F1 = F1; A.F2 = F2; if (F3) A.F3 = F3; drawA(); liveUpdate(false); }
+function stopGlide() { if (A.glide) { cancelAnimationFrame(A.glide); A.glide = null; $('glideA').setAttribute('aria-pressed', 'false'); } }
+function startGlide() {
+  const path = ['heed', 'had', 'hod', "who'd", 'heed'].map(w => VOWELS.find(v => v.word === w).F);
+  const t0 = performance.now(), period = 4000;
+  $('glideA').setAttribute('aria-pressed', 'true');
+  const step = () => {
+    const u = ((performance.now() - t0) % period) / period * (path.length - 1), i = Math.floor(u), f = u - i;
+    const a = path[i], b = path[i + 1], e = 0.5 - 0.5 * Math.cos(Math.PI * f);
+    setVowel(a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e);
+    A.glide = requestAnimationFrame(step);
+  };
+  A.glide = requestAnimationFrame(step);
+}
+(function initA() {
+  const box = $('vowelsA');
+  for (const v of VOWELS) {
+    const b = document.createElement('button');
+    b.dataset.word = v.word; b.innerHTML = `${v.word}<i>${v.ipa}</i>`;
+    b.addEventListener('click', () => { stopGlide(); setVowel(v.F[0], v.F[1], v.F[2]); });
+    box.appendChild(b);
+  }
+  const pad = $('pad');
+  let drag = false;
+  const at = e => {
+    const r = pad.getBoundingClientRect(), g = padGeom(r.width, r.height);
+    const F2 = Math.min(PAD.f2max, Math.max(PAD.f2min, g.F2(e.clientX - r.left)));
+    const F1 = Math.min(PAD.f1max, Math.max(PAD.f1min, g.F1(e.clientY - r.top)));
+    setVowel(F1, F2, 2500);
+  };
+  pad.addEventListener('pointerdown', e => { stopGlide(); drag = true; pad.setPointerCapture(e.pointerId); at(e); });
+  pad.addEventListener('pointermove', e => { if (drag) at(e); });
+  pad.addEventListener('pointerup', () => { drag = false; });
+  pad.addEventListener('pointercancel', () => { drag = false; });
+  const ps = $('pitchA');
+  const upd = () => { A.f0 = pitchFromSlider(+ps.value); $('pitchAOut').textContent = fmtHz(A.f0); drawSpecA(); liveUpdate(false); };
+  ps.addEventListener('input', upd); upd();
+  document.querySelectorAll('input[name="srcA"]').forEach(r => r.addEventListener('change', () => { A.src = r.value; drawSpecA(); liveSource(); liveUpdate(true); }));
+  $('playA').addEventListener('click', () => { A.live ? liveStop() : liveStart(); });
+  $('glideA').addEventListener('click', () => { if (A.glide) stopGlide(); else { if (!A.live) liveStart(); startGlide(); } });
+})();
+
+// ---------- Frame demos (lessons 5 and 6) ----------
+function fillVowelSelect(sel, word) {
+  for (const v of VOWELS) { const o = document.createElement('option'); o.value = v.word; o.textContent = `${v.word} (${v.ipa})`; if (v.word === word) o.selected = true; sel.appendChild(o); }
+}
+// Align a frame's spectrum so its harmonic peaks sit on the true envelope.
+function frameView(word, f0) {
+  const v = VOWELS.find(q => q.word === word), fr = makeFrame(v.F, f0), sp = frameSpectrum(fr.raw);
+  const diffs = [];
+  for (let k = 1; k * fr.f0 < 4800; k++) {
+    const b = Math.round(k * fr.f0 / sp.binHz);
+    let m = -1e9; for (let j = Math.max(0, b - 1); j <= b + 1; j++) m = Math.max(m, sp.db[j]);
+    diffs.push(frameTrueDb(fr, k * fr.f0) - m);
+  }
+  diffs.sort((a, b) => a - b);
+  const off = diffs[diffs.length >> 1];
+  const top = Math.max(...Array.from({ length: 200 }, (_, i) => frameTrueDb(fr, 50 + i * 25))) + 6;
+  return { fr, sp, off, top };
+}
+function alignTo(fr, fn) {
+  let s = 0, n = 0;
+  for (let f = 150; f <= 4500; f += 25) { s += frameTrueDb(fr, f) - fn(f); n++; }
+  return s / n;
+}
+function drawSpectrumBase(P, V) {
+  const { ctx, X, Y, c } = P;
+  ctx.save(); ctx.beginPath(); ctx.rect(P.L, P.T, P.w - P.L - P.R, P.h - P.T - P.B); ctx.clip();
+  ctx.strokeStyle = rgba(c.carrier, 0.75); ctx.lineWidth = 1.2; ctx.beginPath();
+  for (let i = 0; i * V.sp.binHz <= 5000; i++) { const x = X(i * V.sp.binHz), y = Y(V.sp.db[i] + V.off); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke(); ctx.restore();
+  curve(P, 5000, f => frameTrueDb(V.fr, f), c.muted, 1.5, [5, 4]);
+}
+function drawBank() {
+  const V = frameView($('vowelBank').value, pitchFromSlider(+$('pitchBank').value));
+  const n = +$('bands').value, e = bandEdges(n, 100, 5000);
+  const lv = [];
+  for (let b = 0; b < n; b++) {
+    const lo = e[b] / V.sp.binHz, hi = e[b + 1] / V.sp.binHz;
+    let s = 0, m = 0;
+    for (let i = Math.ceil(lo); i <= Math.floor(hi); i++) { s += V.sp.pw[i]; m++; }
+    if (!m) { s = V.sp.pw[Math.round((lo + hi) / 2)]; m = 1; }
+    lv.push(10 * Math.log10(s / m + 1e-20));
+  }
+  const step = f => { for (let b = 0; b < n; b++) if (f < e[b + 1]) return lv[b]; return lv[n - 1]; };
+  const off = alignTo(V.fr, f => step(Math.min(4999, Math.max(100, f))));
+  const P = freqFrame($('specBank'), 5000, V.top, 70), { ctx, X, Y, c } = P;
+  drawSpectrumBase(P, V);
+  ctx.save(); ctx.beginPath(); ctx.rect(P.L, P.T, P.w - P.L - P.R, P.h - P.T - P.B); ctx.clip();
+  ctx.strokeStyle = c.env; ctx.lineWidth = 2.4; ctx.beginPath();
+  for (let b = 0; b < n; b++) {
+    const y = Y(lv[b] + off), x0 = X(e[b]), x1 = X(e[b + 1]);
+    b ? ctx.lineTo(x0, y) : ctx.moveTo(x0, y);
+    ctx.lineTo(x1, y);
+  }
+  ctx.stroke(); ctx.restore();
+  ctx.font = MONO; ctx.fillStyle = c.muted; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  const lowBw = e[1] - e[0];
+  ctx.fillText(`lowest band ${Math.round(lowBw)} Hz wide · harmonics ${Math.round(V.fr.f0)} Hz apart`, P.w - P.R - 4, P.T + 4);
+  $('bandsOut').textContent = n;
+  $('pitchBankOut').textContent = fmtHz(V.fr.f0);
+}
+function drawLpc() {
+  const V = frameView($('vowelLpc').value, pitchFromSlider(+$('pitchLpc').value));
+  const p = +$('order').value, pre = $('preemph').checked, lag = $('lagwin').checked;
+  const Lp = frameLpc(V.fr.raw, p, pre, lag);
+  const fn = f => lpcDb(Lp, p, f, pre);
+  const off = alignTo(V.fr, fn);
+  const P = freqFrame($('specLpc'), 5000, V.top, 70), { ctx, c } = P;
+  drawSpectrumBase(P, V);
+  curve(P, 5000, f => fn(f) + off, c.env, 2.4);
+  // z-plane
+  const R = polyRoots(Lp.a, p), fm = polesToFormants(R);
+  const z = prep($('zplane'));
+  const zc = z.ctx;
+  zc.fillStyle = c.plot; zc.fillRect(0, 0, z.w, z.h);
+  const rad = Math.min(z.w, z.h) / 2 - 22, cx = z.w / 2, cy = z.h / 2;
+  zc.strokeStyle = c.grid; zc.lineWidth = 1;
+  zc.beginPath(); zc.moveTo(cx - rad - 10, cy); zc.lineTo(cx + rad + 10, cy); zc.moveTo(cx, cy - rad - 10); zc.lineTo(cx, cy + rad + 10); zc.stroke();
+  zc.strokeStyle = c.muted; zc.beginPath(); zc.arc(cx, cy, rad, 0, 7); zc.stroke();
+  zc.font = MONO; zc.fillStyle = c.muted; zc.textBaseline = 'middle';
+  zc.textAlign = 'left'; zc.fillText('0', cx + rad + 4, cy - 8);
+  zc.textAlign = 'right'; zc.fillText('8k', cx - rad - 4, cy - 8);
+  zc.textAlign = 'center'; zc.fillText('4 kHz', cx, cy - rad - 12);
+  for (const [re, im] of R) {
+    const x = cx + re * rad, y = cy - im * rad;
+    const q = fm.res.find(r => Math.abs(r.re - re) < 1e-9 && Math.abs(r.im - Math.abs(im)) < 1e-9);
+    const narrow = q ? q.bw < 500 : (Math.hypot(re, im) > Math.exp(-500 * Math.PI / FS) && Math.abs(im) > 1e-9);
+    zc.strokeStyle = c.env; zc.fillStyle = c.env; zc.lineWidth = 1.6;
+    zc.beginPath(); zc.arc(x, y, 4, 0, 7); narrow ? zc.fill() : zc.stroke();
+  }
+  zc.font = '600 12px "Instrument Sans", system-ui, sans-serif'; zc.fillStyle = c.voice; zc.textAlign = 'left';
+  for (const [lab, q] of [['F1', fm.f1], ['F2', fm.f2]]) {
+    if (!q) continue;
+    zc.fillText(lab, cx + q.re * rad + 7, cy - q.im * rad - 9);
+  }
+  $('lpcReadout').textContent = `${p / 2 | 0} resonances · F1 ${fm.f1 ? Math.round(fm.f1.f) : '–'} Hz, F2 ${fm.f2 ? Math.round(fm.f2.f) : '–'} Hz (true ${V.fr.F[0]}, ${V.fr.F[1]})`;
+  // residual
+  const r = prep($('resid')), rc = r.ctx;
+  rc.fillStyle = c.plot; rc.fillRect(0, 0, r.w, r.h);
+  const trace = (arr, y0, hh, color) => {
+    let m = 1e-12; for (const v of arr) m = Math.max(m, Math.abs(v));
+    rc.strokeStyle = color; rc.lineWidth = 1.3; rc.beginPath();
+    for (let i = 0; i < arr.length; i++) { const x = 6 + (r.w - 12) * i / (arr.length - 1), y = y0 - arr[i] / m * hh; i ? rc.lineTo(x, y) : rc.moveTo(x, y); }
+    rc.stroke();
+  };
+  trace(Lp.x, r.h * 0.27, r.h * 0.22, c.voice);
+  trace(Lp.res, r.h * 0.75, r.h * 0.22, c.carrier);
+  rc.font = MONO; rc.fillStyle = c.muted; rc.textAlign = 'right'; rc.textBaseline = 'bottom';
+  rc.fillText('24 ms', r.w - 6, r.h - 2);
+  $('orderOut').textContent = p;
+  $('pitchLpcOut').textContent = fmtHz(V.fr.f0);
+}
+(function initFrames() {
+  fillVowelSelect($('vowelBank'), 'hod');
+  fillVowelSelect($('vowelLpc'), 'head');
+  ['vowelBank', 'pitchBank', 'bands'].forEach(id => $(id).addEventListener('input', drawBank));
+  ['vowelLpc', 'pitchLpc', 'order', 'preemph', 'lagwin'].forEach(id => $(id).addEventListener('input', drawLpc));
+})();
+
+// ---------- Spectrogram widget ----------
+class Spec {
+  constructor(cv) { this.cv = cv; this.data = null; this.img = null; this.marker = null; }
+  set(x) { this.data = x ? spectrogram(x) : null; this.dur = x ? x.length / FS : 0; this.img = null; this.draw(); }
+  build() {
+    const S = this.data, c = col();
+    const a = rgb(c.plot), m = rgb(c.env), b = rgb(c.ink);
+    const off = document.createElement('canvas');
+    off.width = S.cols; off.height = S.rows;
+    const g = off.getContext('2d'), im = g.createImageData(S.cols, S.rows);
+    const floor = S.max - 70;
+    for (let x = 0; x < S.cols; x++) for (let y = 0; y < S.rows; y++) {
+      let v = (S.db[x * S.rows + y] - floor) / 70; v = v < 0 ? 0 : v > 1 ? 1 : v;
+      v = Math.pow(v, 1.4);
+      let r, gg, bb;
+      if (v < 0.6) { const t = v / 0.6; r = a[0] + (m[0] - a[0]) * t; gg = a[1] + (m[1] - a[1]) * t; bb = a[2] + (m[2] - a[2]) * t; }
+      else { const t = (v - 0.6) / 0.4; r = m[0] + (b[0] - m[0]) * t; gg = m[1] + (b[1] - m[1]) * t; bb = m[2] + (b[2] - m[2]) * t; }
+      const i = ((S.rows - 1 - y) * S.cols + x) * 4;
+      im.data[i] = r; im.data[i + 1] = gg; im.data[i + 2] = bb; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    this.img = off;
+  }
+  geom(w, h) { const L = 30, R = 8, T = 6, B = 20; return { L, R, T, B, X: t => L + (w - L - R) * t / Math.max(1e-6, this.dur) }; }
+  draw(cursor) {
+    const { ctx, w, h } = prep(this.cv), c = col(), G = this.geom(w, h);
+    ctx.fillStyle = c.plot; ctx.fillRect(0, 0, w, h);
+    if (!this.data) return;
+    if (!this.img) this.build();
+    ctx.imageSmoothingEnabled = true;
+    const startX = G.X(this.data.winSec / 2), endX = G.X(this.data.winSec / 2 + (this.data.cols - 1) * this.data.hopSec);
+    ctx.drawImage(this.img, startX, G.T, Math.max(1, endX - startX), h - G.T - G.B);
+    ctx.font = MONO; ctx.fillStyle = c.muted; ctx.strokeStyle = rgba(c.muted, 0.35);
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let f = 1000; f <= 5000; f += 1000) { const y = G.T + (h - G.T - G.B) * (1 - f / 5000); ctx.fillText(`${f / 1000}k`, G.L - 4, y); }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    const stepT = this.dur > 12 ? 5 : this.dur > 5 ? 1 : 0.5;
+    for (let t = 0; t <= this.dur + 1e-6; t += stepT) ctx.fillText(`${+t.toFixed(1)}s`, Math.min(w - 14, Math.max(G.L + 10, G.X(t))), h - G.B + 5);
+    if (this.marker != null) {
+      ctx.strokeStyle = c.carrier; ctx.lineWidth = 2; const x = G.X(this.marker);
+      ctx.beginPath(); ctx.moveTo(x, G.T); ctx.lineTo(x, h - G.B); ctx.stroke();
+    }
+    if (cursor != null) {
+      ctx.strokeStyle = c.voice; ctx.lineWidth = 2; const x = G.X(Math.min(this.dur, cursor));
+      ctx.beginPath(); ctx.moveTo(x, G.T); ctx.lineTo(x, h - G.B); ctx.stroke();
+    }
+  }
+}
+const specVoice = new Spec($('specVoice')), specOut = new Spec($('specOut'));
+
+// ---------- Test voice (lesson 3) ----------
+const VOICE = { x: null, track: null, xd: null, name: '' };
+const cache = {};
+function setVoice(x, name) {
+  stopBuffer();
+  VOICE.x = x; VOICE.name = name;
+  const t = yinTrack(x); VOICE.track = t.pitch; VOICE.xd = t.xd;
+  specVoice.set(x);
+  const ys = $('yinPos'); ys.max = VOICE.track.length - 1;
+  let first = VOICE.track.findIndex(p => p > 0); if (first < 0) first = 0;
+  ys.value = Math.min(VOICE.track.length - 1, first + 12);
+  drawYin();
+  scheduleRender(0);
+}
+function pickVoice(kind) {
+  if (kind === 'talker') setVoice(cache.talker || (cache.talker = synthKeys(TALKER_KEYS, false)), 'talker');
+  else if (kind === 'singer') setVoice(cache.singer || (cache.singer = synthKeys(singerKeys(), true)), 'singer');
+}
+async function loadFile(file) {
+  $('voiceStatus').textContent = `Loading ${file.name}…`;
+  try {
+    const buf = await ac().decodeAudioData(await file.arrayBuffer());
+    const dur = Math.min(buf.duration, 30);
+    const off = new OfflineAudioContext(1, Math.ceil(dur * FS), FS);
+    const s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start();
+    const r = await off.startRendering();
+    const x = new Float32Array(r.getChannelData(0));
+    normalizePeak(x, 0.9);
+    cache.file = x;
+    setVoice(x, file.name);
+    $('voiceStatus').textContent = `${file.name}: ${dur.toFixed(1)} s${buf.duration > 30 ? ' (first 30 s)' : ''}`;
+  } catch (e) {
+    $('voiceStatus').textContent = `Couldn't decode ${file.name}. Try a WAV or MP3.`;
+  }
+}
+(function initVoice() {
+  document.querySelectorAll('input[name="voice"]').forEach(r => r.addEventListener('change', () => {
+    if (r.value === 'file') { if (cache.file) setVoice(cache.file, 'file'); $('fileIn').click(); }
+    else { $('voiceStatus').textContent = ''; pickVoice(r.value); }
+  }));
+  // Clicking "Your file…" again reopens the picker.
+  document.querySelector('input[name="voice"][value="file"]').parentElement.addEventListener('click', e => {
+    if (document.querySelector('input[name="voice"][value="file"]').checked && e.target.tagName === 'SPAN') $('fileIn').click();
+  });
+  $('fileIn').addEventListener('cancel', () => {
+    if (!cache.file) document.querySelector(`input[name="voice"][value="${VOICE.name === 'singer' ? 'singer' : 'talker'}"]`).checked = true;
+  });
+  $('fileIn').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ''; });
+  $('playVoice').addEventListener('click', () => playBuffer(levelMatch(Float32Array.from(VOICE.x)), specVoice));
+})();
+
+// ---------- Pitch tracking (lesson 7) ----------
+function drawYin() {
+  if (!VOICE.track) return;
+  const c = col(), tr = VOICE.track, h = +$('yinPos').value, hopSec = YIN.hop16 / FS;
+  // strip
+  const S = prep($('pitchStrip')), sc = S.ctx, L = 34, R = 8, T = 8, B = 18;
+  sc.fillStyle = c.plot; sc.fillRect(0, 0, S.w, S.h);
+  const X = i => L + (S.w - L - R) * i / Math.max(1, tr.length - 1);
+  const Yp = f => T + (S.h - T - B) * (1 - Math.log(f / 60) / Math.log(10));
+  sc.font = MONO; sc.fillStyle = c.muted; sc.strokeStyle = c.grid; sc.textAlign = 'right'; sc.textBaseline = 'middle';
+  for (const f of [60, 120, 240, 480]) { const y = Math.round(Yp(f)) + 0.5; sc.beginPath(); sc.moveTo(L, y); sc.lineTo(S.w - R, y); sc.stroke(); sc.fillText(f, L - 4, y); }
+  sc.fillStyle = c.carrier;
+  for (let i = 0; i < tr.length; i++) if (tr[i] > 0) sc.fillRect(X(i) - 1, Yp(Math.min(600, tr[i])) - 1.5, 2.5, 3);
+  sc.strokeStyle = c.voice; sc.lineWidth = 2; sc.beginPath(); sc.moveTo(X(h), T); sc.lineTo(X(h), S.h - B); sc.stroke();
+  sc.fillStyle = c.muted; sc.textAlign = 'left'; sc.textBaseline = 'top';
+  sc.fillText('Hz', 4, S.h - B + 3);
+  specVoice.marker = (h + 1) * hopSec; specVoice.draw();
+  // window and delayed copy
+  const end = (h + 1) * (YIN.hop16 >> 1), xd = VOICE.xd, W = YIN.W;
+  const ok = end - W - YIN.maxLag >= 0 && end <= xd.length;
+  const cm = ok ? yinCmnd(xd, end) : null, pick = cm ? yinPick(cm) : null;
+  let pw = 0; if (ok) for (let j = end - W; j < end; j++) pw += xd[j] * xd[j];
+  const quiet = !ok || pw / W < 1e-5;
+  const Wv = prep($('yinWave')), wc = Wv.ctx;
+  wc.fillStyle = c.plot; wc.fillRect(0, 0, Wv.w, Wv.h);
+  if (ok) {
+    let m = 1e-9; for (let j = end - W; j < end; j++) m = Math.max(m, Math.abs(xd[j]));
+    const line = (shift, color, width) => {
+      wc.strokeStyle = color; wc.lineWidth = width; wc.beginPath();
+      for (let i = 0; i < W; i++) { const x = 6 + (Wv.w - 12) * i / (W - 1), y = Wv.h / 2 - xd[end - W + i - shift] / m * (Wv.h * 0.42); i ? wc.lineTo(x, y) : wc.moveTo(x, y); }
+      wc.stroke();
+    };
+    if (pick && !quiet) line(Math.round(pick.tau), rgba(c.carrier, 0.85), 2.5);
+    line(0, c.voice, 1.4);
+  }
+  // difference function
+  const Cv = prep($('yinCurve')), cc = Cv.ctx, cl = 30, cr = 8, ct = 8, cb = 20;
+  cc.fillStyle = c.plot; cc.fillRect(0, 0, Cv.w, Cv.h);
+  const Xl = tau => cl + (Cv.w - cl - cr) * tau / YIN.maxLag, Yc = v => ct + (Cv.h - ct - cb) * (1 - Math.min(1.4, v) / 1.4);
+  cc.font = MONO; cc.fillStyle = c.muted; cc.strokeStyle = c.grid; cc.textAlign = 'center'; cc.textBaseline = 'top';
+  for (let ms = 0; ms <= 16; ms += 4) { const x = Xl(ms * YIN.fs / 1000); cc.beginPath(); cc.moveTo(x, ct); cc.lineTo(x, Cv.h - cb); cc.stroke(); cc.fillText(`${ms}ms`, Math.max(cl + 12, x), Cv.h - cb + 5); }
+  cc.textAlign = 'right'; cc.textBaseline = 'middle';
+  for (const v of [0, 0.5, 1]) cc.fillText(v, cl - 4, Yc(v));
+  cc.strokeStyle = c.env; cc.setLineDash([5, 4]); cc.lineWidth = 1.4;
+  cc.beginPath(); cc.moveTo(cl, Yc(YIN.thr)); cc.lineTo(Cv.w - cr, Yc(YIN.thr)); cc.stroke(); cc.setLineDash([]);
+  let msg;
+  if (cm && !quiet) {
+    cc.strokeStyle = c.ink; cc.lineWidth = 1.6; cc.beginPath();
+    for (let t = 1; t <= YIN.maxLag; t++) { const x = Xl(t), y = Yc(cm[t]); t > 1 ? cc.lineTo(x, y) : cc.moveTo(x, y); }
+    cc.stroke();
+    if (pick) {
+      cc.fillStyle = c.voice; cc.beginPath(); cc.arc(Xl(pick.tau), Yc(cm[pick.at]), 5, 0, 7); cc.fill();
+      const hz = YIN.fs / pick.tau;
+      msg = `period ${(pick.tau / YIN.fs * 1000).toFixed(2)} ms → ${hz.toFixed(1)} Hz (${noteName(hz)})`;
+    } else msg = 'no dip under 0.12: unvoiced';
+  } else msg = 'silence';
+  $('yinPosOut').textContent = `${((h + 1) * hopSec).toFixed(2)} s · ${msg}`;
+}
+(function initYin() {
+  $('yinPos').addEventListener('input', drawYin);
+  const strip = $('pitchStrip');
+  let down = false;
+  const at = e => {
+    const r = strip.getBoundingClientRect(), L = 34, R = 8, n = VOICE.track.length;
+    $('yinPos').value = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left - L) / (r.width - L - R))) * (n - 1));
+    drawYin();
+  };
+  strip.addEventListener('pointerdown', e => { down = true; strip.setPointerCapture(e.pointerId); at(e); });
+  strip.addEventListener('pointermove', e => { if (down) at(e); });
+  strip.addEventListener('pointerup', () => { down = false; });
+})();
+
+// ---------- Workbench (lesson 8) ----------
+const WB = { out: null, car: null, timer: 0 };
+const releaseMs = v => 2 * Math.pow(250, v / 1000);  // 2..500 ms
+function wbState() {
+  const q = n => document.querySelector(`input[name="${n}"]:checked`).value;
+  return { method: q('method'), carrier: q('carrier'), pmode: q('pmode'), note: +$('note').value,
+    order: +$('wOrder').value, shift: +$('shift').value / 100, bands: +$('wBands').value, release: releaseMs(+$('release').value) };
+}
+function wbLabels() {
+  const s = wbState();
+  $('noteOut').textContent = s.pmode === 'follow' ? 'following' : `${noteName(440 * Math.pow(2, (s.note - 69) / 12))}`;
+  $('note').disabled = s.pmode === 'follow';
+  $('wOrderOut').textContent = s.order;
+  $('shiftOut').textContent = `${s.shift > 0 ? '+' : ''}${s.shift.toFixed(2)} oct`;
+  $('wBandsOut').textContent = s.bands;
+  $('releaseOut').textContent = `${s.release < 10 ? s.release.toFixed(1) : Math.round(s.release)} ms`;
+  document.querySelectorAll('.lpcOnly').forEach(e => e.hidden = s.method !== 'lpc');
+  document.querySelectorAll('.chOnly').forEach(e => e.hidden = s.method !== 'channel');
+}
+function render() {
+  if (!VOICE.x) return;
+  const s = wbState(), t0 = performance.now();
+  const car = makeCarrier(s.carrier, carrierFreq(VOICE.x.length, s.pmode, s.note, VOICE.track));
+  const out = s.method === 'lpc' ? lpcVocode(VOICE.x, car, s.order, s.shift) : channelVocode(VOICE.x, car, s.bands, s.release);
+  WB.out = levelMatch(out); WB.car = levelMatch(car);
+  specOut.set(WB.out);
+  $('wbStatus').textContent = `rendered ${(VOICE.x.length / FS).toFixed(1)} s in ${Math.round(performance.now() - t0)} ms`;
+}
+function scheduleRender(delay, thenPlay) {
+  clearTimeout(WB.timer);
+  WB.out = null;
+  $('wbStatus').textContent = 'rendering…';
+  WB.timer = setTimeout(() => { render(); if (thenPlay) playBuffer(WB.out, specOut); }, delay);
+}
+(function initWb() {
+  const changed = () => { wbLabels(); scheduleRender(150, playing && playing.spec === specOut); };
+  document.querySelectorAll('input[name="method"],input[name="carrier"],input[name="pmode"]').forEach(r => r.addEventListener('change', changed));
+  ['note', 'wOrder', 'shift', 'wBands', 'release'].forEach(id => { $(id).addEventListener('input', wbLabels); $(id).addEventListener('change', changed); });
+  $('playOut').addEventListener('click', () => { if (WB.out) playBuffer(WB.out, specOut); else { clearTimeout(WB.timer); render(); playBuffer(WB.out, specOut); } });
+  $('playDry').addEventListener('click', () => { if (VOICE.x) playBuffer(levelMatch(Float32Array.from(VOICE.x)), specVoice); });
+  $('playCar').addEventListener('click', () => { if (!WB.car) render(); playBuffer(WB.car, null); });
+  wbLabels();
+})();
+
+// ---------- boot and redraw ----------
+function redrawAll() {
+  drawA(); drawBank(); drawLpc();
+  specVoice.img = null; specOut.img = null; specVoice.draw(); specOut.draw();
+  drawYin();
+}
+pickVoice('talker');
+redrawAll();
+let rz = 0;
+new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(redrawAll); }).observe(document.querySelector('.wrap'));
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawAll);
+new MutationObserver(redrawAll).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+document.fonts && document.fonts.ready.then(redrawAll);
+</script>
+</body>
+</html>
