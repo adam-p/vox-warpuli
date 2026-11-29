@@ -14,6 +14,18 @@ The firmware is this repository's root (Mutable Instruments' Warps code with the
   - Main RAM: about 11 KB free, including the stack, which goes about 5 KB deep. CCM (64 KB, data only): about 4 KB free.
   - The diagnostic branch `diag-late-analysis` lights the LEDs on a late analysis or an audio interrupt over 90% of its block: the way to check a heavy change on the module.
 
+## The Algorithm CV across the whole knob
+
+To sequence jumps between zones, or into the knob's freeze, a patch needs the Algorithm CV to move along the whole knob. In this firmware it doesn't: the Algorithm knob alone chooses the zone (or the knob's freeze), and the CV only moves the formant shift within the zone (`kFormantShiftCvScale`, the stock firmware's scale), or, with the freeze switch on, the place in the held voice (`kFreezeCvPresent`).
+
+The change is in `CvScaler::Read()` (`warps/cv_scaler.cc`): add the CV to `algorithm` before `freeze_` and `zone_` are worked out (`algorithm += kFormantShiftCvScale * algorithm_cv;` then constrain it to 0 to 1: the stock firmware's scale, 0.2 of the knob a volt, so ±2.5 V from noon reaches either end), and take the CV out of `p->formant_shift`, since `zone_position` now carries it. Things to decide or know:
+
+- **Hitting a zone:** with the CV added as is, a sequencer's voltages have to land inside the zones (each about 0.8 V wide at this scale), and the formant shift goes with wherever in the zone they land. For sequencing, a fixed voltage per zone may be easier: say 1 V a zone from 0 V, rounded, the knob still choosing the formant shift.
+- **The knob's freeze:** the sum has to come within 0.002 of an end (`kFreezeEnd`), so the CV has to push past the end, which the constraint allows.
+- **Jumps are not instant:** every zone change fades out, changes in the silence and fades back in (`kModelChangeHold`, about 50 ms in all), so fast sequences of zones will have gaps.
+- **The freeze switch:** with the switch on, the same CV scans the held voice. Leaving the zone alone while the switch is on (adding the CV to `algorithm` only when `p->freeze_switch` is false) keeps the scan working.
+- **No jack sensing:** an unpatched CV must read near 0 V. Zone boundaries have `kHysteresis` (0.01 of the knob) either side, so noise near a boundary doesn't flicker.
+
 ## Settings worth changing
 
 | What | Where | Now |
