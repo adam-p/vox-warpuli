@@ -17,7 +17,7 @@ The freeze switch stores no wave. Every 8 ms hop it keeps a description of the v
 - Moving, it glides: neighbouring frames are interpolated, so the mouth slides from shape to shape. Scrub speed changes only how fast the mouth moves, never the pitch (but with the pitch following the voice, where the note kept with each frame moves with it).
 - There is a resolution, but it is soft: each frame is an analysis of 24 ms, so fast events (a "t" or "k" burst) are smeared before any scrubbing, and nothing finer can be found by scrubbing slowly; but nothing sounds stepped either.
 - Scanned at audio rate (the Algorithm CV), the filter itself moves very fast: sideband-like tones, not granular clicks.
-- The one true grain in the firmware is the knob's freeze at either end of the Algorithm knob: two pitch periods of the voice's own excitation, repeated at the pitch. That is why it sounds different from the freeze switch.
+- The one true grain in the firmware is the knob's freeze at either end of the Algorithm knob, with an internal carrier: two pitch periods of the voice's own excitation, repeated at the pitch. That is why it sounds different from the freeze switch.
 
 Code: `LpcVocoder`'s scan ring (`ScanFrame`, `KeepScanFrame()`, `ScanFrames()` in `warps/dsp/lpc_vocoder.h`); the channel vocoder's ring of band levels (`warps/dsp/channel_vocoder.h`), the same idea with 20 band levels in place of the filter.
 
