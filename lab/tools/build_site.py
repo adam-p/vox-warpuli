@@ -5,7 +5,7 @@
 docs/ is generated: edit the sources and run this again.
 
 - docs/index.html: the cheatsheet, from site/cheatsheet.html.
-- docs/primer/index.html: Voice, Taken Apart, from site/primer/page.html with
+- docs/primer/index.html: Vocoding: a primer, from site/primer/page.html with
   site/primer/dsp.js in place of its /*__DSP__*/ (dsp.js also runs in Node:
   site/primer/test.js).
 - docs/simulator/: the browser simulator, from tools/build_web.py (Emscripten).

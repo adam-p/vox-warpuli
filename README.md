@@ -20,7 +20,7 @@ Algorithm's two ends freeze the voice. The button toggles the freeze switch (or 
 - `stmlib/`, `stm_audio_bootloader/`: Mutable Instruments' libraries, as git submodules at their upstream commits.
 - `lab/`: everything around the firmware:
   - `docs/`: `design-history.md` (everything tried, kept and discarded), `forker-notes.md` (what is easy to change, and how to check it), `hardware-testing.md`, `hold-timbre-ideas.md`, `blog-ideas.md`.
-  - `site/`: the site's sources: the cheatsheet, the primer (Voice, Taken Apart), and the fonts and colours all three pages share (`head.html`).
+  - `site/`: the site's sources: the cheatsheet, the primer (Vocoding: a primer), and the fonts and colours all three pages share (`head.html`).
   - `tools/`: the site's build (`build_site.py`), the browser simulator's (`build_web.py`), the Cortex-M4 CPU model (`m4_profile.py`), the firmware WAV encoder (`qpsk_encode.py`, `build_firmware.py`) and rendering and evaluation scripts.
   - `web/`: the browser simulator, the firmware's own code compiled to WebAssembly.
   - `src/`, `bench/`, `firmware/`: the desktop renderer and test firmwares.
