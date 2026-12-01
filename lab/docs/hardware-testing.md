@@ -8,6 +8,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Tested
 
+- **The main output's full scale** (2026-11-30), on the Mordax: about 10 V peak. The flat tops sat at +10 V, the Mordax's own input limit, and at 5 V through an attenuator at half, so the ceiling is Warps'. The Level 2 CV's dB per volt entry (2026-11-13) assumed about 8 V; at 10 V its expected CVs become about 0.65 V and 1.06 V, still within reading accuracy of the 0.75 V and 1.1 V measured.
 - **The 🟦 knob's freeze plays an external carrier** (fork b339a9b, 2026-11-28): "I think that it's better this way."
 - **The 🟪 choir with an external carrier, and FM crossing 0.525** (fork 2ba5a6b, 2026-11-28): passing noon with an external carrier, "no clicking now"; the phaser, "Okay."; FM crossing 0.525, "I don't hear a click."
 - **The 🟪 choir's ensemble of an external carrier** (branch `choir-external-ensemble`, then fork 2ba5a6b, 2026-11-28): "The ensemble sounds good."
