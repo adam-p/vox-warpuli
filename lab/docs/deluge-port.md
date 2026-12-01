@@ -77,6 +77,42 @@ Bribeluge's commit b7bedd57 ("Saturation: drive is a param") is the worked examp
 3. **Track-to-track.** The tap, "not in the mix", the render pre-pass, the track chooser.
 4. **Refinement.** NEON where the measurements point, the gold-knob layout, automation, Companion rows, shortcut pads.
 
+## Stage 0: the measurement build
+
+Decided (Adam, 2026-11-30): a dedicated effect stage; the effect on the track you hear, with Voice and Carrier settings; 32 kHz behind a resampler unless that turns out to be a big hassle (it wasn't); build stage 0; the firmware on a branch of the Bribeluge clone.
+
+Built in Bribeluge branch `vocoder`, commit 6304753b, on Bribeluge ec1c56c3 (v1.54): `build/Release/deluge.bin` in the clone.
+
+What it is:
+
+- **FX > VOCODER** on synths, kits, and audio tracks (not kit rows): Model (Off and the six zones), Carrier (Track, Saw, Swarm, Noise, FM), Voice (Input L+R, Input L, Input R, Track), Follow, Timbre (0 to 50, 25 is noon), Formant (0 to 50, 25 is none), Pitch (semitones: the transpose while following, else from C3), Voice gain (dB, -30 to +50, default +10 as Warps' Level 2 at noon), RAM (On-chip or SDRAM). Nothing is saved with the song. Voice and Carrier both "Track" falls back to Input L+R for the voice.
+- **FX > VOCODER CPU**: the edited track's vocoder, refreshed twice a second: CPU % (its share of real time, the resamplers and the analysis included), Anlz us (the analysis' mean time in microseconds), Peak us (its longest since the page opened), Underrun (output samples it had none for), On-chip (1 if it got on-chip RAM).
+- Code: `src/deluge/dsp/vocoder/` (`vocoder.h`/`.cpp`, the wrapper and resamplers; `vox_warpuli/`, the Warps code copied byte for byte by `vendor_vox_warpuli.py`, with a `.clang-format` that disables formatting there), the hooks in `Sound::render` and `GlobalEffectableForClip::renderOutput`, `ModControllableAudio::processVocoder()`, the menu in `gui/menu_item/vocoder/vocoder.h`.
+
+What building it found:
+
+- **`-ffast-math` would have broken the formant filter.** It makes `std::isfinite` always true, and the formant search uses it to reset diverged roots. The vocoder's files build with `-fno-fast-math`, as Warps does.
+- **The kit-row limit bit.** Three settings bytes and a pointer overflowed `SoundDrum` (2,032 bytes before, limit 2,040). The settings and the engine pointer live in a `LazyBlock` made the first time the vocoder is edited: one pointer in the object.
+- **Memory.** One engine is 239 KB (the voice models 175 KB, the resamplers' weights 58 KB). The firmware's code grew 83 KB, leaving about 370 KB of on-chip heap; whether the engine gets on-chip RAM depends on what else is using it (the On-chip readout says).
+- **The resamplers** (polyphase, Blackman-windowed sinc cut off at 14.4 kHz, 23 taps down and 16 up): flat within 0.1 dB to 10 kHz, -6 dB at 14.4 kHz, aliases from 20 kHz 54 dB down; a 440 Hz sine through both comes back within -78 dB. They add about 1.8 ms (80 samples) of latency.
+- **On the desktop** (`dynamic.wav`, random Deluge-like block sizes of 4 to 128): every zone sounds, with no underruns, carrier saw or track. The channel vocoder at Timbre 50 is silent: its bands freeze from the start, holding nothing (as Warps would with the knob there at power-up).
+- **The analysis runs whole** between two 32 kHz blocks, inside the audio render. If its peak is long, it will cause clicks (the output buffer is 2.9 ms); splitting it into steps is the fix, for stage 1.
+
+How to measure (on an audio track, which renders all the time; a synth track stops rendering when no notes sound):
+
+1. Flash `build/Release/deluge.bin`.
+2. An audio track, its FX > VOCODER: Model Vocoder, Carrier Saw, Voice as the mic or line input is wired, Follow On. Talk or sing.
+3. FX > VOCODER CPU: note CPU %, Anlz us, Peak us, Underrun, and On-chip.
+4. For each zone, at Timbre 0, 25, and 50, and with Carrier Saw and Swarm (the swarm was the heaviest carrier on Warps).
+5. Once with RAM set to SDRAM, to see what on-chip RAM is worth.
+6. Listen for clicks (an analysis longer than the output buffer), and check the overall CPU LOAD menu with the vocoder on and off.
+7. The keyboard vocoder: a synth track, Carrier Track, Voice Input; play chords and talk.
+
+Results:
+
+| Zone | Timbre | Carrier | RAM | CPU % | Anlz us | Peak us | Clicks |
+|---|---|---|---|---|---|---|---|
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
