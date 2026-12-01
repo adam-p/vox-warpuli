@@ -17,7 +17,7 @@ Feasible. The DSP ports almost unchanged; the open question is CPU, which only a
 - **Block size varies.** `AudioEngine::routine_()` renders 4 to 128 samples a call, a multiple of 4 (`audio_engine.cpp:744-838`). The output DMA buffer is only 128 samples (2.9 ms).
 - **No threads.** The Deluge's task scheduler is cooperative (`OSLikeStuff/task_scheduler`); the audio render is one task among others and nothing pre-empts it. On Warps, `Modulator::Analyze()` runs in the main loop while the audio interrupt keeps playing; its modelled worst hop on the Cortex-M4 was 3 to 4.7 ms. On the Deluge, a stall that long inside the render overruns the 128-sample output buffer.
 - **CPU is measurable on the module.** Bribeluge has a CPU LOAD menu (`gui/menu_item/cpu/load.h`): the audio render's time as a percentage of real time, averaged over half a second, with a peak; `processing/engines/cpu_meter.h` keeps the counters.
-- **Nothing similar exists.** No vocoder, filter bank effect, LPC, or real-time pitch tracker in the tree. The closest code is the Rings port (`dsp/drum_synth/rings.cpp`): 24 band-passes run four at a time on NEON, a template for speeding up the channel vocoder's filter bank.
+- **Nothing similar exists.** No vocoder, filter bank effect, LPC, or real-time pitch tracker in the tree, and no issue or pull request mentions "vocoder" in the community firmware's repository or Bribeluge's (searched 2026-11-30); the "sidechain" ones are all the compressor's triggered ducking. The closest code is the Rings port (`dsp/drum_synth/rings.cpp`): 24 band-passes run four at a time on NEON, a template for speeding up the channel vocoder's filter bank.
 
 ## CPU estimate
 
