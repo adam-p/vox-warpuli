@@ -1,0 +1,92 @@
+# The vocoder on the Deluge: feasibility
+
+Started 2026-11-30. Whether vox-warpuli's voice models can run as a track effect on the Synthstrom Deluge, on top of the Bribeluge firmware (github.com/thisisbribery/DelugeFirmware, branch `bribes`, cloned at `D:/Code-Misc/eurorack-firmware/bribeluge`, read at ec1c56c3, Bribeluge v1.54 on community firmware v1.3.0). Personal firmware first (Adam, 2026-11-30); upstreaming to Bribeluge maybe later. Adam's preferred routing is track-to-track (any track vocoded by another track's audio); a synth track vocoded by the audio input, or an audio track with an internal carrier, would be good enough.
+
+File and line references are to the Bribeluge clone under `src/deluge/` unless they start with `warps/`.
+
+## Verdict
+
+Feasible. The DSP ports almost unchanged; the open question is CPU, which only a measurement build on the Deluge can answer. The track-to-track routing is more work than the other two, but the engine makes it tractable: Bribeluge's USB multitrack feature already taps each track's audio separately.
+
+## What is already known
+
+- **The code compiles for the Deluge.** `warps/dsp/modulator.cc` and `oscillator.cc` build with the Deluge's flags (`-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -O2 -ffast-math`, Arm GNU Toolchain 15.2) with no errors or warnings: 65 KB of code. The DSP is plain float C++; it needs only a few stmlib headers. Both are MIT, which the Deluge's GPL-3 licence accepts.
+- **Memory.** One instance's state is about 175 KB: `Modulator` 112 KB (of which `LpcVocoder` 73 KB), `ChannelVocoder` 44 KB, `Chords` 17 KB. The Deluge has 3 MB of on-chip RAM and 64 MB of SDRAM; `GeneralMemoryAllocator::allocMaxSpeed` tries on-chip RAM first, then SDRAM. The state cannot sit inside `ModControllableAudio`: every kit row inherits it, and Bribeluge asserts `sizeof(SoundDrum) <= 2040` (`model/instrument/kit.cpp:55`). It goes in a `deluge::memory::LazyBlock` (`memory/lazy_block.h`), allocated only when the effect is switched on, as `fxState_` is.
+- **Sample rate.** The Deluge runs at 44.1 kHz (`kSampleRate`, `definitions_cxx.hpp:1058`); the vocoder is tuned at 32 kHz throughout (the filter bank's design, `kHop`, `kWindow`, the formant filter's decimation to 8 kHz, the pitch tracker's window, many time constants in samples).
+- **Block size varies.** `AudioEngine::routine_()` renders 4 to 128 samples a call, a multiple of 4 (`audio_engine.cpp:744-838`). The output DMA buffer is only 128 samples (2.9 ms).
+- **No threads.** The Deluge's task scheduler is cooperative (`OSLikeStuff/task_scheduler`); the audio render is one task among others and nothing pre-empts it. On Warps, `Modulator::Analyze()` runs in the main loop while the audio interrupt keeps playing; its modelled worst hop on the Cortex-M4 was 3 to 4.7 ms. On the Deluge, a stall that long inside the render overruns the 128-sample output buffer.
+- **CPU is measurable on the module.** Bribeluge has a CPU LOAD menu (`gui/menu_item/cpu/load.h`): the audio render's time as a percentage of real time, averaged over half a second, with a peak; `processing/engines/cpu_meter.h` keeps the counters.
+- **Nothing similar exists.** No vocoder, filter bank effect, LPC, or real-time pitch tracker in the tree. The closest code is the Rings port (`dsp/drum_synth/rings.cpp`): 24 band-passes run four at a time on NEON, a template for speeding up the channel vocoder's filter bank.
+
+## CPU estimate
+
+On Warps (Cortex-M4 at 168 MHz, 32 kHz), the heaviest zones model at about 90% of the CPU (audio interrupt about 50%, `Analyze()` about 40%), and the module runs 25 to 30% slower than the model; the plain vocoder zone is lighter. The Deluge's Cortex-A9 runs at 400 MHz, 2.4 times the clock, but its scalar VFP instructions have longer latencies than the M4's (an add or multiply that the M4 finishes in 1 cycle takes about 4 before its result can be used), so serial code such as IIR filters and the LPC lattice gains less than the clock ratio, while loops with independent work (the autocorrelation, the filter bank's bands) gain more, and much more on NEON. My guess for one instance, before any NEON work: 20 to 45% of the Deluge's CPU at the heaviest zones, less for the plain vocoder. That is a guess, not a measurement. Effects are never culled (`AudioEngine::cullVoices()` only culls voices), so whatever the vocoder costs comes out of the synths' voices.
+
+## Proposed design
+
+### The DSP: Warps' code at 32 kHz behind a resampler
+
+Run `warps::Modulator` unchanged at 32 kHz, with its inputs resampled from 44.1 kHz and its output back, through FIFOs, in fixed internal blocks (for example 32 samples at 32 kHz). This keeps every tuning and every verdict in `design-history.md`, costs 72% of the samples 44.1 kHz would, and absorbs the Deluge's varying block size. The cost is the two resamplers (a polyphase 441:320 filter, or a cheaper interpolator; voice bandwidth needs nothing above 16 kHz) and a few milliseconds of latency, small beside the LPC's own 22 to 28 ms. Retuning everything at 44.1 kHz is the alternative; I'd only consider it if the resampler turns out to be audible or expensive.
+
+`Analyze()` has to be split into steps run on successive render calls, since nothing can run beside the render. Its parts split naturally: the pitch tracker, the modulator's LPC analysis, the carrier's, the formant filter's decimation, analysis and root finding, and the scan frame. The LPC vocoder already gives `Analyze()` a whole hop (8 ms) to finish (a frame from hop N is adopted at the start of hop N + 2), so five or six steps spread over that hop keep each render call's extra work under about 0.5 ms.
+
+Warps-only parts would go: the codec's analog boost switch (`Modulator::SwitchBoost()`), input 1 working the freeze switch (`FreezeFromInput1()`), the aux output and its delay, the LEDs and the neutral flash, calibration, and the knob ends' freezes (freeze becomes its own control). `ModulatorInput`'s gate and gain stay, retuned for the Deluge's input levels.
+
+### Where it sits in a track
+
+A dedicated stage, not a new mod FX type: a mod FX type gets only four controls (depth, rate, feedback, offset), and it would take the mod FX slot. The stage goes:
+
+- on synths, after the voices are summed and before crush and mod FX (`Sound::render`, `processing/sound/sound.cpp` about line 3265);
+- on kits and audio tracks, in `GlobalEffectableForClip::renderOutput` (`model/global_effectable/global_effectable_for_clip.cpp` about line 137), outside the `if (renderedLastTime)` guard, so an internal carrier still sounds while an audio clip is silent.
+
+I'd leave it off individual kit rows (each row is a `Sound`); the kit as a whole can carry it.
+
+### Routing: what the voice and the carrier are
+
+The effect sits on the track you hear, and two settings say where its two signals come from:
+
+- **Voice** (the modulator): the audio input left, right, or both; another track; or this track.
+- **Carrier**: this track; or internal (saw, swarm, noise, FM), pitched by follow mode or a note.
+
+This covers all three routings Adam named: a synth track whose carrier is itself, with the voice from the input (the keyboard vocoder); an audio track whose voice is itself, with an internal carrier (Warps as it is); and a synth track whose voice is another track (track-to-track). Voice and carrier both "this track" is the one combination to refuse. Every zone already takes an external carrier (Warps' input 1), whitened where it matters, so a polyphonic synth as the carrier works in every zone; with a synth playing chords, the chords zone mostly duplicates what the keyboard does, so it matters for internal carriers.
+
+The audio input is direct: `AudioEngine::getInputReadPos()` gives the current block of the codec's input (and the USB inputs) to any effect, with no added latency (`audio_engine.cpp:855-866`). An audio track in Looper/FX mode monitors the input continuously, which also covers the input as the voice of an audio track. The Deluge's built-in microphone is an input too, handy for trying it out.
+
+### Track-to-track
+
+- **The tap.** Each track that feeds a vocoder keeps its current block in a small buffer, taken inside its render before its volume and pan (`global_effectable_for_clip.cpp` about line 150, the recorder's feed; `sound.cpp` before `processReverbSendAndVolume`, about line 3271). Before the volume, so that the voice track can be silent in the mix and still drive the vocoder. Bribeluge's USB multitrack takes a different tap (`model/song/song.cpp:2643-2674`: a copy of the mix before each track renders and the difference after), which works for every track with no changes inside them but is after the volume; its "MAIN off" (`usb_audio::removeTrackFromMix()`) is the precedent for a track heard only through something else.
+- **Render order.** `Song::renderAudio()` renders the tracks in the song's track order (`song.cpp:2632`), which the user sets. A vocoder whose voice track renders later only sees the previous block. The fix is to render the tracks that feed a vocoder first: the mix is purely additive, so reordering changes nothing else, and the voice arrives in the same block. A ring buffer with a fixed delay of 128 samples (2.9 ms) is the simpler fallback, inaudible behind the LPC's latency.
+- **Choosing the track.** The menu would follow the audio track's own track source (`gui/menu_item/audio_clip/specific_output_source_selector.h`), and it would be saved the same way, as the track's index, resolved after the song loads (`audio_output.cpp:327-332`, `song.cpp:2378-2385`).
+- **Caveats.** A muted clip does not render, so it cannot feed a vocoder; the voice track needs "not in the mix" instead of mute. Stem export renders tracks one at a time, so a vocoded track exported as a stem would lose its voice unless that is handled.
+
+### Controls
+
+Warps' two knobs per zone become named parameters on an OLED horizontal menu (four to a page, paged automatically; `gui/menu_item/horizontal_menu.h`):
+
+- Settings saved with the track: the zone (vocoder, channel vocoder, choir, chords, formant filter, whisper), the voice source, the carrier, follow, freeze.
+- Parameters in `UnpatchedShared` (`modulation/params/param.h:181-220`), so one ID works on synths, kits, and audio tracks, can be automated, MIDI-learned, and put on a gold knob: formant shift (Algorithm's position within a zone), Timbre, voice gain (Level 2), transpose, the freeze position, and a new mix (dry to wet). The unpatched sets have room (46 of 64 global, 30 of 64 per sound). They cannot be mod-matrix destinations; that would take patched params, of which only 6 are free, so at most one or two (formant shift is the one to want).
+
+Bribeluge's commit b7bedd57 ("Saturation: drive is a param") is the worked example for adding such a parameter. Each also needs a name, a file name, a default, an automation-view entry, a menu item, and optionally a Companion row (the Companion's sound table has 10 free entries).
+
+## Stages
+
+0. **Measurement build.** The vocoder on an audio track in Looper/FX mode, the input as the voice, the internal saw as the carrier, the zone picked from a menu, nothing saved. Adam reads CPU LOAD with it on and off in each zone. This decides everything after.
+1. **The keyboard vocoder.** The stage on synths, kits, and audio tracks; voice from the input; carrier this track; the zone, formant shift, Timbre, voice gain, and mix; saved with the song and presets.
+2. **Warps on an audio track.** Internal carriers, follow mode, transpose, freeze.
+3. **Track-to-track.** The tap, "not in the mix", the render pre-pass, the track chooser.
+4. **Refinement.** NEON where the measurements point, the gold-knob layout, automation, Companion rows, shortcut pads.
+
+## Risks
+
+- **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
+- **`-ffast-math`.** The Deluge builds with it; Warps' code was tuned without it. Expect tiny numerical differences; any NaN or infinity checks in the code would be optimised away, so they need a look.
+- **Upstream churn.** Bribeluge moves fast (many versions a week). Keep the change small and self-contained: the DSP in its own directory (`dsp/vocoder/`), a few hooks in the render and the menus.
+- **Sharing the DSP with vox-warpuli.** A copy in the Bribeluge tree drifts from Warps' fixes; a git submodule of vox-warpuli in a firmware that may go upstream is awkward. A copy with its vox-warpuli commit recorded, refreshed by a script, is probably the practical middle.
+
+## Decisions for Adam
+
+1. A dedicated stage rather than a mod FX type (recommended above).
+2. The effect on the track you hear, with Voice and Carrier settings (recommended above), rather than, for example, on the voice track.
+3. Port at 32 kHz behind a resampler (recommended) or retune at 44.1 kHz.
+4. Whether to build stage 0 now; it needs a flash and a few CPU LOAD readings on the Deluge.
+5. Where the work lives: a branch in the Bribeluge clone for the firmware; this note in vox-warpuli's lab for now.
