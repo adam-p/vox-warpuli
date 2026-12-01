@@ -181,7 +181,7 @@
 <main>
   <header>
     <h1>vox-warpuli</h1>
-    <div id="status">fork 7696fcc</div>
+    <div id="status">fork ddd3c94</div>
     <button id="play">Play</button>
     <button id="mute" aria-pressed="false">Mute</button>
     <button id="copy">Copy settings</button>
@@ -1166,7 +1166,7 @@
   // about it (the raw knob positions reproduce it in web/render.mjs). Shown in
   // a text box to copy by hand if the clipboard refuses.
   function settingsText() {
-    const lines = [`${document.title}, fork 7696fcc`];
+    const lines = [`${document.title}, fork ddd3c94`];
     const names = ['Level 1', 'Level 2', 'Algorithm', 'Timbre'];
     pots.forEach((v, i) => {
       let shown = knobs[i].value.textContent;
