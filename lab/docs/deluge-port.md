@@ -112,6 +112,14 @@ Results:
 
 | Zone | Timbre | Carrier | RAM | CPU % | Anlz us | Peak us | Clicks |
 |---|---|---|---|---|---|---|---|
+| Vocoder | 0, 25, 50 | Saw | On-chip asked, SDRAM got | 35 | about 1,070 | about 1,090 | none |
+| Vocoder | 0, 25, 50 | Swarm | On-chip asked, SDRAM got | 38 | about 1,070 | about 1,090 | none |
+| Vocoder | 0, 25, 50 | Saw | SDRAM | 35 | about 1,070 | about 1,090 | none |
+| Vocoder | 0, 25, 50 | Swarm | SDRAM | 38 | about 1,070 | about 1,090 | none |
+
+Adam's readings, 2026-12-02 (the vocoder zone only so far). On-chip read 0 every time: the on-chip heap had no 239 KB block free, so the allocator fell back to SDRAM, and the "On-chip" rows are SDRAM too. The analysis readout showed "106", "107", "1061", and "1071", and the peak "109" and once "1091": most likely the column cuts off the fourth digit, so about 1.07 ms mean and 1.09 ms peak. Timbre changes nothing here (the vocoder zone's Timbre is the ring modulator, which costs little). "I wouldn't say that I hear any clicks with RAM:SDRAM. (I mean, it's always a bit messy, but not messier than usual.)"
+
+What it says: the analysis is about 1.07 ms of every 8 ms hop (13% of the CPU), steady, and well inside the 2.9 ms output buffer, so splitting it is not urgent for this zone. The other 22 to 25% is the per-sample work (the Warps zone, the LPC synthesis, the carrier, the resamplers), about twice what the clock ratio over Warps would suggest; a timing breakdown would show where.
 
 ## Risks
 
