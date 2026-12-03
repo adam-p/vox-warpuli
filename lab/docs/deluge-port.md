@@ -155,6 +155,18 @@ Results:
 
 | Zone | Carrier | RAM | CPU | ZONE | ANLZ | RSMP | PEAK |
 |---|---|---|---|---|---|---|---|
+| Vocoder, Timbre 25 | Swarm | On-chip | 39 | 15 | 13 | 10 | 37 |
+| Vocoder, Timbre 25 | Swarm | SDRAM | 39 | 15 | 13 | 10 | 37 |
+| Channel vocoder, Timbre 25 | Swarm | On-chip | 58 | 43 | 4 | 10 | 13 |
+| Channel vocoder, Timbre 25 | Swarm | SDRAM | 58 | 43 | 4 | 10 | 13 |
+
+Adam's readings, 2026-12-02 (CHIP not noted). What they say:
+
+- **The resamplers and wrapper (RSMP) cost 10% in every zone**, a quarter of the vocoder zone's total; I had estimated about 1%. Their inner loops index the history with 64-bit sample numbers and test each tap for a negative index, all in scalar VFP, whose long latencies the A9 cannot hide. Rewritten on NEON (four taps at a time, the history kept contiguous, 32-bit indices) they should cost about 1%.
+- **The channel vocoder's own work is 43%**: its 20-band filter bank, per sample. Bribeluge's Rings port runs 24 band-passes four at a time on NEON; the same for the filter bank is the biggest saving left, but it is a change to vox-warpuli's code, to be checked against the desktop renders.
+- **The LPC zones' analysis is 13%**, peaking at 37% of the output buffer: no clicks, and the autocorrelation is the NEON candidate there.
+- **RAM made no difference.** If CHIP read 1 in the On-chip runs, on-chip RAM buys nothing here (the caches hide SDRAM), and the reservation at power-up should go, giving its 239 KB back.
+- "With the eurorack volume and Deluge volume where they were for the previous test, the internal carrier test is a bit too loud."
 
 The keyboard vocoder's level (Adam, 2026-12-02). The voice is vocadito from the Disting through the Eurorack output module into the Deluge's line input (not the Deluge's own mic yet). Setup: a new saw synth, its level all the way up, a chord droned, the Deluge's volume set to taste; then an audio track monitoring the input, its level all the way up, the Eurorack output turned until vocadito matched the synth by ear.
 
