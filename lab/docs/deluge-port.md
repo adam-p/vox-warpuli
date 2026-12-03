@@ -175,6 +175,17 @@ The keyboard vocoder's level (Adam, 2026-12-02). The voice is vocadito from the 
 
 So a synth at full level reaches about -27 dB of the scale the wrapper assumed (1 << 28, an audio track's monitored input): synths sit about 16 dB lower there than audio tracks. If OUT stays about 4 dB over CARR as at gain 0, the output peaks near -11 dB at +12, so the vocoder itself is not clipping. Likelier: matching a held chord's loudness by ear puts the voice's peaks about 16 dB above the chord's (as on Warps; see the output compressor in `design-history.md`), past what the Deluge passes cleanly after the track, or the voice input itself near full scale. VOIC and OUT at +12 will tell which.
 
+## Stage 0.6: the third measurement build
+
+Bribeluge branch `vocoder`, commit e2ec47fc (2026-12-02). CHIP had read 0 in the On-chip runs of stage 0.5 (Adam): the reservation at power-up had failed, most likely because small allocations made before `deluge_main()` (static constructors, the menus' option lists among them) had already split the on-chip heap. Adam: "Proceed with your recommendations."
+
+- **The resamplers on NEON**: four taps a multiply-add (24 taps down, 16 up), 32-bit indices rebased every 262,144 samples, the history written twice so that any run of taps is contiguous. The desktop test's response and outputs are unchanged (that test runs the plain-C fallback; the firmware's `Engine::process` has the NEON multiply-adds).
+- **Each track type at its own full scale** (option A): synths and kits at 1 << 25 (a full-level chord peaked at 1 << 23.5, from CARR -27 dB against 1 << 28), audio tracks at 1 << 28, the input at 1 << 31. A full-level chord now reaches Warps at about -9 dB with Carrier gain 0, and the output goes back at the synth's own scale: the vocoded voice's peaks about level with the dry synth's (sounding quieter, as speech does). Kits use the synths' scale, not measured.
+- **Output gain** in FX > VOCODER: dB, -20 to +20, default 0, after the vocoder (OUT still shows the level before it).
+- **On-chip RAM as a static block** in `.bss` (`Engine::onChipBlock()`, at 0x2006AE80): fixed when the firmware is linked, so CHIP should read 1 with RAM On-chip. It takes 240 KB of the on-chip heap's 375 KB, leaving 134 KB for everything else, in this build only.
+
+What to read: CHIP with RAM On-chip; CPU, ZONE, ANLZ, RSMP, and PEAK in the vocoder zone and the channel vocoder (Timbre 25, Swarm), On-chip and SDRAM; the keyboard vocoder with Carrier gain 0 (CARR, OUT, how it sounds beside the dry synth and beside an internal carrier, and any distortion).
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
