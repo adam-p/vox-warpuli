@@ -132,3 +132,41 @@ What it says: the analysis is about 1.07 ms of every 8 ms hop (13% of the CPU), 
 The other zones (Adam, 2026-12-02): the channel vocoder's 394 us is really three digits (it never showed four, and in that zone the LPC vocoder only collects hops for the pitch tracker, so its analysis is short); its 58 to 61% is the 20-band filter bank, per sample, the zone that was also the tightest on Warps. The longest analysis anywhere is the formant filter's, about 1.44 ms, half the 2.9 ms output buffer. So, for one vocoder: 35 to 43% in most zones, 53% at the choir's clockwise end, about 60% in the channel vocoder.
 
 The keyboard vocoder works, but "it's much quieter than with the internal osc and also quieter than the carrier synth by itself." Warps' output follows the external carrier's level, and the wrapper takes the track's full scale as 1 << 28 (where an audio track puts its monitored input); a synth's audio at that point in `Sound::render` is evidently well under that. The carrier needs a gain, set from a measurement of a synth's level there.
+
+## Stage 0.5: the second measurement build
+
+Bribeluge branch `vocoder`, commit dbd7ee2e (2026-12-02), from three questions the first readings left: why the keyboard vocoder is quiet, where the per-sample 22 to 25% goes, and what on-chip RAM is worth.
+
+- **Carrier gain** in FX > VOCODER: dB, -20 to +40, default 0, on the track's audio as the carrier (internal carriers are unaffected).
+- **FX > VOCODER CPU**, every value in four characters or fewer (the analysis' "106"/"1071" was a column too narrow for four-digit microseconds):
+    - CPU, ZONE, ANLZ, RSMP: the whole, then its parts, in % of real time: the zone's own per-sample work (`warps::Modulator::Process()`, Warps' audio interrupt), the analysis (`Analyze()`, Warps' main loop), and the rest (the resamplers and the wrapper).
+    - PEAK: the longest analysis since the page opened, as a % of the 2.9 ms output buffer (past 100 means clicks).
+    - CARR, VOIC, OUT: the highest peaks in the last half second in dB against Warps' full scale: the carrier after Carrier gain, the voice before Voice gain, and the output (-99 is silence).
+    - UNDR, CHIP: as before.
+- **On-chip RAM reserved at power-up.** `ModControllableAudio::reserveVocoderMemory()`, from `deluge_main()` before anything else allocates, takes one engine's 239 KB of the 375 KB on-chip heap; the first vocoder with RAM set to On-chip uses it. This takes that RAM from everything else (songs, voices, and Mod FX buffers then fall back to SDRAM more often), so the overall CPU LOAD in this build is not representative.
+
+What to read:
+
+1. The keyboard vocoder: a synth track, Carrier Track, Voice Input. Note CARR and OUT with Carrier gain at 0 while playing a chord, then raise Carrier gain until the vocoded voice sounds as loud as the dry synth (Model Off) and note the setting and CARR again. With an internal carrier, compare OUT.
+2. VOIC while talking at a normal distance from the mic: Warps is tuned for a voice around -32 dBFS RMS, so peaks around -14 dB.
+3. CPU, ZONE, ANLZ, RSMP, and PEAK in the vocoder zone and the channel vocoder (Timbre 25, Swarm), with RAM On-chip (CHIP should read 1) and with RAM SDRAM.
+
+Results:
+
+| Zone | Carrier | RAM | CPU | ZONE | ANLZ | RSMP | PEAK |
+|---|---|---|---|---|---|---|---|
+
+## Risks
+
+- **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
+- **`-ffast-math`.** The Deluge builds with it; Warps' code was tuned without it. Expect tiny numerical differences; any NaN or infinity checks in the code would be optimised away, so they need a look.
+- **Upstream churn.** Bribeluge moves fast (many versions a week). Keep the change small and self-contained: the DSP in its own directory (`dsp/vocoder/`), a few hooks in the render and the menus.
+- **Sharing the DSP with vox-warpuli.** A copy in the Bribeluge tree drifts from Warps' fixes; a git submodule of vox-warpuli in a firmware that may go upstream is awkward. A copy with its vox-warpuli commit recorded, refreshed by a script, is probably the practical middle.
+
+## Decisions for Adam
+
+1. A dedicated stage rather than a mod FX type (recommended above).
+2. The effect on the track you hear, with Voice and Carrier settings (recommended above), rather than, for example, on the voice track.
+3. Port at 32 kHz behind a resampler (recommended) or retune at 44.1 kHz.
+4. Whether to build stage 0 now; it needs a flash and a few CPU LOAD readings on the Deluge.
+5. Where the work lives: a branch in the Bribeluge clone for the firmware; this note in vox-warpuli's lab for now.
