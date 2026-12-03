@@ -116,22 +116,19 @@ Results:
 | Vocoder | 0, 25, 50 | Swarm | On-chip asked, SDRAM got | 38 | about 1,070 | about 1,090 | none |
 | Vocoder | 0, 25, 50 | Saw | SDRAM | 35 | about 1,070 | about 1,090 | none |
 | Vocoder | 0, 25, 50 | Swarm | SDRAM | 38 | about 1,070 | about 1,090 | none |
+| Choir | 0 | Swarm | SDRAM | 42 | about 1,070 | about 1,090 | none |
+| Choir | 25 | Swarm | SDRAM | 41 | about 1,070 | about 1,090 | none |
+| Choir | 50 | Swarm | SDRAM | 53 | about 1,070 | about 1,090 | none |
+| Formant filter | 0 | Swarm | SDRAM | 43 | about 1,270 | about 1,440 | none |
+| Formant filter | 50 | Swarm | SDRAM | 43 | about 1,270 | about 1,380 | none |
+| Channel vocoder | 25 | Swarm | SDRAM | 58 | 394 | 398 | none |
+| Channel vocoder | 50 | Swarm | SDRAM | 61 | 393 | 398 | none |
+| Whisper | 25 | Swarm | SDRAM | 39 | about 1,060 | about 1,090 | none |
 
 Adam's readings, 2026-12-02 (the vocoder zone only so far). On-chip read 0 every time: the on-chip heap had no 239 KB block free, so the allocator fell back to SDRAM, and the "On-chip" rows are SDRAM too. The analysis readout showed "106", "107", "1061", and "1071", and the peak "109" and once "1091": most likely the column cuts off the fourth digit, so about 1.07 ms mean and 1.09 ms peak. Timbre changes nothing here (the vocoder zone's Timbre is the ring modulator, which costs little). "I wouldn't say that I hear any clicks with RAM:SDRAM. (I mean, it's always a bit messy, but not messier than usual.)"
 
 What it says: the analysis is about 1.07 ms of every 8 ms hop (13% of the CPU), steady, and well inside the 2.9 ms output buffer, so splitting it is not urgent for this zone. The other 22 to 25% is the per-sample work (the Warps zone, the LPC synthesis, the carrier, the resamplers), about twice what the clock ratio over Warps would suggest; a timing breakdown would show where.
 
-## Risks
+The other zones (Adam, 2026-12-02): the channel vocoder's 394 us is really three digits (it never showed four, and in that zone the LPC vocoder only collects hops for the pitch tracker, so its analysis is short); its 58 to 61% is the 20-band filter bank, per sample, the zone that was also the tightest on Warps. The longest analysis anywhere is the formant filter's, about 1.44 ms, half the 2.9 ms output buffer. So, for one vocoder: 35 to 43% in most zones, 53% at the choir's clockwise end, about 60% in the channel vocoder.
 
-- **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
-- **`-ffast-math`.** The Deluge builds with it; Warps' code was tuned without it. Expect tiny numerical differences; any NaN or infinity checks in the code would be optimised away, so they need a look.
-- **Upstream churn.** Bribeluge moves fast (many versions a week). Keep the change small and self-contained: the DSP in its own directory (`dsp/vocoder/`), a few hooks in the render and the menus.
-- **Sharing the DSP with vox-warpuli.** A copy in the Bribeluge tree drifts from Warps' fixes; a git submodule of vox-warpuli in a firmware that may go upstream is awkward. A copy with its vox-warpuli commit recorded, refreshed by a script, is probably the practical middle.
-
-## Decisions for Adam
-
-1. A dedicated stage rather than a mod FX type (recommended above).
-2. The effect on the track you hear, with Voice and Carrier settings (recommended above), rather than, for example, on the voice track.
-3. Port at 32 kHz behind a resampler (recommended) or retune at 44.1 kHz.
-4. Whether to build stage 0 now; it needs a flash and a few CPU LOAD readings on the Deluge.
-5. Where the work lives: a branch in the Bribeluge clone for the firmware; this note in vox-warpuli's lab for now.
+The keyboard vocoder works, but "it's much quieter than with the internal osc and also quieter than the carrier synth by itself." Warps' output follows the external carrier's level, and the wrapper takes the track's full scale as 1 << 28 (where an audio track puts its monitored input); a synth's audio at that point in `Sound::render` is evidently well under that. The carrier needs a gain, set from a measurement of a synth's level there.
