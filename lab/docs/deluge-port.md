@@ -156,6 +156,13 @@ Results:
 | Zone | Carrier | RAM | CPU | ZONE | ANLZ | RSMP | PEAK |
 |---|---|---|---|---|---|---|---|
 
+The keyboard vocoder's level (Adam, 2026-12-02). The voice is vocadito from the Disting through the Eurorack output module into the Deluge's line input (not the Deluge's own mic yet). Setup: a new saw synth, its level all the way up, a chord droned, the Deluge's volume set to taste; then an audio track monitoring the input, its level all the way up, the Eurorack output turned until vocadito matched the synth by ear.
+
+- Carrier gain 0: CARR -27 dB, OUT -99 (between words) to about -23 dB.
+- Carrier gain +12, by ear about as loud as the dry synth: CARR -15 to -16 dB, "but note that there's some clipping or distortion at that gain."
+
+So a synth at full level reaches about -27 dB of the scale the wrapper assumed (1 << 28, an audio track's monitored input): synths sit about 16 dB lower there than audio tracks. If OUT stays about 4 dB over CARR as at gain 0, the output peaks near -11 dB at +12, so the vocoder itself is not clipping. Likelier: matching a held chord's loudness by ear puts the voice's peaks about 16 dB above the chord's (as on Warps; see the output compressor in `design-history.md`), past what the Deluge passes cleanly after the track, or the voice input itself near full scale. VOIC and OUT at +12 will tell which.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
