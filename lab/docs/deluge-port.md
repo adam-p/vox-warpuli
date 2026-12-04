@@ -186,6 +186,12 @@ Bribeluge branch `vocoder`, commit e2ec47fc (2026-12-02). CHIP had read 0 in the
 
 What to read: CHIP with RAM On-chip; CPU, ZONE, ANLZ, RSMP, and PEAK in the vocoder zone and the channel vocoder (Timbre 25, Swarm), On-chip and SDRAM; the keyboard vocoder with Carrier gain 0 (CARR, OUT, how it sounds beside the dry synth and beside an internal carrier, and any distortion).
 
+**It hung on the splash screen** (Adam, 2026-12-03, after flashing e2ec47fc). The cause: in this firmware's linker script, the image the bootloader copies into on-chip RAM runs from `.reset` to `end`, and above the heap it also carries the load copies of the SDRAM sections (about 185 KB, which the firmware's startup then moves out to SDRAM). The 240 KB block in `.bss` moved `end` from about 0x202CE000 to about 0x20305000, past the bootloader's own stacks and translation table at 0x202E8000 (its `STACK_BASE`, which its linker script calls "the latest possible"; github.com/SynthstromAudible/DelugeBootloader), and past on-chip RAM's end: the bootloader overwrote itself copying the image. Static data in this firmware has only about 105 KB of room left before that happens.
+
+Fixed in 47ab287a: the static block is gone (RAM On-chip asks `allocMaxSpeed` again, as in stage 0.5), and the linker script asserts `end <= 0x202E8000`, so an image that would hang the bootloader fails to link (checked by lowering the limit: the link fails with the message). Everything else from e2ec47fc stays. Built firmwares are kept in `D:/Code-Misc/eurorack-firmware/deluge-bins/<commit>/deluge.bin`: dbd7ee2e (stage 0.5, known to boot) and 47ab287a.
+
+On-chip RAM, dropped: the reservation at power-up failed for reasons only on-device logging would show, and giving one vocoder 239 KB of the 375 KB on-chip heap would not be wanted in real songs anyway. If memory speed turns out to matter, the way is a smaller hot state (the per-sample filters and recent samples) for the caches to hold, with the freeze and scan buffers apart.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
