@@ -192,6 +192,18 @@ Fixed in 47ab287a: the static block is gone (RAM On-chip asks `allocMaxSpeed` ag
 
 On-chip RAM, dropped: the reservation at power-up failed for reasons only on-device logging would show, and giving one vocoder 239 KB of the 375 KB on-chip heap would not be wanted in real songs anyway. If memory speed turns out to matter, the way is a smaller hot state (the per-sample filters and recent samples) for the caches to hold, with the freeze and scan buffers apart.
 
+Readings with 47ab287a (Adam, 2026-12-03), SDRAM, Swarm, Timbre 25:
+
+| Zone | CPU | ZONE | ANLZ | RSMP | PEAK |
+|---|---|---|---|---|---|
+| Vocoder | 35 | 15 | 13 | 6 | 37 |
+| Channel vocoder | 55 | 43 | 4 | 6 | 13 |
+
+The keyboard vocoder with Carrier gain 0: CARR -9 dB (as the synths' scale predicted), OUT -25 dB; "Sounds a bit quieter than with an internal carrier. Sounds quite a bit quieter than the dry synth."
+
+- **RSMP fell from 10 to 6, not to about 1.** The likeliest rest: the resamplers' weight tables (58 KB, one 96- or 64-byte row per output, walked through in order) do not stay in the 32 KB L1 data cache, so most outputs wait on SDRAM for two or three cache lines, about 13 million cycles a second (3%); and each output's multiply-adds form one dependent chain (six for 24 taps), which NEON's accumulate latency on the A9 stretches to about 50 cycles a channel. Next: 64 sub-phases a sample with linear interpolation between them (about 10 KB of tables, staying in L1) and two accumulators.
+- **OUT follows the carrier and the voice dB for dB** (desktop, a three-saw chord and `dynamic`, the vocoder zone): voice peak -20 dB with CARR -27 gives OUT -25, with CARR -9 gives -7.5; voice peak -6 dB with CARR -27 gives -11. So OUT -25 at CARR -9 means the voice came in about 18 dB under its level in the stage 0.5 session (OUT -23 at CARR -27): an input level change, since the voice's path did not change between those builds. With the voice where the vocoder is tuned (peaks about -15 to -20 dB on VOIC, at Voice gain +10), OUT peaks about level with CARR, that is, with the dry synth's peaks; a held chord still sounds louder than speech at the same peak (speech's peaks stand about 16 dB above its average), which Output gain, with the synth's own compressor after it, is there for.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
