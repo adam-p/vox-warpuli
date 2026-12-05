@@ -214,6 +214,17 @@ What it says: OUT reaching 0 is Warps' own soft clip at its full scale (the touc
 
 Adam on automatic voice gain: "It reminds me of how Mutable Beads works: it spends its first few seconds adjusting gain for incoming volume, but allows a long-press to later do the re-detection, or a press+turn to manual adjust gain. You're talking about a one-time detection, and not an ongoing auto-leveling, right (because that would probably be bad)?"
 
+## Stage 0.7: Voice gain from the voice's level
+
+Bribeluge branch `vocoder`, commit 20e17399 (2026-12-04; `deluge-bins/20e17399`). Adam: "Yes, build it. I'm not sure we need re-detecting -- if the user has to go into the menus, then they can instead adjust the gain by hand." So: measured once, when the vocoder starts (its engine is made) or its voice source changes; turning Voice gain by hand during the measurement drops it; no re-detect action.
+
+- **The measurement** (`GainDetector` in `vocoder.cpp`): the voice before its gain, in 10 ms windows; only windows peaking above -50 dB count (sound, not silence); after 300 of them (3 s of sound), the second loudest window's peak (so one click can't set it). Voice gain = target minus that, in dB, clamped to -30 to +50: the target -10 dB with the track as carrier, -20 dB with an internal carrier (about 10 dB louder than a full-level synth chord).
+- **How the statistic was chosen** (desktop, vocadito, fortuneteller, tobe, and dynamic, a three-saw chord at CARR -9 or the internal saw): with each recording's Voice gain set so its loud speech came out at the same level (OUT's 95th percentile of 10 ms peaks at -10 dB), the gains agreed within 2 dB once the recordings were normalized to the same peak, while percentiles of the voice's level (90th, 95th, 99th, mean) left 9 to 13 dB between recordings. So the loudest moments predict the gain, as long as they fall within the measurement: dynamic's first 8 s are 7 dB under its loudest later passage, and it comes out about 5 dB hotter than the rest (its loudest moments touch Warps' soft clip). An earlier criterion, OUT's single loudest moment at -3 dB, could not be predicted from any few seconds.
+- **Result** (desktop, the same recordings at peaks of -4, -10, -20, and -30 dB): the detected gain follows the input level dB for dB, and OUT's 95th percentile lands at -8.4 to -12.7 dB (dynamic: -5 to -6). For Adam's level (VOIC peaking at -10 dB), about 0 dB with a synth carrier, between his clipping +10 and too-quiet -4.
+- **The resamplers' weights** are tabulated at 64 places between two input samples and interpolated linearly (10 KB, was 58 KB; the engine is 191 KB, was 241 KB), each sum in two independent chains. Response and round-trip error identical to the exact tables (-77.6 dB at 440 Hz).
+
+What to read: RSMP (from 6, hoping for 1 to 2) and CPU, ZONE, ANLZ, PEAK in the vocoder zone and the channel vocoder (Timbre 25, Swarm); after switching the vocoder on and speaking for a few seconds, the Voice gain it set (leave the menu and come back to see it), and how the level sounds with a synth carrier and with an internal carrier.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
