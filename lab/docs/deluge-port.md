@@ -225,6 +225,18 @@ Bribeluge branch `vocoder`, commit 20e17399 (2026-12-04; `deluge-bins/20e17399`)
 
 What to read: RSMP (from 6, hoping for 1 to 2) and CPU, ZONE, ANLZ, PEAK in the vocoder zone and the channel vocoder (Timbre 25, Swarm); after switching the vocoder on and speaking for a few seconds, the Voice gain it set (leave the menu and come back to see it), and how the level sounds with a synth carrier and with an internal carrier.
 
+Readings with 20e17399 (Adam, 2026-12-05), Voice Input L, Swarm, Timbre 25:
+
+| Zone | CPU | ZONE | ANLZ | RSMP | PEAK | CHIP |
+|---|---|---|---|---|---|---|
+| Vocoder | 37 | 15 | 13 | 8 | 37 | 0 |
+| Channel vocoder | 57 | 43 | 4 | 9 | 13 | 0 |
+
+- **RSMP rose** (6 to 8 or 9): the interpolated tables' extra work cost more than their cache misses had, so the misses were not the cost. My estimates of RSMP (about 1% after NEON, 1 to 2% after the small tables) have been wrong twice; next, it is measured in parts.
+- **Voice gain detected: -9 dB** (vocadito, a synth carrier; my estimate for Input L was about -6), and -7 on a new clip at another point in vocadito. The channel vocoder kept -9: changing the zone doesn't restart the measurement (only starting the vocoder or changing its voice does), as designed.
+
+Built next, 58a2a246 (`deluge-bins/58a2a246`): exact tables again (one row per output place, two independent sums kept); the gains, scales, and Warps' parameters worked out only when a setting changes (each call had worked out four `ldexpf` and rebuilt `warps::Parameters`); and RSMP split on the stats page into DOWN (44.1 to 32 kHz, with the input's handling), UP (32 to 44.1 kHz), CALL (each call's setting up and writing out), and N (the samples a call: the Deluge renders in small blocks when it isn't busy, so a call's fixed cost counts).
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
