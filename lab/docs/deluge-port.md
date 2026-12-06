@@ -301,6 +301,15 @@ What they say: the order-4 analysis costing over half the order-40 one means mos
 
 Next, in order of what it should save: interleave the filter bank's lanes (the channel vocoder); `LpcAnalyzer::Analyze()` without the resampling when the scale is 1 (the carrier always, the voice at Formant 25), byte-identical since the fraction is then 0; the pitch tracker's per-lag loops; then the zones' own per-sample work.
 
+Then (2026-12-05, late):
+
+- **The LPC analysis without resampling when unshifted** (vox-warpuli 88f9dd3; byte-identical): the voice's order-40 analysis 5.1 to 4.2%, the carrier's order-4 2.8 to 2.0%; the analysis 14.6 to 13.1% in every LPC zone.
+- **Interleaving the filter bank's lanes** (6171bda) measured slower: the two banks 19.7 to 35.2%, the channel vocoder 49.9 to 65.5% (up to four lane sets' state at once spilled out of the NEON registers every stage). Reverted (f520d02).
+- Where it stands (Bribeluge 0e071c0c, `lab/deluge-bench/2026-12-05-final.log`; Swarm, Timbre 25, cache churned): the vocoder zone 33.6% (was 35.1), the channel vocoder 49.9% (52.7), choir 36.1, chords 38.6, formant filter 32.5, whisper 34.1. The heaviest settings: the channel vocoder with the swarm at Timbre 0 (53.0), the choir's clockwise end (45.5 to 48.4), whisper's counterclockwise end (44.3).
+- Every vox-warpuli change tonight was checked byte-identical on the desktop against the scalar code (the scratchpad's `vtest/test_dump.cc`: every zone, carrier, and Timbre end on `dynamic.wav`, 114 MB of output compared).
+
+Left for later, by what it should save: the channel vocoder's filter banks (19.7%: each band's eight filter stages are one dependency chain; a different arrangement, such as two lanes' sets interleaved at most, or the bands' stages pipelined across samples, would need trying on the bench); its envelopes and band gains (9.5%: per band, per sample, with float compares); the pitch tracker (4.2%); the zones' own per-sample work (12 to 30%).
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
