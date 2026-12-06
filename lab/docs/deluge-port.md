@@ -334,7 +334,10 @@ Without the vocoder, a 50% stand-in song judges 11 samples at most.
 
 Captures: `lab/deluge-bench/2026-12-05-live-whole-analysis.log`, `-live-analysis-steps.log`, `-correlation-lanes-lpc-slower.log`, `-live-reseeded-baseline.log`, `-pitch-tracker-lanes.log`.
 
-What is left: with a stand-in song at 40%, the vocoder zone still lifts `cpuDireness` (the average, not a spike, now); the channel vocoder does from 30%. Next, by what it should save: the channel vocoder's envelope followers and band gains in lanes (9.5%: each band's follower is one chain per sample with a float compare, which the Cortex-A9 resolves through a slow flags transfer); then the zones' own per-sample work.
+- **The channel vocoder's envelope followers and band gains in lanes** (vox-warpuli d93f180, `ChannelVocoder::ApplyBandSet()`, four bands of the same rate to a vector) measured slower: the channel vocoder 47.4 to 47.9%, its part outside the filter banks 9.5 to 9.9%; the same output (hash 64da8efd). The low bands have 5 samples a 20-sample block, so moving four followers' and gains' state into vectors and back each block costs about what the lanes save. Reverted (4587caf).
+- **The image's room.** The linker script rounds `end` up to a multiple of 65,535 bytes (`. = ALIGN(0xFFFF)`, upstream #1411, "so that the bootloader finishes its animation"), and the bootloader copies up to `end`, so the image grows in steps of about 64 KB against the 0x202E8000 limit. With the channel vocoder's lanes and the benchmark, the content (0x202DF760) crossed a step and `end` reached 0x202EDFD1, over the limit, though the content was 35 KB under it. The normal build now: content to 0x202D858C, 23 KB under the step at 0x202DDFD2. If something must grow past that, the choice is the padding (only where the padded `end` still fits; the animation may then stop short) or the code.
+
+What is left: with a stand-in song at 40%, the vocoder zone still lifts `cpuDireness` (the average, not a spike, now); the channel vocoder does from 30%. The candidates left are less sure: the channel vocoder's filter banks (19.7%; interleaving their lanes was slower), the zones' own per-sample work (12 to 30%, not yet timed apart), the voice's LPC analysis (4.2%).
 
 ## Risks
 
