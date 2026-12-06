@@ -310,6 +310,32 @@ Then (2026-12-05, late):
 
 Left for later, by what it should save: the channel vocoder's filter banks (19.7%: each band's eight filter stages are one dependency chain; a different arrangement, such as two lanes' sets interleaved at most, or the bands' stages pipelined across samples, would need trying on the bench); its envelopes and band gains (9.5%: per band, per sample, with float compares); the pitch tracker (4.2%); the zones' own per-sample work (12 to 30%).
 
+## Room for the rest of a song (2026-12-05, second session)
+
+Adam's aim: enough CPU left to play the rest of a song while recording the voice through the vocoder (the vocoder's output is then printed to a WAV, freeing its CPU). Byte-identical output stays the rule for now.
+
+What the Deluge reads as overload: `AudioEngine`'s `setDireness()` (audio_engine.cpp) judges the audio routine's run time, averaged as `(last + average) / 2` (so mostly the last render or two), in samples. From 50 samples it raises `cpuDireness` at once (lowered one step per 1/8 s), which makes oscillators pick cheaper wavetables and the ladder filter and sample playback cut corners; from 80 it culls voices.
+
+The benchmark's live runs (Bribeluge edc61fac) measure that: the engine inside the real audio routine (a hook after `renderAudio()`, bench builds only), then a busy wait of 0 to 50% of each render's real time standing in for the rest of a song, recording the judged render time and `cpuDireness`. Swarm carrier, Timbre 25.
+
+| Build | Vocoder zone with a 20% song | 30% | 40% | Channel vocoder with a 20% song | 30% |
+|---|---|---|---|---|---|
+| The analysis whole in one render (0e071c0c) | `cpuDireness` up to 2 | 11 on average | 14 (the most) | up to 8 | 14 |
+| The analysis a step a block (f2e3f1d5) | 0 | 0 (1 at most) | 14 | up to 8 | 14 |
+| And the pitch tracker in lanes (49a456b8) | 0 | 0 | 12.6 on average | 0 | 13.9 on average |
+
+Without the vocoder, a 50% stand-in song judges 11 samples at most.
+
+- **The analysis a step at a time** (vox-warpuli 0111ebe, Bribeluge f2e3f1d5). The wrapper ran the whole `Modulator::Analyze()` in the render that completed each hop: about 1 ms (32% of the 2.9 ms output buffer) every 8 ms, which `setDireness()` saw as the render running long. `Modulator::AnalyzeStep()` / `LpcVocoder::AnalyzeStep()` split it into four steps (the pitch tracker and the scan's place; the voice; the carrier; the formant filter's and the scan's ring), one after each 32 kHz block. The first step writes all that `Process()` reads before the next hop boundary (`tracked_note_`, `scanning_`, `scan_note_`), and `StartHop()` takes the rest once the last has run, so the output is the same however the later steps are spread. The longest step: 13% of the buffer. Byte-identical on the desktop. Warps keeps calling `Analyze()`, which runs every step.
+- **The pitch tracker's correlations in NEON lanes** (vox-warpuli 22291bc, kept part 6b2d2c0; Bribeluge 49a456b8): `PitchTracker::CorrelateBlockLanes()`, eight lags at a time, each lag's four partial sums a vector's lanes. The scalar `CorrelateBlock<4>()` compiled with its sixteen sums in memory, each loaded and stored again for every product, through a scalar store and a NEON load of the same place. The pitch tracker 4.1 to 1.6% of the CPU; every zone 2.3 to 2.7 points less (the vocoder zone 33.8 to 31.2%, the channel vocoder 49.9 to 47.3%). `lanes.h` now holds the four-float helpers (`WARPS_LANES`, was `WARPS_FILTER_BANK_LANES`).
+- **The LPC analysis' correlation in lanes** (`CorrelateGroupsLanes()`, five four-lag groups at a time) measured slower (the voice's order-40 analysis 4.2 to 4.5%: five vector loads a sample, where `CorrelateFourLags()` loads each sample once and slides the lagged ones along in registers). Reverted (6b2d2c0).
+- **-O3 on the vendored sources** doesn't fit: the image would reach the bootloader's stacks at 0x202E8000 (the linker script's ASSERT stopped it). At -O2 the image ends at 0x202DDFD2, 41 KB below that, for the whole firmware; -O3 on the vendored sources adds about 128 KB, on `modulator.cc` alone about 65 KB. Worth knowing for anything else added to this build.
+- **The benchmark's output hash** (Bribeluge b0f87c7e, "H:" line): FNV-1a over every standalone run's output, to check on the Deluge itself that a change keeps the output. It first changed with the pitch tracker's lanes; the cause was the benchmark, not the lanes: every engine draws from one `stmlib::Random` state, and the live runs, which run first for a set time, drew a timing-dependent number of values. The standalone runs now reseed it (83c4a3ff); with that, the hash is 64da8efd with and without the lanes. (NEON flushes denormals to zero and the Deluge's scalar code doesn't, as nothing sets `FPSCR.FZ`; emulating the flush on the desktop changed nothing, with 16 million values flushed, nor did the hardware hash.)
+
+Captures: `lab/deluge-bench/2026-12-05-live-whole-analysis.log`, `-live-analysis-steps.log`, `-correlation-lanes-lpc-slower.log`, `-live-reseeded-baseline.log`, `-pitch-tracker-lanes.log`.
+
+What is left: with a stand-in song at 40%, the vocoder zone still lifts `cpuDireness` (the average, not a spike, now); the channel vocoder does from 30%. Next, by what it should save: the channel vocoder's envelope followers and band gains in lanes (9.5%: each band's follower is one chain per sample with a float compare, which the Cortex-A9 resolves through a slow flags transfer); then the zones' own per-sample work.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
