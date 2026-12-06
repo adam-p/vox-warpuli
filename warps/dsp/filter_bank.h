@@ -327,47 +327,85 @@ class FilterBank {
 #if WARPS_FILTER_BANK_LANES
   // Analyze()'s filtering, four bands at a time: per sample, the input through
   // both passes' two stages and the post gain, as the scalar code does it pass
-  // by pass over the block.
+  // by pass over the block. A group's lanes go through each stage together, so
+  // that their dependency chains can overlap (one lane's alone left the
+  // Cortex-A9 waiting on each operation's result).
   void AnalyzeLanes(const float* in, size_t size) {
-    using namespace lanes;
     const float* sources[2] = { tmp_, in };
-    for (int32_t n = 0; n < num_lanes_; ++n) {
-      BandLanes& l = lanes_[n];
-      const Band& first = band_[l.first];
+    for (int32_t n = 0; n < num_lanes_; ) {
+      int32_t count = 1;
+      while (n + count < num_lanes_ &&
+             band_[lanes_[n + count].first].group == band_[lanes_[n].first].group) {
+        ++count;
+      }
+      const Band& first = band_[lanes_[n].first];
       const size_t band_size = size / first.decimation_factor;
       const float* input = sources[first.group];
-      const M4 band_pass = LoadMask(l.band_pass);
-      const M4 low_pass = LoadMask(l.low_pass);
-      const M4 high_pass = LoadMask(l.high_pass);
-      const F4 f0 = Load(l.f[0]), fq0 = Load(l.fq[0]);
-      const F4 f1 = Load(l.f[1]), fq1 = Load(l.fq[1]);
-      const F4 gain = Load(l.gain);
-      F4 lp00 = Load(l.lp[0][0]), bp00 = Load(l.bp[0][0]), x00 = Load(l.x[0][0]);
-      F4 lp01 = Load(l.lp[0][1]), bp01 = Load(l.bp[0][1]), x01 = Load(l.x[0][1]);
-      F4 lp10 = Load(l.lp[1][0]), bp10 = Load(l.bp[1][0]), x10 = Load(l.x[1][0]);
-      F4 lp11 = Load(l.lp[1][1]), bp11 = Load(l.bp[1][1]), x11 = Load(l.x[1][1]);
-      float* out[4];
-      for (int32_t k = 0; k < 4; ++k) {
-        out[k] = band_[l.first + std::min(k, l.count - 1)].samples;
+      switch (count) {
+        case 1: AnalyzeGroup<1>(&lanes_[n], input, band_size); break;
+        case 2: AnalyzeGroup<2>(&lanes_[n], input, band_size); break;
+        case 3: AnalyzeGroup<3>(&lanes_[n], input, band_size); break;
+        default: AnalyzeGroup<4>(&lanes_[n], input, band_size); break;
       }
-      for (size_t j = 0; j < band_size; ++j) {
-        F4 v = Dup(input[j]);
-        v = CrossoverStage(v, lp00, bp00, x00, f0, fq0, band_pass, low_pass, high_pass);
-        v = CrossoverStage(v, lp01, bp01, x01, f0, fq0, band_pass, low_pass, high_pass);
-        v = CrossoverStage(v, lp10, bp10, x10, f1, fq1, band_pass, low_pass, high_pass);
-        v = CrossoverStage(v, lp11, bp11, x11, f1, fq1, band_pass, low_pass, high_pass);
-        v = Mul(v, gain);
-        float result[4];
-        Store(result, v);
-        // Idle lanes write the last real band again, with its own value
-        for (int32_t k = l.count; k-- > 0; ) {
-          out[k][j] = result[k];
+      n += count;
+    }
+  }
+
+  // kSets of one group's BandLanes (at most 4 of them).
+  template<int32_t kSets>
+  void AnalyzeGroup(BandLanes* sets, const float* input, size_t band_size) {
+    using namespace lanes;
+    // [set][pass * 2 + stage]
+    F4 lp[kSets][4], bp[kSets][4], x[kSets][4];
+    F4 f[kSets][2], fq[kSets][2], gain[kSets];
+    M4 band_pass[kSets], low_pass[kSets], high_pass[kSets];
+    float* out[kSets][4];
+    for (int32_t c = 0; c < kSets; ++c) {
+      BandLanes& l = sets[c];
+      for (int32_t pass = 0; pass < 2; ++pass) {
+        f[c][pass] = Load(l.f[pass]);
+        fq[c][pass] = Load(l.fq[pass]);
+        for (int32_t stage = 0; stage < 2; ++stage) {
+          lp[c][pass * 2 + stage] = Load(l.lp[pass][stage]);
+          bp[c][pass * 2 + stage] = Load(l.bp[pass][stage]);
+          x[c][pass * 2 + stage] = Load(l.x[pass][stage]);
         }
       }
-      Store(l.lp[0][0], lp00); Store(l.bp[0][0], bp00); Store(l.x[0][0], x00);
-      Store(l.lp[0][1], lp01); Store(l.bp[0][1], bp01); Store(l.x[0][1], x01);
-      Store(l.lp[1][0], lp10); Store(l.bp[1][0], bp10); Store(l.x[1][0], x10);
-      Store(l.lp[1][1], lp11); Store(l.bp[1][1], bp11); Store(l.x[1][1], x11);
+      gain[c] = Load(l.gain);
+      band_pass[c] = LoadMask(l.band_pass);
+      low_pass[c] = LoadMask(l.low_pass);
+      high_pass[c] = LoadMask(l.high_pass);
+      for (int32_t k = 0; k < 4; ++k) {
+        out[c][k] = band_[l.first + std::min(k, l.count - 1)].samples;
+      }
+    }
+    for (size_t j = 0; j < band_size; ++j) {
+      F4 v[kSets];
+      for (int32_t c = 0; c < kSets; ++c) v[c] = Dup(input[j]);
+      for (int32_t stage = 0; stage < 4; ++stage) {
+        for (int32_t c = 0; c < kSets; ++c) {
+          v[c] = CrossoverStage(v[c], lp[c][stage], bp[c][stage], x[c][stage],
+                                f[c][stage / 2], fq[c][stage / 2],
+                                band_pass[c], low_pass[c], high_pass[c]);
+        }
+      }
+      for (int32_t c = 0; c < kSets; ++c) {
+        float result[4];
+        Store(result, Mul(v[c], gain[c]));
+        for (int32_t k = sets[c].count; k-- > 0; ) {
+          out[c][k][j] = result[k];
+        }
+      }
+    }
+    for (int32_t c = 0; c < kSets; ++c) {
+      BandLanes& l = sets[c];
+      for (int32_t pass = 0; pass < 2; ++pass) {
+        for (int32_t stage = 0; stage < 2; ++stage) {
+          Store(l.lp[pass][stage], lp[c][pass * 2 + stage]);
+          Store(l.bp[pass][stage], bp[c][pass * 2 + stage]);
+          Store(l.x[pass][stage], x[c][pass * 2 + stage]);
+        }
+      }
     }
   }
 #endif
