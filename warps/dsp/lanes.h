@@ -33,6 +33,8 @@
 #ifndef WARPS_DSP_LANES_H_
 #define WARPS_DSP_LANES_H_
 
+#include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #if defined(__ARM_NEON) && !defined(WARPS_LANES)
@@ -62,7 +64,22 @@ inline F4 Mul(F4 a, F4 b) { return vmulq_f32(a, b); }
 // a += b * c without -ffast-math.
 inline F4 MulAdd(F4 a, F4 b, F4 c) { return vmlaq_f32(a, b, c); }
 inline F4 Neg(F4 a) { return vnegq_f32(a); }
+inline F4 Abs(F4 a) { return vabsq_f32(a); }
+inline M4 Greater(F4 a, F4 b) { return vcgtq_f32(a, b); }
 inline F4 Select(M4 m, F4 a, F4 b) { return vbslq_f32(m, a, b); }
+// Lane k from p[k][j], and back.
+inline F4 Gather(const float* const* p, size_t j) {
+  F4 v = vld1q_dup_f32(p[0] + j);
+  v = vld1q_lane_f32(p[1] + j, v, 1);
+  v = vld1q_lane_f32(p[2] + j, v, 2);
+  return vld1q_lane_f32(p[3] + j, v, 3);
+}
+inline void Scatter(float* const* p, size_t j, F4 v) {
+  vst1q_lane_f32(p[0] + j, v, 0);
+  vst1q_lane_f32(p[1] + j, v, 1);
+  vst1q_lane_f32(p[2] + j, v, 2);
+  vst1q_lane_f32(p[3] + j, v, 3);
+}
 #else
 struct F4 { float x[4]; };
 struct M4 { uint32_t x[4]; };
@@ -75,9 +92,23 @@ inline F4 Sub(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] -= b.x[i]; return
 inline F4 Mul(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] *= b.x[i]; return a; }
 inline F4 MulAdd(F4 a, F4 b, F4 c) { for (int i = 0; i < 4; ++i) a.x[i] += b.x[i] * c.x[i]; return a; }
 inline F4 Neg(F4 a) { for (int i = 0; i < 4; ++i) a.x[i] = -a.x[i]; return a; }
+inline F4 Abs(F4 a) { for (int i = 0; i < 4; ++i) a.x[i] = fabsf(a.x[i]); return a; }
+inline M4 Greater(F4 a, F4 b) {
+  M4 m;
+  for (int i = 0; i < 4; ++i) m.x[i] = a.x[i] > b.x[i] ? 0xffffffffu : 0u;
+  return m;
+}
 inline F4 Select(M4 m, F4 a, F4 b) {
   for (int i = 0; i < 4; ++i) a.x[i] = m.x[i] ? a.x[i] : b.x[i];
   return a;
+}
+inline F4 Gather(const float* const* p, size_t j) {
+  F4 v;
+  for (int i = 0; i < 4; ++i) v.x[i] = p[i][j];
+  return v;
+}
+inline void Scatter(float* const* p, size_t j, F4 v) {
+  for (int i = 0; i < 4; ++i) p[i][j] = v.x[i];
 }
 #endif
 
