@@ -278,6 +278,29 @@ They match Adam's hand readings. On-chip RAM halves the resamplers' cost when th
 - **The delay lines without a modulo** (vox-warpuli 5464abe): the A9 has no divide instruction, and `% size_` ran for every band, every sample. Byte-identical. Not measured alone yet.
 - Next measurement: the analysis' parts (pitch tracker, the order-40 and order-4 analyses, the formant filter's decimation and order-10 analysis) and the channel vocoder's (its whole Process(), one filter bank's Analyze(), Synthesize()), timed apart on the Deluge.
 
+Complete capture (Bribeluge 4f55af42, `lab/deluge-bench/2026-12-05-parts.log`): the report now waits half a second a line by the system clock, and every line came through. With the filter bank's lanes and the delay lines' wrap, the channel vocoder is 47 to 53% (Swarm, Timbre 25: 49.9, from 52.7). Other zones as before; the highest are the choir's clockwise end (47 to 50%, ZONE 27 to 30), whisper's counterclockwise end (43 to 46%), and chords with the swarm (40 to 41%). On-chip RAM against SDRAM, Swarm, Timbre 25: the vocoder 35.1 (churned) and 32.3 (clean) on-chip, 45.5 and 33.9 in SDRAM; the channel vocoder 49.9 and 46.9 on-chip, 66.5 and 49.9 in SDRAM.
+
+The parts, timed apart on the same synthetic voice:
+
+| The analysis, per 8 ms hop | CPU |
+|---|---|
+| Pitch tracker | 4.2% |
+| The voice's order-40 analysis | 5.1% |
+| The carrier's order-4 analysis | 2.8% |
+| The formant filter's decimation | 0.5% |
+| Its order-10 analysis | 1.0% |
+
+| The channel vocoder, per 20-sample block | CPU |
+|---|---|
+| Its whole Process() | 31.0% |
+| Two filter banks' Analyze() (with the lanes) | 19.7% |
+| Synthesize() | 1.7% |
+| The rest (envelopes, band gains, effects) | 9.5% |
+
+What they say: the order-4 analysis costing over half the order-40 one means most of `LpcAnalyzer::Analyze()` is its per-sample work, not the autocorrelation: the resampling (a float-to-integer conversion a sample, even with no formant shift), the windowing, and, for the voice, the zero-crossing count (a float compare a sample; Bribeluge's 303 commit names float compares as stalls on this processor). The filter banks are still a fifth of the CPU with the lanes: each stage is a chain of about eight dependent NEON operations, and the lanes run their chains one after another; processing all of a group's lanes together per sample would let them overlap.
+
+Next, in order of what it should save: interleave the filter bank's lanes (the channel vocoder); `LpcAnalyzer::Analyze()` without the resampling when the scale is 1 (the carrier always, the voice at Formant 25), byte-identical since the fraction is then 0; the pitch tracker's per-lag loops; then the zones' own per-sample work.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
