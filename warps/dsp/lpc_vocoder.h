@@ -466,6 +466,10 @@ class LpcVocoder {
     position_ = 0;
     collecting_ = 0;
     analysis_slot_ = 0;
+    analysis_step_ = 0;
+    analysis_pitch_hz_ = 0.0f;
+    analysis_note_ = 0.0f;
+    analysis_holding_ = false;
     analysis_formant_shift_ = 1.0f;
     analysis_freeze_ = false;
     analysis_synthesize_ = true;
@@ -622,63 +626,96 @@ class LpcVocoder {
   // before the next hop boundary.
   const float* analysis_modulator_hop() const { return hop_modulator_[analysis_slot_]; }
 
-  // Main loop side: analyzes the last complete hop. pitch_hz: the
-  // modulator's pitch over that hop, 0 if unvoiced; note: the note followed
-  // (the last voiced pitch), kept with the hop's frame in the scan's ring. Must
-  // finish before
-  // Process() completes the next hop; if it is late, the frames in use are
-  // held for a hop, and an analysis still running when a second hop completes
-  // reads a hop buffer that is being overwritten.
+  // Main loop side: analyzes the last complete hop, every step of it (see
+  // AnalyzeStep()). pitch_hz: the modulator's pitch over that hop, 0 if
+  // unvoiced; note: the note followed (the last voiced pitch), kept with the
+  // hop's frame in the scan's ring. Must finish before Process() completes
+  // the next hop; if it is late, the frames in use are held for a hop, and an
+  // analysis still running when a second hop completes reads a hop buffer
+  // that is being overwritten.
   void Analyze(float pitch_hz, float note) {
+    while (AnalyzeStep(pitch_hz, note)) { }
+  }
+
+  // Whether AnalyzeStep() has started on the pending hop.
+  bool analysis_started() const { return analysis_step_ > 0; }
+
+  // Main loop side: the next step of Analyze(), for a host that spreads the
+  // analysis over the hop rather than taking it all at once (the Deluge, whose
+  // audio render that took it would run long). Returns whether steps are
+  // left. pitch_hz and note: as Analyze()'s, read by the first step only.
+  // The first step writes all that Process() reads before the next hop
+  // boundary (the scan's place and note); StartHop() takes the rest once the
+  // last step has run. So the output is the same however the steps after the
+  // first are spread, as long as the last one runs before the next hop
+  // boundary.
+  bool AnalyzeStep(float pitch_hz, float note) {
     const int slot = analysis_slot_;
-    if (!analysis_synthesize_) {
-      // No voice: the analyzers keep only their history.
-      modulator_analyzer_.Push(hop_modulator_[slot]);
-      carrier_analyzer_.Push(hop_carrier_[slot]);
-      analysis_pending_.store(false, std::memory_order_release);
-      return;
-    }
-    const bool holding = analysis_freeze_ &&
-        (analysis_freeze_scan_ ? scan_count_ >= kScanMinFrames : frozen_period_ > 0.0f);
-    scanning_ = holding && analysis_freeze_scan_;
-    if (holding) {
-      modulator_analyzer_.Push(hop_modulator_[slot]);
-      if (analysis_freeze_scan_) {
-        ScanFrames();
-      } else {
-        modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
-        if (!grain_built_) grain_built_ = BuildGrain();
+    switch (analysis_step_++) {
+      case 0:
+        analysis_pitch_hz_ = pitch_hz;
+        analysis_note_ = note;
+        if (!analysis_synthesize_) {
+          // No voice: the analyzers keep only their history.
+          modulator_analyzer_.Push(hop_modulator_[slot]);
+          carrier_analyzer_.Push(hop_carrier_[slot]);
+          FinishAnalysis();
+          return false;
+        }
+        analysis_holding_ = analysis_freeze_ &&
+            (analysis_freeze_scan_ ? scan_count_ >= kScanMinFrames : frozen_period_ > 0.0f);
+        scanning_ = analysis_holding_ && analysis_freeze_scan_;
+        if (scanning_) ScanFrames();
+        return true;
+
+      case 1:
+        // The voice.
+        if (analysis_holding_) {
+          modulator_analyzer_.Push(hop_modulator_[slot]);
+          if (!analysis_freeze_scan_) {
+            modulator_analyzer_.AnalyzeUnscaled(frozen_window_, &analyzed_);
+            if (!grain_built_) grain_built_ = BuildGrain();
+          }
+        } else {
+          grain_built_ = false;
+          modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
+          // Freeze holds the last voiced window that was within kFreezeLevel
+          // of the recent peak level, not the current one, which may be
+          // silence, a consonant or the fading end of a note, and that
+          // window's pitch. The peak decays by kPeakDecay per hop.
+          bool voiced = analyzed_.noise < 0.5f && analysis_pitch_hz_ > 0.0f;
+          peak_rms_ = std::max(voiced ? analyzed_.rms : 0.0f, peak_rms_ * kPeakDecay);
+          if (voiced && analyzed_.rms > kFreezeMinRms && analyzed_.rms >= kFreezeLevel * peak_rms_) {
+            const float* unscaled = modulator_analyzer_.unscaled();
+            std::copy(unscaled, unscaled + kFrozenLength, frozen_window_);
+            frozen_period_ = sample_rate_ / analysis_pitch_hz_;
+          }
+        }
+        return true;
+
+      case 2:
+        carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
+        return true;
+
+      default: {
+        // The formant filter's, and the scan's ring.
+        float decimated[kFormantHop];
+        for (int i = 0; i < kHop; ++i) {
+          float x = formant_input_low_pass_.Process(hop_modulator_[slot][i]);
+          if (i % kFormantDecimation == kFormantDecimation - 1) decimated[i / kFormantDecimation] = x;
+        }
+        if (analysis_formants_ && !analysis_holding_) {
+          // Unshifted, for the formants' ranges; FindFormants() shifts them.
+          formant_analyzer_.Analyze(decimated, 1.0f, &formant_model_);
+          FindFormants(formant_model_, &analyzed_);
+        } else {
+          formant_analyzer_.Push(decimated);
+        }
+        if (!analysis_holding_ && analyzed_.rms > kFreezeMinRms) KeepScanFrame(analysis_note_);
+        FinishAnalysis();
+        return false;
       }
-    } else {
-      grain_built_ = false;
-      modulator_analyzer_.Analyze(hop_modulator_[slot], analysis_formant_shift_, &analyzed_);
-      // Freeze holds the last voiced window that was within kFreezeLevel of
-      // the recent peak level, not the current one, which may be silence, a
-      // consonant or the fading end of a note, and that window's pitch. The
-      // peak decays by kPeakDecay per hop.
-      bool voiced = analyzed_.noise < 0.5f && pitch_hz > 0.0f;
-      peak_rms_ = std::max(voiced ? analyzed_.rms : 0.0f, peak_rms_ * kPeakDecay);
-      if (voiced && analyzed_.rms > kFreezeMinRms && analyzed_.rms >= kFreezeLevel * peak_rms_) {
-        const float* unscaled = modulator_analyzer_.unscaled();
-        std::copy(unscaled, unscaled + kFrozenLength, frozen_window_);
-        frozen_period_ = sample_rate_ / pitch_hz;
-      }
     }
-    carrier_analyzer_.Analyze(hop_carrier_[slot], 1.0f, &carrier_analyzed_);
-    float decimated[kFormantHop];
-    for (int i = 0; i < kHop; ++i) {
-      float x = formant_input_low_pass_.Process(hop_modulator_[slot][i]);
-      if (i % kFormantDecimation == kFormantDecimation - 1) decimated[i / kFormantDecimation] = x;
-    }
-    if (analysis_formants_ && !holding) {
-      // Unshifted, for the formants' ranges; FindFormants() shifts them.
-      formant_analyzer_.Analyze(decimated, 1.0f, &formant_model_);
-      FindFormants(formant_model_, &analyzed_);
-    } else {
-      formant_analyzer_.Push(decimated);
-    }
-    if (!holding && analyzed_.rms > kFreezeMinRms) KeepScanFrame(note);
-    analysis_pending_.store(false, std::memory_order_release);
   }
 
  private:
@@ -703,6 +740,11 @@ class LpcVocoder {
   static constexpr float kMaxFormantBandwidthHz = 500.0f;
   static const int kFormantIterations = 30;
   static constexpr float kFormantMinRms = 0.003f;  // -50 dBFS.
+
+  void FinishAnalysis() {
+    analysis_step_ = 0;
+    analysis_pending_.store(false, std::memory_order_release);
+  }
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -1047,6 +1089,11 @@ class LpcVocoder {
   bool analysis_freeze_;          // Settings::freeze for Analyze().
   bool analysis_synthesize_;      // Settings::synthesize for Analyze().
   std::atomic<bool> analysis_pending_;
+  // AnalyzeStep()'s: the next step, and what the first one keeps for the rest.
+  int analysis_step_;
+  float analysis_pitch_hz_;
+  float analysis_note_;
+  bool analysis_holding_;
 
   // Analyze() side: the window that freeze holds, its pitch period in
   // samples, and the recent peak RMS of the voiced modulator frames.

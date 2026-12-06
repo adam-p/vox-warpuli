@@ -302,14 +302,21 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
 }
 
 void Modulator::Analyze() {
+  while (AnalyzeStep()) { }
+}
+
+bool Modulator::AnalyzeStep() {
+  if (vocoder_.analysis_started()) {
+    return vocoder_.AnalyzeStep(0.0f, 0.0f);  // Read by the first step only.
+  }
   // Before the vocoder's analysis, which hands the hop back to Process().
   pitch_tracker_.Process(vocoder_.analysis_modulator_hop());
   if (pitch_tracker_.voiced()) {
     float note = 69.0f + 12.0f * log2f(pitch_tracker_.frequency() / 440.0f);
     tracked_note_.store(note, memory_order_relaxed);
   }
-  vocoder_.Analyze(pitch_tracker_.voiced() ? pitch_tracker_.frequency() : 0.0f,
-                   tracked_note_.load(memory_order_relaxed));
+  return vocoder_.AnalyzeStep(pitch_tracker_.voiced() ? pitch_tracker_.frequency() : 0.0f,
+                              tracked_note_.load(memory_order_relaxed));
 }
 
 void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {

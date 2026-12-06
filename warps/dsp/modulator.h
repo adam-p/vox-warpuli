@@ -229,6 +229,9 @@ class Modulator {
   // then see LpcVocoder::Analyze().
   inline bool analysis_pending() const { return vocoder_.analysis_pending(); }
   void Analyze();
+  // The same a step at a time (see LpcVocoder::AnalyzeStep()): the pitch
+  // tracker goes with the first. Returns whether steps are left.
+  bool AnalyzeStep();
 
   inline Parameters* mutable_parameters() { return &parameters_; }
   inline const Parameters& parameters() { return parameters_; }
