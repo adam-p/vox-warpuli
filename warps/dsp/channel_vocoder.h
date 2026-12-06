@@ -130,8 +130,6 @@ class EnvelopeFollower {
   inline float level() const { return smoothed_[1]; }  // The last sample's.
 
  private:
-  friend class ChannelVocoder;  // Its lanes run four followers at once.
-
   float attack_;
   float decay_;
   float envelope_;
@@ -177,21 +175,6 @@ class ChannelVocoder {
       follower_[i].set_smoothing(1.0f - expf(
           -2.0f * 3.14159265f * kSmoothingHz / modulator_filter_bank_.band(i).sample_rate));
     }
-#if WARPS_LANES
-    std::fill(&idle_[0], &idle_[kMaxFilterBankBlockSize], 0.0f);
-    num_band_sets_ = 0;
-    for (int32_t i = 0; i < kNumBands; ) {
-      BandSet& set = band_sets_[num_band_sets_++];
-      set.first = i;
-      set.count = 1;
-      while (set.count < 4 && i + set.count < kNumBands &&
-             modulator_filter_bank_.band(i + set.count).decimation_factor ==
-             modulator_filter_bank_.band(i).decimation_factor) {
-        ++set.count;
-      }
-      i += set.count;
-    }
-#endif
 
     sample_rate_ = sample_rate;
     scan_ = false;
@@ -327,34 +310,7 @@ class ChannelVocoder {
       gain_[i].carrier *= normalization * formant_shift_amount;
     }
 
-#if WARPS_LANES
-    for (int32_t n = 0; n < num_band_sets_; ++n) {
-      const BandSet& set = band_sets_[n];
-      size_t band_size = size / modulator_filter_bank_.band(set.first).decimation_factor;
-      const float step = 1.0f / static_cast<float>(band_size);
-      if (mix_start >= 1.0f && mix_end >= 1.0f) {
-        if (effects_active_) {
-          ApplyBandSet<HELD_ONLY, true>(set, band_size, mix_start, mix_end, step);
-        } else {
-          ApplyBandSet<HELD_ONLY, false>(set, band_size, mix_start, mix_end, step);
-        }
-      } else if (mix_start > 0.0f || mix_end > 0.0f) {
-        if (effects_active_) {
-          ApplyBandSet<HELD_MIXED, true>(set, band_size, mix_start, mix_end, step);
-        } else {
-          ApplyBandSet<HELD_MIXED, false>(set, band_size, mix_start, mix_end, step);
-        }
-      } else {
-        if (effects_active_) {
-          ApplyBandSet<HELD_NONE, true>(set, band_size, mix_start, mix_end, step);
-        } else {
-          ApplyBandSet<HELD_NONE, false>(set, band_size, mix_start, mix_end, step);
-        }
-      }
-    }
-#endif
     for (int32_t i = 0; i < kNumBands; ++i) {
-#if !WARPS_LANES
       size_t band_size = size / modulator_filter_bank_.band(i).decimation_factor;
       const float step = 1.0f / static_cast<float>(band_size);
 
@@ -382,7 +338,6 @@ class ChannelVocoder {
           ApplyBand<HELD_NONE, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
         }
       }
-#endif
       held_previous_[i] = held_[i];
       if (effects_active_) {
         effect_weight_previous_[i] = effect_weight_[i];
@@ -509,126 +464,6 @@ class ChannelVocoder {
       carrier_gain += carrier_gain_increment;
     }
   }
-
-#if WARPS_LANES
-  // Up to four consecutive bands of the same rate (lanes.h); the other lanes
-  // run on idle_, unstored.
-  struct BandSet {
-    int32_t first;
-    int32_t count;
-  };
-
-  // The followers' Process() and ApplyBand() for a set of bands, a band to a
-  // lane, each lane doing their operations in their order. (One band at a
-  // time, the Cortex-A9 waited on each operation's result, and on moving each
-  // compare's result from the floating-point unit.)
-  template<HeldMix kHeldMix, bool kEffects>
-  void ApplyBandSet(
-      const BandSet& set,
-      size_t band_size,
-      float mix_start,
-      float mix_end,
-      float step) {
-    using namespace lanes;
-    const float* modulators[4];
-    float* carriers[4];
-    float envelope[4], smoothed_0[4], smoothed_1[4], smoothing[4], attack[4], decay[4];
-    float held[4], held_step[4], weight[4], level[4], gain[4];
-    float weight_step[4], level_step[4], gain_step[4];
-    float vocoder_gain[4], vocoder_gain_increment[4], carrier_gain[4], carrier_gain_increment[4];
-    for (int32_t k = 0; k < 4; ++k) {
-      const bool active = k < set.count;
-      const int32_t i = set.first + (active ? k : 0);
-      modulators[k] = active ? modulator_filter_bank_.band(i).samples : idle_;
-      carriers[k] = active ? carrier_filter_bank_.band(i).samples : idle_;
-      const EnvelopeFollower& follower = follower_[i];
-      envelope[k] = follower.envelope_;
-      smoothed_0[k] = follower.smoothed_[0];
-      smoothed_1[k] = follower.smoothed_[1];
-      smoothing[k] = follower.freeze_ ? 0.0f : follower.smoothing_;
-      attack[k] = follower.freeze_ ? 0.0f : follower.attack_;
-      decay[k] = follower.freeze_ ? 0.0f : follower.decay_;
-      held[k] = held_previous_[i];
-      held_step[k] = (held_[i] - held_previous_[i]) * step;
-      weight[k] = effect_weight_previous_[i];
-      level[k] = effect_level_previous_[i];
-      gain[k] = effect_gain_previous_[i];
-      weight_step[k] = (effect_weight_[i] - weight[k]) * step;
-      level_step[k] = (effect_level_[i] - level[k]) * step;
-      gain_step[k] = (effect_gain_[i] - gain[k]) * step;
-      vocoder_gain[k] = previous_gain_[i].vocoder;
-      vocoder_gain_increment[k] = (gain_[i].vocoder - vocoder_gain[k]) * step;
-      carrier_gain[k] = previous_gain_[i].carrier;
-      carrier_gain_increment[k] = (gain_[i].carrier - carrier_gain[k]) * step;
-    }
-    const F4 follower_gain = Dup(kFollowerGain);
-    const F4 zero = Dup(0.0f);
-    F4 env = Load(envelope);
-    F4 s0 = Load(smoothed_0);
-    F4 s1 = Load(smoothed_1);
-    const F4 sm = Load(smoothing);
-    const F4 at = Load(attack);
-    const F4 de = Load(decay);
-    F4 peak = zero;
-    F4 h = Load(held);
-    const F4 hs = Load(held_step);
-    F4 mix = Dup(mix_start);
-    const F4 mix_step = Dup((mix_end - mix_start) * step);
-    F4 w = Load(weight);
-    F4 l = Load(level);
-    F4 g = Load(gain);
-    const F4 ws = Load(weight_step);
-    const F4 ls = Load(level_step);
-    const F4 gs = Load(gain_step);
-    F4 vg = Load(vocoder_gain);
-    const F4 vgi = Load(vocoder_gain_increment);
-    F4 cg = Load(carrier_gain);
-    const F4 cgi = Load(carrier_gain_increment);
-    for (size_t j = 0; j < band_size; ++j) {
-      // EnvelopeFollower::Process()
-      const F4 error = Sub(Abs(Mul(Gather(modulators, j), follower_gain)), env);
-      env = Add(env, Mul(Select(Greater(error, zero), at, de), error));
-      s0 = Add(s0, Mul(sm, Sub(env, s0)));
-      s1 = Add(s1, Mul(sm, Sub(s0, s1)));
-      peak = Select(Greater(s1, peak), s1, peak);
-      // ApplyBand()
-      F4 e;
-      if (kHeldMix == HELD_ONLY) {
-        h = Add(h, hs);
-        e = h;
-      } else if (kHeldMix == HELD_MIXED) {
-        h = Add(h, hs);
-        mix = Add(mix, mix_step);
-        e = s1;
-        e = Add(e, Mul(mix, Sub(h, e)));
-      } else {
-        e = s1;
-      }
-      if (kEffects) {
-        w = Add(w, ws);
-        l = Add(l, ls);
-        g = Add(g, gs);
-        e = Mul(Add(e, Mul(w, Sub(l, e))), g);
-      }
-      Scatter(carriers, j, Mul(Gather(carriers, j), Add(cg, Mul(vg, e))));
-      vg = Add(vg, vgi);
-      cg = Add(cg, cgi);
-    }
-    float peaks[4];
-    Store(envelope, env);
-    Store(smoothed_0, s0);
-    Store(smoothed_1, s1);
-    Store(peaks, peak);
-    for (int32_t k = 0; k < set.count; ++k) {
-      EnvelopeFollower& follower = follower_[set.first + k];
-      follower.envelope_ = envelope[k];
-      follower.smoothed_[0] = smoothed_0[k];
-      follower.smoothed_[1] = smoothed_1[k];
-      float error = peaks[k] - follower.peak_;
-      follower.peak_ += (error > 0.0f ? 0.5f : 0.1f) * error;
-    }
-  }
-#endif
 
   // A band's level for the gains: the follower's peak toward the held level,
   // or that put through the effects.
@@ -931,11 +766,6 @@ class ChannelVocoder {
   float scan_glide_coefficient_;  // Per block, for kScanGlideSeconds.
   float held_[kNumBands];
   float held_previous_[kNumBands];  // At the start of the block.
-#if WARPS_LANES
-  BandSet band_sets_[kNumBands];
-  int32_t num_band_sets_;
-  float idle_[kMaxFilterBankBlockSize];  // The idle lanes' samples: zeros.
-#endif
 
   DISALLOW_COPY_AND_ASSIGN(ChannelVocoder);
 };
