@@ -237,6 +237,24 @@ Readings with 20e17399 (Adam, 2026-12-05), Voice Input L, Swarm, Timbre 25:
 
 Built next, 58a2a246 (`deluge-bins/58a2a246`): exact tables again (one row per output place, two independent sums kept); the gains, scales, and Warps' parameters worked out only when a setting changes (each call had worked out four `ldexpf` and rebuilt `warps::Parameters`); and RSMP split on the stats page into DOWN (44.1 to 32 kHz, with the input's handling), UP (32 to 44.1 kHz), CALL (each call's setting up and writing out), and N (the samples a call: the Deluge renders in small blocks when it isn't busy, so a call's fixed cost counts).
 
+Readings with 58a2a246 (Adam, 2026-12-05), Swarm, Timbre 25:
+
+| Zone | CPU | ZONE | ANLZ | RSMP | DOWN | UP | CALL | N |
+|---|---|---|---|---|---|---|---|---|
+| Vocoder | 36 | 15 | 13 | 7 | 4 | 2 | 0 | 18 |
+| Channel vocoder | 56 | 43 | 4 | 7 | 4 | 2 | 0 | 22 |
+
+About 500 cycles a sample for DOWN and 180 for UP, against about 50 of arithmetic: memory. Every 20-sample block, the zone's own work evicts the resamplers' rows from the 32 KB L1 data cache, and each output fetches its row again from SDRAM (a 16-bit bus: roughly 150 cycles a cache line). That also explains the interpolated tables measuring worse (two rows an output). The zone's own work likely pays the same, and it is the larger share; the engine had never been in on-chip RAM (CHIP 0 every time, the single 239 KB block never fitting). So 48be1dda makes the engine in four parts, each tried in on-chip RAM first (not yet measured).
+
+## The test bench: the Deluge over USB
+
+Adam asked (2026-12-05) whether the hardware could be simulated faithfully. Not usefully: QEMU models no timing; gem5 could approximate a Cortex-A9 with caches, but its SDRAM, bus, and NEON timings would be guesses needing calibration against the Deluge anyway; Arm's cycle-accurate A9 models were commercial and are discontinued. The two wrong predictions above were both memory effects, what an uncalibrated simulator gets least right. Instead, the Deluge is the bench, driven from the PC (Adam: "Yes"):
+
+- `dbt loadfw` sends a build over USB MIDI, and the Deluge runs it from RAM without writing the SD card (power off and on, and the flashed firmware runs again). It needs a flashed build configured with `-DENABLE_SYSEX_LOAD=ON`, and SETTINGS > COMMUNITY FEATURES > ALLOW INSECURE DEVELOP SYSEX MESSAGES on, which shows an 8-digit key for `dbt loadfw -k`.
+- `dbt sysex-logging` shows the firmware's `D_PRINTLN` output (builds with text output: `relwithdebinfo`, the same `-O2` and LTO as `release`).
+- The benchmark (Bribeluge 8e141c98, `src/deluge/processing/vocoder_bench.cpp`, built with `-DVOCODER_BENCH=ON`): once the log is listening, every zone with the saw, the swarm, and a full-level synth chord as carrier, at Timbre 0, 25, and 50 (on-chip RAM, with 16 KB of other reading between calls, as other tracks would), and the vocoder and channel vocoder zones with RAM on-chip and SDRAM, with and without that other reading; each run 3 s of a synthetic voice (formant vowels on a gliding pulse train, noise consonants, gaps) at 4 to 32 samples a call. Each run prints a "VB,..." line: CPU by part from the Cortex-A9's cycle counter, L1 data cache refills by part from its event counter (event 0x03), the analysis' peak, underruns, the output's peak. The audio stops while it runs (about two minutes; the output is silenced).
+- Built: `deluge-bins/usb-setup` (to flash from SD: 48be1dda's vocoder with loading over USB, `relwithdebinfo`) and `deluge-bins/bench` (to load over USB). Both end at 0x202DDFD2, under the bootloader's 0x202E8000.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
