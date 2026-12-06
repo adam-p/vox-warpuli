@@ -255,6 +255,29 @@ Adam asked (2026-12-05) whether the hardware could be simulated faithfully. Not 
 - The benchmark (Bribeluge 8e141c98, `src/deluge/processing/vocoder_bench.cpp`, built with `-DVOCODER_BENCH=ON`): once the log is listening, every zone with the saw, the swarm, and a full-level synth chord as carrier, at Timbre 0, 25, and 50 (on-chip RAM, with 16 KB of other reading between calls, as other tracks would), and the vocoder and channel vocoder zones with RAM on-chip and SDRAM, with and without that other reading; each run 3 s of a synthetic voice (formant vowels on a gliding pulse train, noise consonants, gaps) at 4 to 32 samples a call. Each run prints a "VB,..." line: CPU by part from the Cortex-A9's cycle counter, L1 data cache refills by part from its event counter (event 0x03), the analysis' peak, underruns, the output's peak. The audio stops while it runs (about two minutes; the output is silenced).
 - Built: `deluge-bins/usb-setup` (to flash from SD: 48be1dda's vocoder with loading over USB, `relwithdebinfo`) and `deluge-bins/bench` (to load over USB). Both end at 0x202DDFD2, under the bootloader's 0x202E8000.
 
+### Bench results, 2026-12-05 night
+
+Adam flashed `deluge-bins/usb-setup/vocoder-48be1dda-usb-setup.bin`, turned on the develop sysex setting, connected USB, and left ("Keep going for as long as makes sense"). The PC's audio output also goes to the Deluge's line input (not used by the benchmark).
+
+The USB log loses lines in bursts and cuts the ends off others (the firmware's USB MIDI output drops what doesn't fit when it stalls; the 0.5 s between report lines doesn't hold, the lines leave within milliseconds). The report is short lines, three passes, and `scripts/vocoder_bench_report.py` (Bribeluge) keeps each run's first line with its fifteen values intact: about half the runs per capture. Captures are kept in `lab/deluge-bench/`.
+
+Baseline (Bribeluge e714b333, cache churned, parts 1110: the resamplers, channel vocoder, and chords on-chip; warps::Modulator, 112 KB, never fits):
+
+| Zone | CPU | ZONE | ANLZ | resamplers |
+|---|---|---|---|---|
+| Vocoder | 32 to 35 | 12 to 15 | 14.6 | 4.5 |
+| Chords | 33 to 40 | 13 to 20 | 14.6 | 4.5 |
+| Choir | 35 to 39 | 15 to 19 | 14.7 | 4.5 |
+| Formant filter | 34 to 38 | 14 to 18 | 15.6 | 4.5 |
+| Whisper | 33 to 46 | 13 to 26 | 14.6 | 4.5 |
+| Channel vocoder | 50 to 56 | 39 to 45 | 6 | 4.5 |
+
+They match Adam's hand readings. On-chip RAM halves the resamplers' cost when the cache is churned (SDRAM: 7.3 + 7.1); the zones' own work is compute: it barely changes between a clean and a churned cache, or on-chip and SDRAM. The analysis' peak is 41 to 44% of the output buffer (17% in the channel vocoder).
+
+- **The filter bank four bands at a time** (vox-warpuli b136b56, NEON on the Deluge, the scalar code on Warps; byte-identical output on the desktop, every zone, carrier, and Timbre end): the channel vocoder 52.7 to 51.5%. Its filters were not where its time goes.
+- **The delay lines without a modulo** (vox-warpuli 5464abe): the A9 has no divide instruction, and `% size_` ran for every band, every sample. Byte-identical. Not measured alone yet.
+- Next measurement: the analysis' parts (pitch tracker, the order-40 and order-4 analyses, the formant filter's decimation and order-10 analysis) and the channel vocoder's (its whole Process(), one filter bank's Analyze(), Synthesize()), timed apart on the Deluge.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
