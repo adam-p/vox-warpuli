@@ -114,7 +114,9 @@ class PooledDelayLine {
 
   float ReadWrite(float value) {
     delay_line_[head_] = value;
-    head_ = (head_ + 1) % size_;
+    // Not "% size_": the Deluge's Cortex-A9 has no divide instruction, and
+    // this runs for every band, every sample.
+    if (++head_ == size_) head_ = 0;
     return delay_line_[head_];
   };
 
