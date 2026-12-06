@@ -23,7 +23,7 @@
 // -----------------------------------------------------------------------------
 //
 // Four floats at once (WARPS_LANES, on with NEON), for the filter bank and the
-// analysis' correlations on the Deluge's Cortex-A9, where the scalar code
+// pitch tracker's correlations on the Deluge's Cortex-A9, where the scalar code
 // waits on each multiply's result. Each lane does the scalar code's operations
 // in the same order, so the output is the same, but for NEON's flushing of
 // denormals (below -750 dB) to zero. Warps' Cortex-M4 has no vectors: there
