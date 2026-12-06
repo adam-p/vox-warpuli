@@ -37,11 +37,9 @@
 // consonants far above stock's). The delay compensation is capped at
 // kMaxDelay, stock's 256 samples at 96 kHz.
 //
-// Four bands at once (WARPS_FILTER_BANK_LANES, on with NEON): the bands of a
-// group go through their filters four to a vector, each lane doing the scalar
-// CrossoverSvf's operations in the same order, so the output is the same (the
-// Deluge's Cortex-A9 waits on each multiply's result in the scalar filters; on
-// Warps' Cortex-M4, without vectors, the scalar code stays).
+// Four bands at once (WARPS_LANES, see lanes.h): the bands of a group go
+// through their filters four to a vector, each lane doing the scalar
+// CrossoverSvf's operations in the same order.
 
 #ifndef WARPS_DSP_FILTER_BANK_H_
 #define WARPS_DSP_FILTER_BANK_H_
@@ -52,15 +50,8 @@
 
 #include "stmlib/dsp/filter.h"
 
+#include "warps/dsp/lanes.h"
 #include "warps/dsp/sample_rate_converter.h"
-
-#if defined(__ARM_NEON) && !defined(WARPS_FILTER_BANK_LANES)
-#define WARPS_FILTER_BANK_LANES 1
-#endif
-
-#if WARPS_FILTER_BANK_LANES && defined(__ARM_NEON)
-#include <arm_neon.h>
-#endif
 
 namespace warps {
 
@@ -128,38 +119,7 @@ class PooledDelayLine {
   DISALLOW_COPY_AND_ASSIGN(PooledDelayLine);
 };
 
-#if WARPS_FILTER_BANK_LANES
-// Four floats, with NEON or (for checking on a desktop) without.
-namespace lanes {
-#if defined(__ARM_NEON)
-typedef float32x4_t F4;
-typedef uint32x4_t M4;
-inline F4 Dup(float x) { return vdupq_n_f32(x); }
-inline F4 Load(const float* p) { return vld1q_f32(p); }
-inline void Store(float* p, F4 a) { vst1q_f32(p, a); }
-inline M4 LoadMask(const uint32_t* p) { return vld1q_u32(p); }
-inline F4 Add(F4 a, F4 b) { return vaddq_f32(a, b); }
-inline F4 Sub(F4 a, F4 b) { return vsubq_f32(a, b); }
-inline F4 Mul(F4 a, F4 b) { return vmulq_f32(a, b); }
-inline F4 Neg(F4 a) { return vnegq_f32(a); }
-inline F4 Select(M4 m, F4 a, F4 b) { return vbslq_f32(m, a, b); }
-#else
-struct F4 { float x[4]; };
-struct M4 { uint32_t x[4]; };
-inline F4 Dup(float v) { F4 r; for (int i = 0; i < 4; ++i) r.x[i] = v; return r; }
-inline F4 Load(const float* p) { F4 r; for (int i = 0; i < 4; ++i) r.x[i] = p[i]; return r; }
-inline void Store(float* p, F4 a) { for (int i = 0; i < 4; ++i) p[i] = a.x[i]; }
-inline M4 LoadMask(const uint32_t* p) { M4 r; for (int i = 0; i < 4; ++i) r.x[i] = p[i]; return r; }
-inline F4 Add(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] += b.x[i]; return a; }
-inline F4 Sub(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] -= b.x[i]; return a; }
-inline F4 Mul(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] *= b.x[i]; return a; }
-inline F4 Neg(F4 a) { for (int i = 0; i < 4; ++i) a.x[i] = -a.x[i]; return a; }
-inline F4 Select(M4 m, F4 a, F4 b) {
-  for (int i = 0; i < 4; ++i) a.x[i] = m.x[i] ? a.x[i] : b.x[i];
-  return a;
-}
-#endif
-}  // namespace lanes
+#if WARPS_LANES
 
 // Up to four consecutive bands of one group, their CrossoverSvfs' state and
 // coefficients lane by lane: [pass][the svf's two stages].
@@ -194,7 +154,7 @@ inline lanes::F4 CrossoverStage(
   const F4 high = Sub(Sub(in, low), band);
   return Select(low_pass, low, Select(high_pass, high, band));
 }
-#endif  // WARPS_FILTER_BANK_LANES
+#endif  // WARPS_LANES
 
 struct Band {
   int32_t group;
@@ -251,7 +211,7 @@ class FilterBank {
       }
     }
     band_[kNumBands].group = band_[kNumBands - 1].group + 1;
-#if WARPS_FILTER_BANK_LANES
+#if WARPS_LANES
     num_lanes_ = 0;
     for (int32_t i = 0; i < kNumBands; ) {
       BandLanes& l = lanes_[num_lanes_++];
@@ -290,7 +250,7 @@ class FilterBank {
 
   void Analyze(const float* in, size_t size) {
     low_src_down_.Process(in, tmp_, size);
-#if WARPS_FILTER_BANK_LANES
+#if WARPS_LANES
     AnalyzeLanes(in, size);
 #else
 
@@ -324,7 +284,7 @@ class FilterBank {
 #endif
   }
 
-#if WARPS_FILTER_BANK_LANES
+#if WARPS_LANES
   // Analyze()'s filtering, four bands at a time: per sample, the input through
   // both passes' two stages and the post gain, as the scalar code does it pass
   // by pass over the block.
@@ -406,7 +366,7 @@ class FilterBank {
 
   Band band_[kNumBands + 1];
 
-#if WARPS_FILTER_BANK_LANES
+#if WARPS_LANES
   // The bands, four at a time (a group's bands don't share lanes with
   // another's): 13 low bands in 4, 7 others in 2.
   BandLanes lanes_[(kNumBands + 3) / 4 + 2];

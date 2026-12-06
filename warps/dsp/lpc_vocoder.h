@@ -89,6 +89,7 @@
 // Beside this file, not "warps/dsp/...": the lab's tools include this header
 // alone into builds where "warps/..." is stock Warps.
 #include "formant_filter.h"
+#include "lanes.h"
 
 namespace warps {
 
@@ -266,7 +267,21 @@ class LpcAnalyzer {
     // Four lags at a time, and the last four to seven together.
     float r[kMaxOrder + 1] = { 0.0f };
     int lag = 0;
+#if WARPS_LANES
+    // The same four-lag groups, up to five at a time.
+    int groups = order_ + 1 >= 8 ? (order_ + 1 - 8) / 4 + 1 : 0;
+    for (; groups >= 5; groups -= 5, lag += 20) CorrelateGroupsLanes<5>(windowed, lag, r);
+    switch (groups) {
+      case 4: CorrelateGroupsLanes<4>(windowed, lag, r); break;
+      case 3: CorrelateGroupsLanes<3>(windowed, lag, r); break;
+      case 2: CorrelateGroupsLanes<2>(windowed, lag, r); break;
+      case 1: CorrelateGroupsLanes<1>(windowed, lag, r); break;
+      default: break;
+    }
+    lag += 4 * groups;
+#else
     for (; order_ + 1 - lag >= 8; lag += 4) CorrelateFourLags(windowed, lag, r);
+#endif
     switch (order_ + 1 - lag) {
       case 7: CorrelateLastLags<7>(windowed, lag, r); break;
       case 6: CorrelateLastLags<6>(windowed, lag, r); break;
@@ -336,6 +351,51 @@ class LpcAnalyzer {
     r[lag + 2] = a2 * lag_window_[lag + 2];
     r[lag + 3] = a3 * lag_window_[lag + 3];
   }
+
+#if WARPS_LANES
+  // CorrelateFourLags() for groups four-lag groups at once, from lag: a
+  // group's four sums are the lanes of a vector (lag + 3 in lane 0, down to
+  // lag in lane 3, so that each sample's four lagged partners load as one), and
+  // the groups' vectors do not wait on each other. Each lag's sum takes the
+  // same products in the same order as there.
+  template <int groups>
+  void CorrelateGroupsLanes(const float* w, int lag, float* r) const {
+    using namespace lanes;
+    F4 a[groups];
+#pragma GCC unroll 8
+    for (int g = 0; g < groups; ++g) {
+      const int l = lag + 4 * g;
+      float a0 = w[l] * w[0];
+      float a1 = w[l + 1] * w[0];
+      const float a2 = w[l + 2] * w[0];
+      a0 += w[l + 1] * w[1];
+      a0 += w[l + 2] * w[2];
+      a1 += w[l + 2] * w[1];
+      const float start[4] = { 0.0f, a2, a1, a0 };
+      a[g] = Load(start);
+    }
+    // Each group from its own first sample (lag + 3) on its own, until the
+    // last group's first; then all of them.
+    const int last = lag + 4 * (groups - 1) + 3;
+#pragma GCC unroll 8
+    for (int g = 0; g < groups - 1; ++g) {
+      const int l = lag + 4 * g;
+      for (int i = l + 3; i < last; ++i) a[g] = MulAdd(a[g], Dup(w[i]), Load(w + i - l - 3));
+    }
+    for (int i = last; i < window; ++i) {
+      const F4 x = Dup(w[i]);
+#pragma GCC unroll 8
+      for (int g = 0; g < groups; ++g) a[g] = MulAdd(a[g], x, Load(w + i - lag - 4 * g - 3));
+    }
+#pragma GCC unroll 8
+    for (int g = 0; g < groups; ++g) {
+      const int l = lag + 4 * g;
+      float sums[4];
+      Store(sums, a[g]);
+      for (int n = 0; n < 4; ++n) r[l + n] = sums[3 - n] * lag_window_[l + n];
+    }
+  }
+#endif
 
   // The autocorrelation at lags lag to lag + lags - 1, into r, lag-windowed:
   // the last lags, too few to be worth CorrelateFourLags() again.

@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "warps/dsp/lanes.h"
 #include "warps/dsp/lpc_vocoder.h"
 
 namespace warps {
@@ -80,7 +81,12 @@ class PitchTracker {
     float* newest = block_correlation_[newest_block_];
     {
       int lag = 1;
+#if WARPS_LANES
+      for (; lag + 7 <= max_lag_; lag += 8) CorrelateBlockLanes<8>(block, lag, newest);
+      for (; lag + 3 <= max_lag_; lag += 4) CorrelateBlockLanes<4>(block, lag, newest);
+#else
       for (; lag + 3 <= max_lag_; lag += 4) CorrelateBlock<4>(block, lag, newest);
+#endif
       switch (max_lag_ - lag + 1) {
         case 3: CorrelateBlock<3>(block, lag, newest); break;
         case 2: CorrelateBlock<2>(block, lag, newest); break;
@@ -258,6 +264,32 @@ class PitchTracker {
       newest[lag + n] = (a[n][0] + a[n][1]) + (a[n][2] + a[n][3]);
     }
   }
+
+#if WARPS_LANES
+  // CorrelateBlock() for lags (4 or 8) lags at once: each lag's four partial
+  // sums are the lanes of a vector, kept in registers (the scalar version's
+  // array of sums is kept in memory, every sum loaded and stored again for
+  // each product), with the same products in the same order.
+  template <int lags>
+  static void CorrelateBlockLanes(const float* block, int lag, float* newest) {
+    using namespace lanes;
+    F4 a[lags];
+#pragma GCC unroll 8
+    for (int n = 0; n < lags; ++n) a[n] = Dup(0.0f);
+    for (int j = 0; j < kDecimatedHop; j += 4) {
+      const F4 b = Load(block + j);
+      const float* lagged = block + j + lag;
+#pragma GCC unroll 8
+      for (int n = 0; n < lags; ++n) a[n] = MulAdd(a[n], b, Load(lagged + n));
+    }
+#pragma GCC unroll 8
+    for (int n = 0; n < lags; ++n) {
+      float sums[4];
+      Store(sums, a[n]);
+      newest[lag + n] = (sums[0] + sums[1]) + (sums[2] + sums[3]);
+    }
+  }
+#endif
 
   float rate_;
   int min_lag_;
