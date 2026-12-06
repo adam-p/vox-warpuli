@@ -239,7 +239,15 @@ class LpcAnalyzer {
     // Linear interpolation, one sample more than the window for the
     // pre-emphasis. At a scale of 1, the samples are read unchanged.
     float resampled[window + 1];
-    for (int i = 0; i <= window; ++i) {
+    int first_interpolated = 0;
+    if (frequency_scale == 1.0f) {
+      // No shift: every position but the last is a whole sample, where the
+      // interpolation below gives that sample exactly. Copied, as the
+      // conversion to an integer a sample costs on the Deluge's Cortex-A9.
+      std::copy(history + length - 1 - window, history + length - 1, resampled);
+      first_interpolated = window;
+    }
+    for (int i = first_interpolated; i <= window; ++i) {
       float position = (length - 1) - (window - i) * frequency_scale;
       int integral = std::min(static_cast<int>(position), length - 2);
       float fractional = position - integral;
