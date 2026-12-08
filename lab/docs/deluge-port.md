@@ -355,6 +355,20 @@ To check on the Deluge: the menu values; a gold knob on a synth's Timbre; automa
 
 Adam, on the same day: with his "THICC" synth patch as the carrier (Carrier: Track, on the synth), the sound cuts out after a few seconds. To look into later: the Deluge culling voices for CPU (a thick, many-voiced patch plus the vocoder), or the Voice gain measurement, which ends after a few seconds of voice and sets the gain.
 
+## Track-to-track (2026-12-07)
+
+Adam on gold knobs being synth-only: with the vocoder on a synth and the input as the voice, "it requires me to sing over and over as I nail down parameters and stuff ... And only then I can print it, with another live singing? That doesn't thrill me." Decided: the vocoder on the synth (its notes the carrier, its gold knobs), the voice from an audio track recorded once; the voice track silent in the mix; stem export handles it.
+
+Bribeluge 15d10d57:
+
+- **Voice** lists the song's other synths, kits, and audio tracks by name, after Input L+R, Input L, Input R, and This track (was "Track"). `Voice::OTHER_TRACK`, the track kept in `ModControllableAudio`'s vocoder state.
+- **Rendering** (`processing/vocoder_voices`): each render, `Song::renderAudio()` first renders the tracks that are vocoder voices, once each, into their own buffers instead of the mix, and drops their reverb sends; the vocoders read them (mono, at the mix's full scale, `kMixFullScaleBits`, 1 << 23), so the voice arrives in the same render wherever the tracks sit in the song. This replaces the earlier plan's tap and reordering: it's the pattern the Deluge already uses when an audio track records and monitors another track (`AudioOutput`, `audio_output.cpp:289`), which renders its source inside its own render and leaves it out of the mix. Up to four voice tracks. A muted voice clip gives the vocoder silence. A track rendered inside an audio track that records and monitors it can't be a voice (it would render twice).
+- **Saved** as the track's index in the song (`vocoderVoiceTrack`), resolved after loading as audio tracks' sources are. Deleting or hibernating the voice track puts the voice back on the input (`Song::retargetVocoderVoiceTracks()`, from `clearRecordingFromReferencesTo()`); replacing it (a preset change) follows to the new track.
+- **Stem export:** while a vocoder track's stem is exported, its voice track plays too (in the session, its clips that were playing; in the arrangement, unless it was muted), and the voice track's own stem goes to the mix as usual (`StemExport::exportingOutput`, `exportingVoiceTrack`).
+- **Image room:** content to 0x202DA620, 14.8 KB under the padding step.
+
+To check on the Deluge: an audio clip with a recorded voice as a synth's voice (Carrier: Track), the voice silent in the mix; save and reload; stem export of the synth's clip, and of the voice clip.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
