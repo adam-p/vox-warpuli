@@ -369,6 +369,20 @@ Bribeluge 15d10d57:
 
 To check on the Deluge: an audio clip with a recorded voice as a synth's voice (Carrier: Track), the voice silent in the mix; save and reload; stem export of the synth's clip, and of the voice clip.
 
+## Modulation sources for Timbre and Formant (2026-12-07)
+
+Adam asked how to put LFO1, ENV1, random, and the like on the vocoder's params. The Deluge refuses per-voice sources (envelopes, LFO2 and LFO4, velocity, note, random, aftertouch, MPE) for every whole-synth param (`Sound::maySourcePatchToParam()`: "Can't patch local source to global param"), and the vocoder is one for all the voices. Decided: let the vocoder's params take them anyway, from the newest voice (exact in Mono or Legato; in Poly the last-played note leads, as on paraphonic synths), and leave every other param's rule alone. A vocoder track type was thought through and set aside: it would have to be paraphonic, which is what this gives the synth host, at far less code.
+
+Bribeluge 11d66237:
+
+- **Two forms, as delay rate has.** On synths, Timbre and Formant are patched params (`GLOBAL_VOCODER_TIMBRE`, `GLOBAL_VOCODER_FORMANT`, the first global hybrid params: additive around the knob, the knob covering -2^30 to 2^30, cables reaching the range's ends; `ParamRange::fromPatched()`). On audio tracks and kits they're unpatched, now global-only (`UNPATCHED_VOCODER_TIMBRE` and `_FORMANT` moved out of the shared ones). Both save as `vocoderTimbre` and `vocoderFormant`, so synth files from earlier today load into the patched ones. `ModControllableAudio::vocoderTimbreAndFormant()` gives the engine whichever the track has.
+- **The newest voice's sources.** `Sound::takeVocoderVoiceSources()` copies the newest voice's source values (by `Voice::orderSounded`, as its last render left them; held when no voice sounds) into the vocoder's state, and the whole-synth patcher reads per-voice sources there (`Patcher::sourceValue()`). Voices compute envelopes 2 to 4 and LFO2 and LFO4 when they're patched to the vocoder's params too.
+- **Memory.** A kit row's Sound must fit 2040 bytes (`kit.cpp:56`); it was 2032, and the two params' final values take the last 8. So the newest voice's values (60 bytes) live in the vocoder's separately allocated state, not the Sound. Nothing more can go into Sound without moving something out.
+- **Menus.** On a synth the vocoder menu's Timbre and Formant are the patched params (SELECT opens their sources); on audio tracks and kits, the unpatched ones. Kit rows can't patch to them.
+- **Image room:** content to 0x202DAD80, 12.9 KB under the padding step.
+
+To check on the Deluge: ENV2 and LFO1 to a synth's vocoder Formant in Mono and in Poly; a song from earlier today with the vocoder on a synth loads its Timbre and Formant.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
