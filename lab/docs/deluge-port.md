@@ -347,11 +347,13 @@ Bribeluge 90c851ab, following b7bedd57 (saturation's drive made a param):
 
 - **The numbers are params.** Timbre, Formant, Pitch, Voice gain, Carrier gain, and Output gain are shared unpatched params (`UNPATCHED_VOCODER_TIMBRE` and so on; file names `vocoderTimbre`, `vocoderFormant`, `vocoderPitch`, `vocoderVoiceGain`, `vocoderCarrierGain`, `vocoderOutputGain`). Each param's knob covers its menu range (`dsp::vocoder::ParamRange`: `kTimbreRange` and the others in `vocoder.h`), continuous, so Pitch glides between semitones; the menu shows whole numbers. Defaults as before (Timbre 25, Formant 25, Pitch 0, Voice gain +10 dB, both other gains 0 dB). `ModControllableAudio::processVocoder()` reads them from the track's param manager before each render, and a measured Voice gain is set in the param.
 - **What they get.** Automation: both automation lists (`nonGlobalParamsForAutomation` for synths, `globalParamsForAutomation` for audio tracks and kits), skipped on kit rows and in the arranger; no shortcut pads yet, so they're reached by turning SELECT in the automation view. MIDI learn: on every track type. Gold knobs (LEARN held in the menu, then a gold knob turned): only on synths, as Bribeluge's audio tracks and kits have a fixed gold-knob layout (`ModControllableAudio::learnKnob()` refuses mod knobs; `Sound::learnKnob()` takes them).
-- **Smoothing.** `Engine` glides the six numbers a step each Warps block (5% of the way at 1.6 kHz, most of it in about 12 ms, as Warps smooths its knobs), and ramps Output gain over a call. It starts at the settings, so fixed settings render as before (to check: the benchmark's hash, 64da8efd).
+- **Smoothing.** `Engine` glides the six numbers a step each Warps block (5% of the way at 1.6 kHz, most of it in about 12 ms, as Warps smooths its knobs), and ramps Output gain over a call. It starts at the settings, so fixed settings render as before: the benchmark's hash is still 64da8efd on the Deluge (`lab/deluge-bench/2026-12-07-params-glide.log`).
 - **Saved settings.** Model, Carrier, Voice, and Follow are track attributes (`vocoderModel`, `vocoderCarrier`, `vocoderVoice`, `vocoderFollow`), written when the vocoder is on. RAM isn't saved (a measuring option).
 - **Image room.** The content now ends at 0x202D9A34, 17.8 KB under the padding step at 0x202DDFD2 (was 23 KB).
 
-To check on the Deluge: the benchmark's hash; the menu values; a gold knob on a synth's Timbre; automation of Pitch and Timbre on an audio track; a song saved and loaded with the vocoder on.
+To check on the Deluge: the menu values; a gold knob on a synth's Timbre; automation of Pitch and Timbre on an audio track; a song saved and loaded with the vocoder on.
+
+Adam, on the same day: with his "THICC" synth patch as the carrier (Carrier: Track, on the synth), the sound cuts out after a few seconds. To look into later: the Deluge culling voices for CPU (a thick, many-voiced patch plus the vocoder), or the Voice gain measurement, which ends after a few seconds of voice and sets the gain.
 
 ## Risks
 
