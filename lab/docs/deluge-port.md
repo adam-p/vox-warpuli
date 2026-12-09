@@ -383,6 +383,14 @@ Bribeluge 11d66237:
 
 To check on the Deluge: ENV2 and LFO1 to a synth's vocoder Formant in Mono and in Poly; a song from earlier today with the vocoder on a synth loads its Timbre and Formant.
 
+## Rebased on Bribeluge v1.59 (2026-12-08)
+
+Bribeluge `vocoder` rebased onto upstream `bribes` dbe23707 (v1.56 to v1.59 and on: LINK clips, BR-OTT, the BRIBERSAW oscillator, scenes); now 87c69efa. The string tables conflicted where both sides appended; kept both.
+
+- **A kit row's Sound** came to 2056 bytes against its 2040 limit (`kit.cpp:56`): upstream's kit row LINK and BR-OTT took the room. The vocoder's state moved into `FxState` (made on first use, with the crushers' and BR-OTT's), and the synth's `GLOBAL_VOCODER_TIMBRE` and `_FORMANT` now sit past the Sound's patcher's params (`FIRST_GLOBAL_VOCODER`): Sound keeps no final values for them; `Patcher::finalValuePastRange()` works them out when the vocoder runs.
+- **The image.** The RelWithDebInfo build (debug text output and RTT, which the USB benchmark's logs need) now ends 2.9 KB past the bootloader's 0x202E8000 and doesn't link. The Release build has `ENABLE_SYSEX_LOAD` too, so `dbt loadfw release` loads it over USB; its content ends at 0x202DCB10, 5.3 KB under the padding step at 0x202DDFD2 and 45 KB under the limit. Builds for use are Release from here (`-release` bins). The padding question is due: past 5.3 KB more, the padding puts `end` over the limit though the content fits. The benchmark build needs trimming before its next run.
+- The six vocoder param names were only in `g_english.cpp`, which the build now regenerates from `english.json`; added there.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
