@@ -391,6 +391,12 @@ Bribeluge `vocoder` rebased onto upstream `bribes` dbe23707 (v1.56 to v1.59 and 
 - **The image.** The RelWithDebInfo build (debug text output and RTT, which the USB benchmark's logs need) now ends 2.9 KB past the bootloader's 0x202E8000 and doesn't link. The Release build has `ENABLE_SYSEX_LOAD` too, so `dbt loadfw release` loads it over USB; its content ends at 0x202DCB10, 5.3 KB under the padding step at 0x202DDFD2 and 45 KB under the limit. Builds for use are Release from here (`-release` bins). The padding question is due: past 5.3 KB more, the padding puts `end` over the limit though the content fits. The benchmark build needs trimming before its next run.
 - The six vocoder param names were only in `g_english.cpp`, which the build now regenerates from `english.json`; added there.
 
+## The image's padding removed (2026-12-09)
+
+The linker script's `. = ALIGN(0xFFFF)` (upstream #1411: "The binsize in release got too small and the bootloader would transfer execution mid DMA") rounded `end` up in steps of about 64 KB. The OLED bootloader (DelugeBootloader build 0008, unchanged since late 2022) copies `start` to `end` from its image header (`code_start` and `code_end` in `start.S`) and sends a logo pixel to the display by DMA every 64 KB, stopping after the 25th (`boot_demo()` in `spibsc_init2.c`, `drawNextLogoPixel()` in `oled_init.c`). At about 1.5 MB in 2024 the copy could end just after a pixel; at 2.5 MB the last pixel goes out 1.5 MB in, and about 1 MB is copied after it, so the padding only cost room.
+
+Bribeluge 6ceb9762 drops it and asserts the real condition instead: `end - start >= 25 * 0x10000`, so the last pixel goes out at least 64 KB before the copy ends. The Release build's `end` is 0x202DCB18, 45 KB under 0x202E8000. To check: flash `deluge-bins/6ceb9762/vocoder-6ceb9762-release.bin` to the SD card and power-cycle a few times (`dbt loadfw` skips the bootloader, so it doesn't test this).
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
