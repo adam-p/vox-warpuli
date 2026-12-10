@@ -397,6 +397,10 @@ The linker script's `. = ALIGN(0xFFFF)` (upstream #1411: "The binsize in release
 
 Bribeluge 6ceb9762 drops it and asserts the real condition instead: `end - start >= 25 * 0x10000`, so the last pixel goes out at least 64 KB before the copy ends. The Release build's `end` is 0x202DCB18, 45 KB under 0x202E8000. To check: flash `deluge-bins/6ceb9762/vocoder-6ceb9762-release.bin` to the SD card and power-cycle a few times (`dbt loadfw` skips the bootloader, so it doesn't test this).
 
+Checked 2026-12-09: Adam flashed it and power-cycled five times; the animation and the firmware were fine. He also tried the rebase (track-to-track, the chord keyboard, a patched Formant): all worked, but he had to raise Voice gain by hand.
+
+**Voice gain kept on load** (Bribeluge 9dc2f659). The measurement started whenever the engine was made, so a loaded song's saved Voice gain was overwritten after about 3 s of voice. It now runs when a new vocoder first runs and when Voice changes; one loaded with a song or preset, or copied with a track, keeps its gain. Why the measured gain was low in Adam's track-to-track setup is open: on a synth the measurement only advances while notes sound, and its target assumes a full-level synth chord as the carrier (CARR about -9 dB); the Vocoder CPU page's VOIC, CARR, and OUT would tell.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
