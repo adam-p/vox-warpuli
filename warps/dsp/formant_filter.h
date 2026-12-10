@@ -70,7 +70,12 @@
 //   noise (under an s it had been only about 9 dB quieter than under a
 //   vowel).
 // FORMANT_OUTPUT_DRIVE: a soft clipper, -12 to +36 dB over the running level
-//   of its input, then brought back to that level.
+//   of its input, then brought back to that level; past
+//   kOutputLowPassOpenDb of drive, a low-pass after it (two poles), closing
+//   to kOutputLowPassClosedHz at kOutputLowPassClosedDb: the clipping's hiss
+//   in the top octaves (at +36 dB, 4 to 8 kHz rose 16 dB and 8 to 16 kHz
+//   24 dB against the vocoder's share of the power, "ear-splittingly loud",
+//   Adam, 2026-12-01).
 //
 // The amounts given to Tune() take effect at the next Hop(), where everything
 // that depends on them alone is worked out, so that Tune() and Process() call
@@ -167,6 +172,9 @@ class FormantFilter {
     sine_leveler_ = 0.0f;
     pluck_gain_ = 0.0f;
     makeup_ = 1.0f;
+    output_low_pass_on_ = false;
+    output_low_pass_coefficient_ = 1.0f;
+    output_low_pass_[0] = output_low_pass_[1] = 0.0f;
     UpdateGains();
   }
 
@@ -354,6 +362,14 @@ class FormantFilter {
       clipped_power_ += kDriveAverage * (clipped * clipped - clipped_power_);
       x = clipped * makeup_;
     }
+    // Off, the low-pass follows the output, so that it starts without a click.
+    if (output_low_pass_on_) {
+      output_low_pass_[0] += output_low_pass_coefficient_ * (x - output_low_pass_[0]);
+      output_low_pass_[1] += output_low_pass_coefficient_ * (output_low_pass_[0] - output_low_pass_[1]);
+      x = output_low_pass_[1];
+    } else {
+      output_low_pass_[0] = output_low_pass_[1] = x;
+    }
     return x;
   }
 
@@ -454,6 +470,15 @@ class FormantFilter {
   static const int kPluckRefractoryHops = 12;      // About 100 ms.
   static constexpr float kVoicePeakDecay = 0.99968f;  // 0.99998 a sample.
   static constexpr float kSubVoicingRate = 0.05f;      // About 10 ms.
+  // The output drive's low-pass: open (off) up to kOutputLowPassOpenDb, above
+  // both ends' own amounts of drive (about +5 and +8 dB), then from
+  // kOutputLowPassOpenHz down to kOutputLowPassClosedHz at
+  // kOutputLowPassClosedDb (the most the knob's blow-out gives), evenly in
+  // octaves.
+  static constexpr float kOutputLowPassOpenDb = 10.0f;
+  static constexpr float kOutputLowPassClosedDb = 24.0f;
+  static constexpr float kOutputLowPassOpenHz = 16000.0f;
+  static constexpr float kOutputLowPassClosedHz = 4500.0f;
 
   // Every kGainUpdateSamples: the gains that follow averages.
   void UpdateGains() {
@@ -540,7 +565,17 @@ class FormantFilter {
     const float plucks = effects_[FORMANT_PLUCKS];
     pluck_level_ = 1.5f * plucks;
     pluck_decay_ = plucks > 0.0f ? expf(-1.0f / (0.06f * powf(12.0f, plucks) * sample_rate_)) : 0.0f;
-    output_k_ = 0.3f * powf(10.0f, (-12.0f + 48.0f * effects_[FORMANT_OUTPUT_DRIVE]) / 20.0f);
+    const float output_drive_db = -12.0f + 48.0f * effects_[FORMANT_OUTPUT_DRIVE];
+    output_k_ = 0.3f * powf(10.0f, output_drive_db / 20.0f);
+    output_low_pass_on_ = effects_[FORMANT_OUTPUT_DRIVE] > 0.0f &&
+        output_drive_db > kOutputLowPassOpenDb;
+    if (output_low_pass_on_) {
+      const float closing = std::min(1.0f, (output_drive_db - kOutputLowPassOpenDb) /
+                                               (kOutputLowPassClosedDb - kOutputLowPassOpenDb));
+      const float hz = kOutputLowPassOpenHz *
+          powf(kOutputLowPassClosedHz / kOutputLowPassOpenHz, closing);
+      output_low_pass_coefficient_ = 1.0f - expf(-2.0f * float(M_PI) * hz * inverse_sample_rate_);
+    }
     if (!output_drive_was_on && effects_[FORMANT_OUTPUT_DRIVE] > 0.0f) {
       clipped_power_ = output_power_;  // The makeup starts at unity.
     }
@@ -654,6 +689,9 @@ class FormantFilter {
 
   float output_power_, output_peak_, clipped_power_;
   float output_drive_, output_undrive_, makeup_;
+  bool output_low_pass_on_;  // ApplyEffects()'s,
+  float output_low_pass_coefficient_;  // and its one-poles' coefficient.
+  float output_low_pass_[2];
 };
 
 }  // namespace warps

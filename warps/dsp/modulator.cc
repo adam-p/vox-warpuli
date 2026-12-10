@@ -161,6 +161,11 @@ const float kFormantPrettyTrimDb = -0.85f;
 // fully CW is too loud", Adam, 2026-11-09: no louder by the K-weighted level,
 // but the clipped sound is denser).
 const float kFormantPrettyBlowOutTrimDb = -3.0f;
+// The output drive the blow-out rises to at each end: +24 dB over the running
+// level (FormantFilter's -12 dB at 0 to +36 dB at 1). It went to +36 dB,
+// "ear-splittingly loud" with the clipping's hiss (Adam, 2026-12-01; "The
+// dynamics there are really a bit much"), with FormantFilter's low-pass.
+const float kFormantBlowOutDrive = 0.75f;
 // The choir's carrier sample-rate reduction (see Swarm) at the dirty end,
 // rising as the effects do, in Swarm::Shape's units (Adam's, 2026-11-09, from
 // a slider).
@@ -182,7 +187,7 @@ static float FormantEffects(float variation, float* effects, Swarm::Shape* digit
   float blow_out = 0.0f;
   if (turn > kFormantEnd) {
     blow_out = min((turn - kFormantEnd) / (1.0f - kFormantEnd), 1.0f);
-    effects[FORMANT_OUTPUT_DRIVE] += blow_out * (1.0f - effects[FORMANT_OUTPUT_DRIVE]);
+    effects[FORMANT_OUTPUT_DRIVE] += blow_out * (kFormantBlowOutDrive - effects[FORMANT_OUTPUT_DRIVE]);
   }
   effects[FORMANT_SUB_SQUARE] = dirty ? 1.0f : 0.0f;
   effects[FORMANT_SUB_TWO_OCTAVES] = dirty ? 1.0f : 0.0f;

@@ -42,6 +42,7 @@ The change is in `CvScaler::Read()` (`warps/cv_scaler.cc`): add the CV to `algor
 | The Aux output's delay | `kAuxDelay` in `warps/dsp/modulator.h` | 26 ms, to line up with the main output |
 | The button's timings | `kDoubleTap`, `kCarrierHold`, `kCalibrationHold` in `warps/ui.cc` | 250 ms, 1 s, 10 s |
 | The vocoder's detail | `kModulatorOrder`, `kCarrierOrder` in `warps/dsp/modulator.cc` | 40 and 4 |
+| The formant filter's blow-out (Timbre's last tenth at each end) | `kFormantBlowOutDrive` in `warps/dsp/modulator.cc`; its low-pass, `kOutputLowPassOpenDb`, `kOutputLowPassClosedDb`, `kOutputLowPassOpenHz`, `kOutputLowPassClosedHz` in `warps/dsp/formant_filter.h` | the output drive up to +24 dB; the low-pass from 16 kHz at +10 dB of drive to 4.5 kHz at +24 dB |
 
 ## Bigger changes
 
