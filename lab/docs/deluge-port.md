@@ -401,6 +401,21 @@ Checked 2026-12-09: Adam flashed it and power-cycled five times; the animation a
 
 **Voice gain kept on load** (Bribeluge 9dc2f659). The measurement started whenever the engine was made, so a loaded song's saved Voice gain was overwritten after about 3 s of voice. It now runs when a new vocoder first runs and when Voice changes; one loaded with a song or preset, or copied with a track, keeps its gain. Why the measured gain was low in Adam's track-to-track setup is open: on a synth the measurement only advances while notes sound, and its target assumes a full-level synth chord as the carrier (CARR about -9 dB); the Vocoder CPU page's VOIC, CARR, and OUT would tell.
 
+## Rebased on Bribeluge v1.62's CPU pass (2026-12-11)
+
+Bribeluge `vocoder` rebased onto upstream c88ac044 (17 commits, mostly CPU work ported from community PRs by Mark Adams); now 16344bcd. Backup branch `vocoder-before-rebase-2026-12-11`.
+
+- **Direness** is now predicted: `setDireness()` goes by the codec queue's predicted margin after the next render (a decaying linear fit of render cost per size, plus the most a song tick cost in the last 2 s), not the audio task's average run time. The benchmark's hook now records `direnessLevel`, what decides direness; its report's thresholds (50 and 80 judged samples) need revisiting before the next benchmark.
+- **Silent kit and audio track FX are skipped** (f8c5228f), which returned before the vocoder: a vocoder with its voice from the input or another track and an internal carrier went silent once the clip was quiet. Fixed in 16344bcd (`vocoderSoundsWithoutTrack()` keeps the track from skipping and wakes one that was; skipping waits out the vocoder's 0.1 s tail).
+- **Cold code moved to SDRAM** (ba8d2b7f, community #5387's linker rules): the on-chip heap now starts at 0x201D5D50 (was 0x202A7530), about 840 KB more on-chip RAM, so the vocoder's engine (about 240 KB) fits on-chip, where it measured 31% against 42% in SDRAM. The vocoder's DSP all stays on-chip (checked from the ELF; only its menus and some call stubs are in SDRAM). The image grew: the Release build's `end` is 0x202E44B8, 15 KB under 0x202E8000.
+
+What upstream's pass suggests for the vocoder:
+
+- **State in locals in per-sample loops** (c1693518, SRR and bitcrush: "works on locals and writes them back once after the loop, so the compiler keeps them in registers"): the same as the pitch tracker's correlation sums (6b2d2c0). `Engine::process()`'s input loop reads `s.carrierScale` and writes `s.levels` per sample, around the resampler's calls; the vendored filter bank, LPC synthesis, and Swarm loops are worth the same look.
+- **No divides or modulos per sample** (831657f9: "the A9 has no hardware divide"; e24022a4: a reciprocal estimate instead of a divide per sample).
+- **Wrap-free delay lines** (977850d1, Freeverb): each line's start copied past its end, so a block runs straight through with no wrap check per sample; and the eight combs, with the same coefficients, four at a time in NEON. The channel vocoder's bands differ in rate, which is what made its lanes slower (4587caf).
+- **Skipping work in silence** lowers the average, not the worst case that direness judges, so it buys little room for the rest of a song.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
