@@ -56,6 +56,7 @@
 #include "stmlib/utils/random.h"
 
 #include "warps/dsp/fm_voice.h"
+#include "warps/dsp/lanes.h"
 
 namespace warps {
 
@@ -267,6 +268,29 @@ class Chords {
         next_sample[j] = saw.next_sample;
       }
       float level = start;
+#if WARPS_LANES
+      for (size_t from = 0; from < size; from += lanes::kMaxSawsSize) {
+        const size_t count = std::min(size - from, lanes::kMaxSawsSize);
+        alignas(8) float saws[4 * lanes::kMaxSawsSize];
+        lanes::RenderSaws(phase, next_sample, increment, saws, count);
+        size_t i = 0;
+        for (; i + 4 <= count; i += 4) {
+          using namespace lanes;
+          F4 saw[4];
+          LoadAcross(saws + 4 * i, saw);
+          alignas(8) float levels[4];
+          for (int k = 0; k < 4; ++k) levels[k] = level += level_step;
+          const F4 sum = Add(Add(Add(saw[0], saw[1]), saw[2]), saw[3]);
+          Store(out + from + i, MulAdd(Load(out + from + i), sum, Load(levels)));
+        }
+        for (; i < count; ++i) {
+          level += level_step;
+          float sum = 0.0f;
+          for (int j = 0; j < 4; ++j) sum += saws[4 * i + j];
+          out[from + i] += sum * level;
+        }
+      }
+#else
       for (size_t i = 0; i < size; ++i) {
         level += level_step;
         float sum = 0.0f;
@@ -285,6 +309,7 @@ class Chords {
         }
         out[i] += sum * level;
       }
+#endif
       for (int j = 0; j < 4; ++j) {
         saws_[n][group + j].phase = phase[j];
         saws_[n][group + j].next_sample = next_sample[j];

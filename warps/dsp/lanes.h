@@ -78,6 +78,21 @@ inline F4 MulAddLane(F4 a, F4 b, F4 c) {
 // The last 4 - n lanes of a, then the first n of b.
 template<int n>
 inline F4 Shift(F4 a, F4 b) { return vextq_f32(a, b, n); }
+// a wrapped to 0 to 1, for a from 0 to under 2. (Compared as integers: see
+// Positive().)
+inline F4 Wrap(F4 a) {
+  const F4 one = vdupq_n_f32(1.0f);
+  const uint32x4_t over = vcgeq_s32(vreinterpretq_s32_f32(a), vreinterpretq_s32_f32(one));
+  return vsubq_f32(a, vreinterpretq_f32_u32(vandq_u32(over, vreinterpretq_u32_f32(one))));
+}
+// Four vectors from p, transposed: lane i of c[k] is p[4 * i + k].
+inline void LoadAcross(const float* p, F4* c) {
+  const float32x4x4_t v = vld4q_f32(p);
+  c[0] = v.val[0];
+  c[1] = v.val[1];
+  c[2] = v.val[2];
+  c[3] = v.val[3];
+}
 // How many lanes differ.
 inline int CountDifferent(M4 a, M4 b) {
   const uint32x4_t ones = vshrq_n_u32(veorq_u32(a, b), 31);
@@ -107,6 +122,8 @@ template<int i>
 inline F4 MulAddLane(F4 a, F4 b, F4 c) { return MulAdd(a, b, Dup(c.x[i])); }
 template<int n>
 inline F4 Shift(F4 a, F4 b) { F4 r; for (int i = 0; i < 4; ++i) r.x[i] = i + n < 4 ? a.x[i + n] : b.x[i + n - 4]; return r; }
+inline F4 Wrap(F4 a) { for (int i = 0; i < 4; ++i) if (a.x[i] >= 1.0f) a.x[i] -= 1.0f; return a; }
+inline void LoadAcross(const float* p, F4* c) { for (int k = 0; k < 4; ++k) for (int i = 0; i < 4; ++i) c[k].x[i] = p[4 * i + k]; }
 inline int CountDifferent(M4 a, M4 b) { int n = 0; for (int i = 0; i < 4; ++i) n += a.x[i] != b.x[i]; return n; }
 #endif
 
@@ -228,6 +245,59 @@ inline float AnalysisStages(float* f, float b, const float* k, float* state, flo
   *b_next = bs.x[3];
 #endif
   return b;
+}
+
+// Four polyBLEP saws (Swarm's and Chords'), -1 to 1, interleaved: lane k of
+// sample i at out[4 * i + k]. increment: under 0.5 (so that a saw doesn't wrap
+// at two samples running). A saw wraps once in many samples, so the
+// lanes run as if none did, and then each wrap's two samples are put right.
+// size: 1 to kMaxSawsSize.
+const size_t kMaxSawsSize = 32;
+
+inline void RenderSaws(float* phase, float* next_sample, const float* increment, float* out, size_t size) {
+  union {
+    alignas(8) float phases[4 * kMaxSawsSize];
+    int32_t bits[4 * kMaxSawsSize];  // In the same order: they are positive.
+  };
+  const F4 steps = Load(increment);
+  const F4 minus_one = Dup(-1.0f);
+  const F4 two = Dup(2.0f);
+  F4 p = Load(phase);
+  F4 next = Load(next_sample);
+  for (size_t i = 0; i < size; ++i) {
+    Store(out + 4 * i, Add(Mul(next, two), minus_one));
+    p = Wrap(Add(p, steps));
+    Store(phases + 4 * i, p);
+    next = p;
+  }
+  for (int k = 0; k < 4; ++k) {
+    const float step = increment[k];
+    const float last = phases[4 * (size - 1) + k];
+    float last_next = last;
+    // With a step to spare for rounding.
+    if (phase[k] + step * (size + 1) >= 1.0f) {
+      const int32_t* const lane = bits + k;
+      union { float value; int32_t bits; } before = { phase[k] };
+      for (size_t i = 0; i < size; ++i) {
+        const int32_t now = lane[4 * i];
+        if (now < before.bits) {
+          const float q = phases[4 * i + k];
+          const float previous = i == 0 ? next_sample[k] : phases[4 * (i - 1) + k];
+          const float t = q / step;
+          out[4 * i + k] = (previous - 0.5f * t * t) * 2.0f - 1.0f;
+          const float n = 0.5f * (1.0f - t) * (1.0f - t) + q;
+          if (i + 1 < size) {
+            out[4 * (i + 1) + k] = n * 2.0f - 1.0f;
+          } else {
+            last_next = n;
+          }
+        }
+        before.bits = now;
+      }
+    }
+    phase[k] = last;
+    next_sample[k] = last_next;
+  }
 }
 
 }  // namespace lanes

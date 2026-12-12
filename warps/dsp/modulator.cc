@@ -262,6 +262,7 @@ const float kWhisperTrim = 0.7f;
 void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
                      Chords* chords) {
   bypass_ = false;
+  jacks_ = true;
 
   amplifier_.Init();
   modulator_input_.Init();
@@ -346,7 +347,9 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
         2,
         size);
   }
-  FreezeFromInput1(input, size);
+  if (jacks_) {
+    FreezeFromInput1(input, size);
+  }
   SwitchBoost();
   modulator_input_.Process(
       parameters_.modulator_gain / (input_boost_ ? kInputBoost : 1.0f),
@@ -594,10 +597,14 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // See kModelChangeHold. The fade is an S curve.
   const bool silent = model_change_countdown_ > 0 ||
       parameters_.voice_model != active_model_ || parameters_.freeze != active_freeze_;
-  const float fade_step = (silent ? -1.0f : 1.0f) / kModelChangeFade;
-  for (size_t i = 0; i < size; ++i) {
-    model_change_fade_ = max(0.0f, min(1.0f, model_change_fade_ + fade_step));
-    main_output[i] *= model_change_fade_ * model_change_fade_ * (3.0f - 2.0f * model_change_fade_);
+  if (silent || model_change_fade_ < 1.0f) {
+    const float fade_step = (silent ? -1.0f : 1.0f) / kModelChangeFade;
+    float fade = model_change_fade_;
+    for (size_t i = 0; i < size; ++i) {
+      fade = max(0.0f, min(1.0f, fade + fade_step));
+      main_output[i] *= fade * fade * (3.0f - 2.0f * fade);
+    }
+    model_change_fade_ = fade;
   }
   model_change_countdown_ = max<int32_t>(0, model_change_countdown_ - static_cast<int32_t>(size));
 
@@ -605,6 +612,13 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
   // after Level 2's gain, the boost and the gate), at input 2's scale,
   // soft-clipped, since Level 2 can raise it by 50 dB, and delayed to line up
   // with the main output (kAuxDelay).
+  if (!jacks_) {
+    for (size_t i = 0; i < size; ++i) {
+      output[i].l = Clip16(static_cast<int32_t>(main_output[i] * 32768.0f));
+      output[i].r = 0;
+    }
+    return;
+  }
   for (size_t i = 0; i < size; ++i) {
     output[i].l = Clip16(static_cast<int32_t>(main_output[i] * 32768.0f));
     output[i].r = aux_delay_[aux_delay_index_];

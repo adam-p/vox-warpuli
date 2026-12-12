@@ -190,6 +190,10 @@ class SaturatingAmplifier {
         post_gain,
         size);
     
+    if (limit == 0.0f) {
+      for (size_t i = 0; i < size; ++i) out[i] *= pre_gain_modulation.Next();
+      return;
+    }
     for (size_t i = 0; i < size; ++i) {
       float pre = pre_gain_modulation.Next() * out[i];
       float post = stmlib::SoftClip(pre) * post_gain_modulation.Next();
@@ -250,6 +254,10 @@ class Modulator {
   inline bool bypass() const { return bypass_; }
   inline void set_bypass(bool bypass) { bypass_ = bypass; }
 
+  // Off, for a host without the module's jacks (the Deluge), Process() leaves
+  // out what only they need: the aux output (silent) and input 1's trigger.
+  inline void set_jacks(bool jacks) { jacks_ = jacks; }
+
   // The codec's analog boost on input 2 (its line input gain from +1.5 dB to
   // +12 dB), as Parameters::modulator_boost asks for it. The codec's gain and
   // the samples already converted cannot change together, so Process()
@@ -276,6 +284,7 @@ class Modulator {
   void FreezeFromInput1(const ShortFrame* input, size_t size);
 
   bool bypass_;
+  bool jacks_;
   
   Parameters parameters_;
   

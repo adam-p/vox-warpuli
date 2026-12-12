@@ -72,6 +72,7 @@
 #include "stmlib/dsp/filter.h"
 #include "stmlib/utils/random.h"
 
+#include "warps/dsp/lanes.h"
 #include "warps/dsp/oscillator.h"
 
 namespace warps {
@@ -295,6 +296,32 @@ class Swarm {
       }
       const float* increment = &increments[group];
       const float* gain = &gains[group];
+#if WARPS_LANES
+      const lanes::F4 gain_0 = lanes::Dup(gain[0]), gain_1 = lanes::Dup(gain[1]);
+      const lanes::F4 gain_2 = lanes::Dup(gain[2]), gain_3 = lanes::Dup(gain[3]);
+      for (size_t start = 0; start < size; start += lanes::kMaxSawsSize) {
+        const size_t count = std::min(size - start, lanes::kMaxSawsSize);
+        alignas(8) float saws[4 * lanes::kMaxSawsSize];
+        lanes::RenderSaws(phase, next_sample, increment, saws, count);
+        size_t i = 0;
+        for (; i + 4 <= count; i += 4) {
+          using namespace lanes;
+          // Saw by saw, for four samples at once: each sample's sum in the
+          // saws' order.
+          F4 saw[4];
+          LoadAcross(saws + 4 * i, saw);
+          F4 out = Load(sum + start + i);
+          out = MulAdd(out, saw[0], gain_0);
+          out = MulAdd(out, saw[1], gain_1);
+          out = MulAdd(out, saw[2], gain_2);
+          out = MulAdd(out, saw[3], gain_3);
+          Store(sum + start + i, out);
+        }
+        for (; i < count; ++i) {
+          for (int32_t j = 0; j < 4; ++j) sum[start + i] += saws[4 * i + j] * gain[j];
+        }
+      }
+#else
       for (size_t i = 0; i < size; ++i) {
         float out = sum[i];
         for (int32_t j = 0; j < 4; ++j) {
@@ -312,6 +339,7 @@ class Swarm {
         }
         sum[i] = out;
       }
+#endif
       for (int32_t j = 0; j < 4; ++j) {
         saws_[group + j].phase = phase[j];
         saws_[group + j].next_sample = next_sample[j];
