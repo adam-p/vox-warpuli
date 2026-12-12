@@ -70,6 +70,20 @@ inline F4 Neg(F4 a) {
   return vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(a), vdupq_n_u32(0x80000000u)));
 }
 inline F4 Select(M4 m, F4 a, F4 b) { return vbslq_f32(m, a, b); }
+// a + b * lane i of c, as MulAdd().
+template<int i>
+inline F4 MulAddLane(F4 a, F4 b, F4 c) {
+  return vmlaq_lane_f32(a, b, i < 2 ? vget_low_f32(c) : vget_high_f32(c), i & 1);
+}
+// The last 4 - n lanes of a, then the first n of b.
+template<int n>
+inline F4 Shift(F4 a, F4 b) { return vextq_f32(a, b, n); }
+// How many lanes differ.
+inline int CountDifferent(M4 a, M4 b) {
+  const uint32x4_t ones = vshrq_n_u32(veorq_u32(a, b), 31);
+  const uint32x2_t pairs = vpadd_u32(vget_low_u32(ones), vget_high_u32(ones));
+  return static_cast<int>(vget_lane_u32(vpadd_u32(pairs, pairs), 0));
+}
 #else
 struct F4 { float x[4]; };
 struct M4 { uint32_t x[4]; };
@@ -89,6 +103,11 @@ inline F4 Select(M4 m, F4 a, F4 b) {
   for (int i = 0; i < 4; ++i) a.x[i] = m.x[i] ? a.x[i] : b.x[i];
   return a;
 }
+template<int i>
+inline F4 MulAddLane(F4 a, F4 b, F4 c) { return MulAdd(a, b, Dup(c.x[i])); }
+template<int n>
+inline F4 Shift(F4 a, F4 b) { F4 r; for (int i = 0; i < 4; ++i) r.x[i] = i + n < 4 ? a.x[i + n] : b.x[i + n - 4]; return r; }
+inline int CountDifferent(M4 a, M4 b) { int n = 0; for (int i = 0; i < 4; ++i) n += a.x[i] != b.x[i]; return n; }
 #endif
 
 // Lane i of a.

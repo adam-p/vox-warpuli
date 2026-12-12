@@ -239,7 +239,14 @@ class LpcAnalyzer {
   void Analyze(const float* history, int length, float frequency_scale, LpcFrame* frame) {
     // Linear interpolation, one sample more than the window for the
     // pre-emphasis. At a scale of 1, the samples are read unchanged.
+#if WARPS_LANES
+    // kLanesPadding zeros ahead of the window: see CorrelateLanes().
+    alignas(8) float padded[kLanesPadding + window + 1];
+    std::fill(padded, padded + kLanesPadding, 0.0f);
+    float* const resampled = padded + kLanesPadding;
+#else
     float resampled[window + 1];
+#endif
     int first_interpolated = 0;
     if (frequency_scale == 1.0f) {
       // No shift: every position but the last is a whole sample, where the
@@ -257,6 +264,9 @@ class LpcAnalyzer {
     // Pre-emphasized and windowed in place (each sample reads only itself and
     // the next): the stack holds one window, not two.
     float* windowed = resampled;
+#if WARPS_LANES
+    const float power = WindowLanes(resampled);
+#else
     float power = 0.0f;
     for (int i = 0; i < window; ++i) {
       const float next = resampled[i + 1];
@@ -264,9 +274,19 @@ class LpcAnalyzer {
       power += x * x;
       windowed[i] = (next - 0.95f * resampled[i]) * window_[i];
     }
-    // Four lags at a time, and the last four to seven together.
+#endif
     float r[kMaxOrder + 1] = { 0.0f };
     int lag = 0;
+#if WARPS_LANES
+    for (; order_ + 1 - lag > 12; lag += 16) CorrelateLanes<4>(windowed, lag, r);
+    switch ((order_ + 1 - lag + 3) / 4) {
+      case 3: CorrelateLanes<3>(windowed, lag, r); break;
+      case 2: CorrelateLanes<2>(windowed, lag, r); break;
+      case 1: CorrelateLanes<1>(windowed, lag, r); break;
+      default: break;
+    }
+#else
+    // Four lags at a time, and the last four to seven together.
     for (; order_ + 1 - lag >= 8; lag += 4) CorrelateFourLags(windowed, lag, r);
     switch (order_ + 1 - lag) {
       case 7: CorrelateLastLags<7>(windowed, lag, r); break;
@@ -278,6 +298,7 @@ class LpcAnalyzer {
       case 1: CorrelateLastLags<1>(windowed, lag, r); break;
       default: break;
     }
+#endif
     r[0] *= 1.0001f;  // White noise correction.
     std::fill(frame->k, frame->k + kMaxOrder + 1, 0.0f);
     float error = Levinson(r, order_, frame->k);
@@ -291,12 +312,87 @@ class LpcAnalyzer {
     // constantly.
     const float* recent = history + length - window;
     int crossings = 0;
-    for (int i = 1; i < window; ++i) {
+    int i = 1;
+#if WARPS_LANES
+    for (; i + 4 <= window; i += 4) {
+      crossings += lanes::CountDifferent(
+          lanes::Positive(lanes::Neg(lanes::Load(recent + i))),
+          lanes::Positive(lanes::Neg(lanes::Load(recent + i - 1))));
+    }
+#endif
+    for (; i < window; ++i) {
       crossings += (recent[i] >= 0.0f) != (recent[i - 1] >= 0.0f);
     }
     float zero_crossing_rate = float(crossings) / window;
     frame->noise = std::max(0.0f, std::min(1.0f, (zero_crossing_rate - 0.15f) / 0.15f));
   }
+
+#if WARPS_LANES
+  static const int kLanesPadding = 16;
+  static_assert(window % 4 == 0, "the lanes take the window four samples at a time");
+
+  // Pre-emphasizes and windows x in place; returns the power of the window
+  // without pre-emphasis. The squares are made four at a time, then added one
+  // by one, in order.
+  float WindowLanes(float* x) const {
+    using namespace lanes;
+    float power = 0.0f;
+    const F4 emphasis = Dup(0.95f);
+    alignas(8) float squares[32];
+    static_assert(window % 32 == 0, "the window must be whole runs of squares");
+    for (int run = 0; run < window; run += 32) {
+      for (int i = 0; i < 32; i += 4) {
+        const F4 w = Load(window_ + run + i);
+        const F4 next = Load(x + run + i + 1);
+        const F4 windowed = Mul(next, w);
+        Store(squares + i, Mul(windowed, windowed));
+        Store(x + run + i, Mul(Sub(next, Mul(emphasis, Load(x + run + i))), w));
+      }
+      for (int i = 0; i < 32; ++i) power += squares[i];
+    }
+    return power;
+  }
+
+  // The autocorrelation at lags lag to lag + 4 * groups - 1 (lag a multiple of
+  // 4; those up to order_ go into r, lag-windowed). A group's sums are a
+  // vector, lag + 3 in lane 0 down to lag in lane 3, so that a sample's four
+  // partners are four consecutive samples: at every fourth sample, aligned
+  // vectors; between, the same vectors shifted. (Unaligned loads for them
+  // measured slower than the scalar code.) The partners before the window are
+  // the zeros ahead of it, which change no sum. Each lag's sum takes its
+  // products in the scalar code's order.
+  template <int groups>
+  void CorrelateLanes(const float* w, int lag, float* r) const {
+    using namespace lanes;
+    F4 sums[groups];
+    // partners[g]: the samples from i - lag - 4 * g on.
+    F4 partners[groups + 1];
+#pragma GCC unroll 8
+    for (int g = 0; g < groups; ++g) sums[g] = Dup(0.0f);
+#pragma GCC unroll 8
+    for (int g = 1; g <= groups; ++g) partners[g] = Load(w - 4 * g);
+    for (int i = lag; i < window; i += 4) {
+      const F4 x = Load(w + i);
+      partners[0] = Load(w + i - lag);
+#pragma GCC unroll 8
+      for (int g = 0; g < groups; ++g) sums[g] = MulAddLane<0>(sums[g], Shift<1>(partners[g + 1], partners[g]), x);
+#pragma GCC unroll 8
+      for (int g = 0; g < groups; ++g) sums[g] = MulAddLane<1>(sums[g], Shift<2>(partners[g + 1], partners[g]), x);
+#pragma GCC unroll 8
+      for (int g = 0; g < groups; ++g) sums[g] = MulAddLane<2>(sums[g], Shift<3>(partners[g + 1], partners[g]), x);
+#pragma GCC unroll 8
+      for (int g = 0; g < groups; ++g) sums[g] = MulAddLane<3>(sums[g], partners[g], x);
+#pragma GCC unroll 8
+      for (int g = groups; g > 0; --g) partners[g] = partners[g - 1];
+    }
+    float sum[4 * groups];
+#pragma GCC unroll 8
+    for (int g = 0; g < groups; ++g) Store(sum + 4 * g, sums[g]);
+    for (int l = lag; l <= order_ && l < lag + 4 * groups; ++l) {
+      r[l] = sum[(l - lag) ^ 3] * lag_window_[l];  // The lanes run backwards.
+    }
+  }
+#endif
 
   // The autocorrelation at lags lag to lag + 3, into r, lag-windowed. The four
   // sums do not wait on each other, each sample is loaded once for the four,
