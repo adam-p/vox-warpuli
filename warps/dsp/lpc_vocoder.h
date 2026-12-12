@@ -89,6 +89,7 @@
 // Beside this file, not "warps/dsp/...": the lab's tools include this header
 // alone into builds where "warps/..." is stock Warps.
 #include "formant_filter.h"
+#include "lanes.h"
 
 namespace warps {
 
@@ -502,111 +503,24 @@ class LpcVocoder {
       smear_sample = 1.0f - expf(-1.0f / smear_samples);
       smear_sub_block = 1.0f - expf(-float(kCoefficientSubBlock) / smear_samples);
     }
-    for (size_t n = 0; n < size; ++n) {
-      hop_modulator_[collecting_][position_] = modulator[n];
-      hop_carrier_[collecting_][position_] = carrier[n];
-      float carrier_pre_emphasized = carrier[n] - 0.95f * carrier_pre_emphasis_state_;
-      carrier_pre_emphasis_state_ = carrier[n];
-      if (!s.synthesize) {
-        out[n] = 0.0f;
-        if (++position_ == kHop) {
-          position_ = 0;
-          StartHop(s);
-        }
-        continue;
-      }
-
-      // Reflection coefficients step once per sub-block, reaching the current
-      // frame on the last one; levels below are interpolated per sample.
-      if (position_ % kCoefficientSubBlock == 0) {
-        float t_k = float(position_ + kCoefficientSubBlock) / kHop;
-        for (int i = 1; i <= carrier_order_; ++i) {
-          carrier_k_[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t_k);
-        }
-        for (int i = 1; i <= modulator_order_; ++i) {
-          modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
-        }
-        if (s.formant_filter) {
-          TuneFormants(t_k, s);
-          // The lower order's prediction error is larger by the stages left
-          // out (see kCrowdOrder).
-          float left_out = 1.0f;
-          for (int i = kFormantLevelOrder + 1; i <= modulator_order_; ++i) {
-            left_out *= 1.0f - modulator_k_[i] * modulator_k_[i];
-          }
-          formant_level_gain_ = kFormantLevelTrim / sqrtf(std::max(left_out, 1e-6f));
-        }
-        if (s.smear > 0.0f) {
-          if (!smearing_) std::copy(modulator_k_, modulator_k_ + modulator_order_ + 1, smeared_k_);
-          SmearCoefficients(smear_sub_block);
-        }
-        smearing_ = s.smear > 0.0f;
-        if (s.crowd > 0.0f) CrowdCoefficients(t_k);
-      }
-      float t = (position_ + 1.0f) / kHop;
-      float whitening_gain = Lerp(previous_whitening_gain_, whitening_gain_, t);
-      float carrier_rms = Lerp(carrier_previous_.rms, carrier_current_.rms, t);
-      float modulator_gain = Lerp(previous_.gain, current_.gain, t);
-      if (s.smear > 0.0f) {
-        // In power, so that pauses do not take away from the level.
-        smeared_power_ += smear_sample * (modulator_gain * modulator_gain - smeared_power_);
-        modulator_gain = sqrtf(smeared_power_) * smear_makeup_;
+    // A coefficient sub-block (or what the block holds of it) at a time.
+    while (size > 0) {
+      const int sub_block = std::min<int>(size, kCoefficientSubBlock - position_ % kCoefficientSubBlock);
+      std::copy(modulator, modulator + sub_block, &hop_modulator_[collecting_][position_]);
+      std::copy(carrier, carrier + sub_block, &hop_carrier_[collecting_][position_]);
+      if (s.synthesize) {
+        if (position_ % kCoefficientSubBlock == 0) StepCoefficients(smear_sub_block, s);
+        ProcessSubBlock(carrier, out, sub_block, tone_coefficient, whiten_step, smear_sample, s);
       } else {
-        smeared_power_ = modulator_gain * modulator_gain;
+        carrier_pre_emphasis_state_ = carrier[sub_block - 1];
+        std::fill(out, out + sub_block, 0.0f);
       }
-      float noise_amount = s.sibilance * Lerp(previous_.noise, current_.noise, t);
-
-      // 1. Whiten the carrier into a flat excitation at the carrier's own
-      // level, which follows the carrier sample by sample. Without
-      // whitening, the carrier itself, already flat but for the spectral
-      // shape it keeps (pre-emphasizing it would tilt it, and take away 17
-      // dB from white noise after the de-emphasis). Between the two, while
-      // whiten_carrier changes, a crossfade: switched at once, the change
-      // clicked. Frozen with the grain (Settings::freeze_grain), the voice's grain
-      // at the carrier's level instead.
-      whiten_mix_ = s.whiten_carrier ? std::min(1.0f, whiten_mix_ + whiten_step)
-                                     : std::max(0.0f, whiten_mix_ - whiten_step);
-      float excitation = carrier[n];
-      if (whiten_mix_ > 0.0f) {
-        const float whitened = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain;
-        excitation += whiten_mix_ * (whitened - excitation);
-      }
-      grain_playing_ = grain_playing_ && s.freeze && !s.freeze_scan && s.freeze_grain;
-      float e = grain_playing_
-          ? GrainExcitation(s.freeze_period) * carrier_rms * kExcitationGain * s.excitation_trim
-          : excitation * kExcitationGain * s.excitation_trim;
-
-      // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
-      // frames, at constant power: the two are uncorrelated.
-      noise_state_ = noise_state_ * 1664525u + 1013904223u;
-      float noise = (float(noise_state_ >> 8) / 16777216.0f - 0.5f) * 3.4641f;
-      noise *= carrier_rms * kExcitationGain;
-      e = e * sqrtf(1.0f - noise_amount) + noise * sqrtf(noise_amount);
-      e = Disperse(e, 0.75f * s.dispersion);
-
-      // 3. Shape with the modulator's envelope, then undo pre-emphasis; or,
-      // for the formant filter, with two resonators, the envelope's voice
-      // only for its level (the leveler's), so at kFormantLevelOrder.
-      float y = s.formant_filter
-          ? SynthesisLattice(e * modulator_gain * formant_level_gain_, modulator_k_,
-                             std::min(modulator_order_, kFormantLevelOrder), synth_state_)
-          : Synthesize(e * modulator_gain, s.smear > 0.0f ? smeared_k_ : modulator_k_);
-      de_emphasis_state_ = y + 0.95f * de_emphasis_state_;
-      float voice = de_emphasis_state_;
-      if (s.crowd > 0.0f) {
-        voice = CrowdVoices(voice, t, carrier_rms,
-                            (s.whiten_carrier ? whitening_gain : 1.0f) * kExcitationGain * s.excitation_trim,
-                            s.whiten_carrier, s.crowd);
-      }
-      if (s.formant_filter) voice = formant_filter_.Process(e * modulator_gain, voice);
-
-      // 4. Tone: first-order high shelf. Whitening removed the carrier's own
-      // high-frequency roll-off; this restores as much of it as wanted.
-      tone_state_ += tone_coefficient * (voice - tone_state_);
-      float shelved = tone_state_ + s.tone * (voice - tone_state_);
-      out[n] = stmlib::SoftClip(shelved * kOutputGain);
-
-      if (++position_ == kHop) {
+      modulator += sub_block;
+      carrier += sub_block;
+      out += sub_block;
+      size -= sub_block;
+      position_ += sub_block;
+      if (position_ == kHop) {
         position_ = 0;
         StartHop(s);
       }
@@ -748,6 +662,150 @@ class LpcVocoder {
 
   static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+  // Reflection coefficients step once per sub-block, reaching the current
+  // frame on the last one; levels are interpolated per sample.
+  void StepCoefficients(float smear_sub_block, const Settings& s) {
+    float t_k = float(position_ + kCoefficientSubBlock) / kHop;
+    for (int i = 1; i <= carrier_order_; ++i) {
+      carrier_k_[i] = Lerp(carrier_previous_.k[i], carrier_current_.k[i], t_k);
+    }
+    for (int i = 1; i <= modulator_order_; ++i) {
+      modulator_k_[i] = Lerp(previous_.k[i], current_.k[i], t_k);
+    }
+    if (s.formant_filter) {
+      TuneFormants(t_k, s);
+      // The lower order's prediction error is larger by the stages left
+      // out (see kCrowdOrder).
+      float left_out = 1.0f;
+      for (int i = kFormantLevelOrder + 1; i <= modulator_order_; ++i) {
+        left_out *= 1.0f - modulator_k_[i] * modulator_k_[i];
+      }
+      formant_level_gain_ = kFormantLevelTrim / sqrtf(std::max(left_out, 1e-6f));
+    }
+    if (s.smear > 0.0f) {
+      if (!smearing_) std::copy(modulator_k_, modulator_k_ + modulator_order_ + 1, smeared_k_);
+      SmearCoefficients(smear_sub_block);
+    }
+    smearing_ = s.smear > 0.0f;
+    if (s.crowd > 0.0f) CrowdCoefficients(t_k);
+  }
+
+  // The voice for `size` samples of a coefficient sub-block. What changes by
+  // the sample is in locals: a member would be loaded and stored again around
+  // every write to out.
+  void ProcessSubBlock(const float* carrier, float* out, int size, float tone_coefficient,
+                       float whiten_step, float smear_sample, const Settings& s) {
+    const bool whiten = s.whiten_carrier;
+    const bool smear = s.smear > 0.0f;
+    const bool formant_filter = s.formant_filter;
+    const float crowd = s.crowd;
+    const float excitation_trim = s.excitation_trim;
+    const float freeze_period = s.freeze_period;
+    const float dispersion = 0.75f * s.dispersion;
+    const float sibilance = s.sibilance;
+    const float tone = s.tone;
+    const float* const synthesis_k = smear ? smeared_k_ : modulator_k_;
+    const int level_order = std::min(modulator_order_, kFormantLevelOrder);
+    const bool grain_playing = grain_playing_ && s.freeze && !s.freeze_scan && s.freeze_grain;
+    grain_playing_ = grain_playing;
+
+    // What is interpolated over the hop: each at its start, and its change.
+    const float whitening_gain_start = previous_whitening_gain_;
+    const float whitening_gain_change = whitening_gain_ - previous_whitening_gain_;
+    const float carrier_rms_start = carrier_previous_.rms;
+    const float carrier_rms_change = carrier_current_.rms - carrier_previous_.rms;
+    const float gain_start = previous_.gain;
+    const float gain_change = current_.gain - previous_.gain;
+    const float noise_start = previous_.noise;
+    const float noise_change = current_.noise - previous_.noise;
+    // Vowels, mostly: none to blend in.
+    const bool noisy = sibilance != 0.0f && (noise_start != 0.0f || noise_change != 0.0f);
+
+    float carrier_pre_emphasis_state = carrier_pre_emphasis_state_;
+    float whiten_mix = whiten_mix_;
+    float smeared_power = smeared_power_;
+    float de_emphasis_state = de_emphasis_state_;
+    float tone_state = tone_state_;
+    uint32_t noise_state = noise_state_;
+    float position = position_;
+
+    for (int n = 0; n < size; ++n) {
+      const float x = carrier[n];
+      const float carrier_pre_emphasized = x - 0.95f * carrier_pre_emphasis_state;
+      carrier_pre_emphasis_state = x;
+      position += 1.0f;
+      const float t = position * (1.0f / kHop);
+      const float whitening_gain = whitening_gain_start + whitening_gain_change * t;
+      const float carrier_rms = carrier_rms_start + carrier_rms_change * t;
+      float modulator_gain = gain_start + gain_change * t;
+      if (smear) {
+        // In power, so that pauses do not take away from the level.
+        smeared_power += smear_sample * (modulator_gain * modulator_gain - smeared_power);
+        modulator_gain = sqrtf(smeared_power) * smear_makeup_;
+      } else {
+        smeared_power = modulator_gain * modulator_gain;
+      }
+
+      // 1. Whiten the carrier into a flat excitation at the carrier's own
+      // level, which follows the carrier sample by sample. Without
+      // whitening, the carrier itself, already flat but for the spectral
+      // shape it keeps (pre-emphasizing it would tilt it, and take away 17
+      // dB from white noise after the de-emphasis). Between the two, while
+      // whiten_carrier changes, a crossfade: switched at once, the change
+      // clicked. Frozen with the grain (Settings::freeze_grain), the voice's grain
+      // at the carrier's level instead.
+      whiten_mix = whiten ? std::min(1.0f, whiten_mix + whiten_step)
+                          : std::max(0.0f, whiten_mix - whiten_step);
+      float excitation = x;
+      if (whiten_mix > 0.0f) {
+        const float whitened = Whiten(carrier_pre_emphasized, carrier_k_) * whitening_gain;
+        excitation += whiten_mix * (whitened - excitation);
+      }
+      float e = grain_playing
+          ? GrainExcitation(freeze_period) * carrier_rms * kExcitationGain * excitation_trim
+          : excitation * kExcitationGain * excitation_trim;
+
+      // 2. Blend in noise (uniform) at the carrier's level, for unvoiced
+      // frames, at constant power: the two are uncorrelated.
+      noise_state = noise_state * 1664525u + 1013904223u;
+      if (noisy) {
+        const float noise_amount = sibilance * (noise_start + noise_change * t);
+        float noise = (float(noise_state >> 8) / 16777216.0f - 0.5f) * 3.4641f;
+        noise *= carrier_rms * kExcitationGain;
+        e = e * sqrtf(1.0f - noise_amount) + noise * sqrtf(noise_amount);
+      }
+      e = Disperse(e, dispersion);
+
+      // 3. Shape with the modulator's envelope, then undo pre-emphasis; or,
+      // for the formant filter, with two resonators, the envelope's voice
+      // only for its level (the leveler's), so at kFormantLevelOrder.
+      const float y = formant_filter
+          ? SynthesisLattice(e * modulator_gain * formant_level_gain_, modulator_k_, level_order, synth_state_)
+          : Synthesize(e * modulator_gain, synthesis_k);
+      de_emphasis_state = y + 0.95f * de_emphasis_state;
+      float voice = de_emphasis_state;
+      if (crowd > 0.0f) {
+        voice = CrowdVoices(voice, t, carrier_rms,
+                            (whiten ? whitening_gain : 1.0f) * kExcitationGain * excitation_trim,
+                            whiten, crowd);
+      }
+      if (formant_filter) voice = formant_filter_.Process(e * modulator_gain, voice);
+
+      // 4. Tone: first-order high shelf. Whitening removed the carrier's own
+      // high-frequency roll-off; this restores as much of it as wanted.
+      tone_state += tone_coefficient * (voice - tone_state);
+      const float shelved = tone_state + tone * (voice - tone_state);
+      out[n] = stmlib::SoftClip(shelved * kOutputGain);
+    }
+
+    carrier_pre_emphasis_state_ = carrier_pre_emphasis_state;
+    whiten_mix_ = whiten_mix;
+    smeared_power_ = smeared_power;
+    de_emphasis_state_ = de_emphasis_state;
+    tone_state_ = tone_state;
+    noise_state_ = noise_state;
+  }
+
   // At a hop boundary: adopts the frames analyzed from the hop before last,
   // and hands the hop just completed to Analyze().
   void StartHop(const Settings& s) {
@@ -815,7 +873,15 @@ class LpcVocoder {
   // Lattice FIR: e = A(z) x.
   static float AnalysisLattice(float x, const float* k, int order, float* state) {
     float f = x, b = x;
-    for (int i = 1; i <= order; ++i) {
+    int i = 1;
+#if WARPS_LANES
+    // Four stages at a time (see SynthesisLattice()): b, which the next stage
+    // stores, goes to the state a stage on.
+    for (; i + 3 <= order; i += 4) {
+      state[i - 1] = lanes::AnalysisStages(&f, b, k + i, state + i - 1, &b);
+    }
+#endif
+    for (; i <= order; ++i) {
       float delayed = state[i - 1];
       state[i - 1] = b;
       float f_next = f + k[i] * delayed;
@@ -828,7 +894,15 @@ class LpcVocoder {
   // Lattice IIR: y = e / A(z). Stable as long as |k| < 1.
   static float SynthesisLattice(float e, const float* k, int order, float* state) {
     float f = e;
-    for (int i = order; i >= 1; --i) {
+    int i = order;
+#if WARPS_LANES
+    const int eights = order / 8;
+    if (eights > 0) {
+      f = lanes::SynthesisStages(f, k + order, state + order, eights);
+      i -= 8 * eights;
+    }
+#endif
+    for (; i >= 1; --i) {
       f -= k[i] * state[i - 1];
       state[i] = state[i - 1] + k[i] * f;
     }

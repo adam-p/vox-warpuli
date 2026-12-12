@@ -98,6 +98,119 @@ inline float Lane(F4 a, int i) {
   return x[i];
 }
 
+// LpcVocoder's lattice filters. A stage waits on the last one's f, which on the
+// Cortex-A9 is 8 cycles for a multiply-add, twice a stage. But the products
+// k * state need only the state as it was, so they can be made ahead, four at
+// a time, and f is a chain of 4-cycle subtractions; the state's multiply-adds
+// follow, four at a time. The same operations on the same values: the same
+// results. In assembly, as GCC moves a lane to or from a scalar register by
+// way of the integer ones.
+
+// Stages order down to order - 8 * eights + 1 of SynthesisLattice(), given
+// k + order and state + order:
+//   f -= k[i] * state[i - 1];  state[i] = state[i - 1] + k[i] * f;
+inline float SynthesisStages(float f, const float* k, float* state, int eights) {
+#if defined(__ARM_NEON)
+  register float chain __asm__("s12") = f;
+  const float* k_read = k - 3;
+  const float* state_read = state - 4;
+  float* state_write = state - 3;
+  const int back = -16;
+  // Stages i to i - 3: k in q8, the state in q9, their products in q0, and the
+  // fs in q1 (s7 is stage i's); the next four's in q10, q11, q2, and q3, read
+  // while the first four's chain runs. The last turn's read ahead is of its
+  // own second four again, as there are no more.
+  __asm__ volatile(
+      "vld1.32 {d16-d17}, [%[k]], %[back]\n\t"
+      "vld1.32 {d18-d19}, [%[read]], %[back]\n\t"
+      "vmul.f32 q0, q8, q9\n"
+      "1:\n\t"
+      "vld1.32 {d20-d21}, [%[k]], %[back]\n\t"
+      "subs %[n], %[n], #1\n\t"
+      "vld1.32 {d22-d23}, [%[read]], %[back]\n\t"
+      "it eq\n\t"
+      "subeq %[k], %[k], %[back]\n\t"
+      "vsub.f32 s7, s12, s3\n\t"
+      "it eq\n\t"
+      "subeq %[read], %[read], %[back]\n\t"
+      "vmul.f32 q2, q10, q11\n\t"
+      "vsub.f32 s6, s7, s2\n\t"
+      "vsub.f32 s5, s6, s1\n\t"
+      "vsub.f32 s4, s5, s0\n\t"
+      "vmla.f32 q9, q8, q1\n\t"
+      "vsub.f32 s15, s4, s11\n\t"
+      "vld1.32 {d16-d17}, [%[k]], %[back]\n\t"
+      "vsub.f32 s14, s15, s10\n\t"
+      "vst1.32 {d18-d19}, [%[write]], %[back]\n\t"
+      "vld1.32 {d18-d19}, [%[read]], %[back]\n\t"
+      "vsub.f32 s13, s14, s9\n\t"
+      "vmul.f32 q0, q8, q9\n\t"
+      "vsub.f32 s12, s13, s8\n\t"
+      "vmla.f32 q11, q10, q3\n\t"
+      "vst1.32 {d22-d23}, [%[write]], %[back]\n\t"
+      "bne 1b\n"
+      : [k] "+r"(k_read), [read] "+r"(state_read), [write] "+r"(state_write), [n] "+r"(eights), "+t"(chain)
+      : [back] "r"(back)
+      : "cc", "memory", "q0", "q1", "q2", "s13", "s14", "s15", "q8", "q9", "q10", "q11");
+  return chain;
+#else
+  for (; eights > 0; --eights) {
+    for (int four = 0; four < 2; ++four, k -= 4, state -= 4) {
+      const F4 ks = Load(k - 3), old = Load(state - 4);
+      const F4 products = Mul(ks, old);
+      F4 fs;
+      for (int i = 3; i >= 0; --i) fs.x[i] = f -= products.x[i];
+      Store(state - 3, MulAdd(old, ks, fs));
+    }
+  }
+  return f;
+#endif
+}
+
+// Four stages of AnalysisLattice(), from k[0] and state[0]:
+//   f_next = f + k[i] * state[i];  b_next = state[i] + k[i] * f;  state[i] = b;
+// All but state[0], which is returned for the caller to store: its b is the
+// one given. b_next: the last stage's.
+inline float AnalysisStages(float* f, float b, const float* k, float* state, float* b_next) {
+#if defined(__ARM_NEON)
+  register float f0 __asm__("s4") = *f;
+  register float f4 __asm__("s8");
+  float b4[1];
+  // The products in q0, the fs in q1 (s4 is the first stage's).
+  __asm__ volatile(
+      "vld1.32 {d16-d17}, [%[k]]\n\t"
+      "vld1.32 {d18-d19}, [%[state]]\n\t"
+      "vmul.f32 q0, q8, q9\n\t"
+      "vadd.f32 s5, s4, s0\n\t"
+      "vadd.f32 s6, s5, s1\n\t"
+      "vadd.f32 s7, s6, s2\n\t"
+      "vmla.f32 q9, q8, q1\n\t"
+      "vadd.f32 %[f4], s7, s3\n\t"
+      "vst1.32 {d18}, [%[write]]!\n\t"
+      "vst1.32 {d19[0]}, [%[write]]\n\t"
+      "vst1.32 {d19[1]}, [%[b4]]\n\t"
+      : [f4] "=&t"(f4)
+      : [k] "r"(k), [state] "r"(state), [write] "r"(state + 1), [b4] "r"(b4), "t"(f0)
+      : "memory", "q0", "s5", "s6", "s7", "q8", "q9");
+  *f = f4;
+  *b_next = b4[0];
+#else
+  const F4 ks = Load(k), old = Load(state);
+  const F4 products = Mul(ks, old);
+  F4 fs;
+  float g = *f;
+  for (int i = 0; i < 4; ++i) {
+    fs.x[i] = g;
+    g += products.x[i];
+  }
+  const F4 bs = MulAdd(old, ks, fs);
+  for (int i = 0; i < 3; ++i) state[i + 1] = bs.x[i];
+  *f = g;
+  *b_next = bs.x[3];
+#endif
+  return b;
+}
+
 }  // namespace lanes
 }  // namespace warps
 
