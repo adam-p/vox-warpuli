@@ -211,7 +211,8 @@ inline float AnalysisStages(float* f, float b, const float* k, float* state, flo
 #if defined(__ARM_NEON)
   register float f0 __asm__("s4") = *f;
   register float f4 __asm__("s8");
-  float b4[1];
+  register float b4 __asm__("s11");
+  float* state_write = state + 1;
   // The products in q0, the fs in q1 (s4 is the first stage's).
   __asm__ volatile(
       "vld1.32 {d16-d17}, [%[k]]\n\t"
@@ -224,12 +225,12 @@ inline float AnalysisStages(float* f, float b, const float* k, float* state, flo
       "vadd.f32 %[f4], s7, s3\n\t"
       "vst1.32 {d18}, [%[write]]!\n\t"
       "vst1.32 {d19[0]}, [%[write]]\n\t"
-      "vst1.32 {d19[1]}, [%[b4]]\n\t"
-      : [f4] "=&t"(f4)
-      : [k] "r"(k), [state] "r"(state), [write] "r"(state + 1), [b4] "r"(b4), "t"(f0)
-      : "memory", "q0", "s5", "s6", "s7", "q8", "q9");
+      "vmov d5, d19\n\t"
+      : [f4] "=&t"(f4), "=&t"(b4), [write] "+r"(state_write)
+      : [k] "r"(k), [state] "r"(state), "t"(f0)
+      : "memory", "q0", "s5", "s6", "s7", "s10", "q8", "q9");
   *f = f4;
-  *b_next = b4[0];
+  *b_next = b4;
 #else
   const F4 ks = Load(k), old = Load(state);
   const F4 products = Mul(ks, old);
