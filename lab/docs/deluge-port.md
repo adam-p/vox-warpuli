@@ -405,7 +405,7 @@ Checked 2026-12-09: Adam flashed it and power-cycled five times; the animation a
 
 Bribeluge `vocoder` rebased onto upstream c88ac044 (17 commits, mostly CPU work ported from community PRs by Mark Adams); now 16344bcd. Backup branch `vocoder-before-rebase-2026-12-11`.
 
-- **Direness** is now predicted: `setDireness()` goes by the codec queue's predicted margin after the next render (a decaying linear fit of render cost per size, plus the most a song tick cost in the last 2 s), not the audio task's average run time. The benchmark's hook now records `direnessLevel`, what decides direness; its report's thresholds (50 and 80 judged samples) need revisiting before the next benchmark.
+- **Direness** is now predicted: `setDireness()` goes by the codec queue's predicted margin after the next render (a decaying linear fit of render cost per size, plus the most a song tick cost in the last 2 s), not the audio task's average run time. The benchmark's hook now records `direnessLevel`, what decides direness; its report's thresholds (50 and 80) stay, on the new levels (see below).
 - **Silent kit and audio track FX are skipped** (f8c5228f), which returned before the vocoder: a vocoder with its voice from the input or another track and an internal carrier went silent once the clip was quiet. Fixed in 16344bcd (`vocoderSoundsWithoutTrack()` keeps the track from skipping and wakes one that was; skipping waits out the vocoder's 0.1 s tail).
 - **Cold code moved to SDRAM** (ba8d2b7f, community #5387's linker rules): the on-chip heap now starts at 0x201D5D50 (was 0x202A7530), about 840 KB more on-chip RAM, so the vocoder's engine (about 240 KB) fits on-chip, where it measured 31% against 42% in SDRAM. The vocoder's DSP all stays on-chip (checked from the ELF; only its menus and some call stubs are in SDRAM). The image grew: the Release build's `end` is 0x202E44B8, 15 KB under 0x202E8000.
 
@@ -413,8 +413,33 @@ What upstream's pass suggests for the vocoder:
 
 - **State in locals in per-sample loops** (c1693518, SRR and bitcrush: "works on locals and writes them back once after the loop, so the compiler keeps them in registers"): the same as the pitch tracker's correlation sums (6b2d2c0). `Engine::process()`'s input loop reads `s.carrierScale` and writes `s.levels` per sample, around the resampler's calls; the vendored filter bank, LPC synthesis, and Swarm loops are worth the same look.
 - **No divides or modulos per sample** (831657f9: "the A9 has no hardware divide"; e24022a4: a reciprocal estimate instead of a divide per sample).
-- **Wrap-free delay lines** (977850d1, Freeverb): each line's start copied past its end, so a block runs straight through with no wrap check per sample; and the eight combs, with the same coefficients, four at a time in NEON. The channel vocoder's bands differ in rate, which is what made its lanes slower (4587caf).
+- **Wrap-free delay lines** (977850d1, Freeverb): each line's start copied past its end, so a block runs straight through with no wrap check per sample; and the eight combs, with the same coefficients, four at a time in NEON. The channel vocoder's bands differ in rate, which was thought to be what made its lanes slower (4587caf; see below).
 - **Skipping work in silence** lowers the average, not the worst case that direness judges, so it buys little room for the rest of a song.
+
+## The hot loops reworked for the Cortex-A9 (2026-12-11)
+
+Adam: "Now let do those items you came up with." The benchmark build first, then the loops. **The savings below are estimates, from compiling for the Cortex-A9 and reading the loops with `llvm-mca` (its A9 model: no cache, no store-to-load stalls). Nothing here has run on the Deluge yet.** Twice before, a loop predicted to be faster measured slower.
+
+**The benchmark build fits again** (Bribeluge 3ff3865a, d6ed7fe8): a Release build with `VOCODER_BENCH`. Turning on `ENABLE_TEXT_OUTPUT` costs 54 KB of the whole firmware's debug strings, so the report goes straight to `Debug::sysexDebugPrint()` instead, and benchmark builds compile `gui/` with `-Os` (174 KB less image). `setDireness()` now has separate levels for direness and culling; the live runs record both, against the same 50 and 80.
+
+**What was slow was mostly not per-sample member state**, which is what the audit was for (that is in locals now too):
+
+- **The filter bank's lanes spilled.** Both passes' state in one loop needs more than the 16 vector registers, so most values went through the stack, and each result was stored as a vector and read back as integers. About 380 cycles per set of four bands per sample, measured. Now a pass at a time, its second stage a sample behind its first: about 88 to 124.
+- **GCC without `-ffast-math` makes `vcgtq_f32`, `vcgeq_f32`, and `vnegq_f32` four scalar operations through the stack**, and moves a vector's lane to a scalar register by way of the integer ones. `lanes.h` has `Positive()`, `Wrap()`, and `Neg()` on the bits instead. With the gathering from four arrays, this is probably why the followers' lanes measured slower on 2026-12-05 (d93f180), rather than the bands' different rates. The bands' samples now stay interleaved from the filters to the gains.
+- **The synthesis lattice** waited on two multiply-adds a stage, about 17 cycles, 40 stages a sample: about 5% of the CPU in every zone but the channel vocoder. The products of the coefficients and the old state don't need the last stage's result, so they are made ahead, four at a time, which leaves a chain of subtractions: about 4 cycles a stage. In inline assembly (`lanes::SynthesisStages()`).
+- **The LPC analysis' last lags** (`CorrelateLastLags()`) compiled to a loop a lag with the sum in memory, about 13 cycles a product: most of the carrier's order-4 analysis. Now up to 16 lags at once from aligned vectors, shifted in registers for the samples between (the lanes that measured slower, 22291bc, loaded five unaligned vectors a sample). The voice's correlation: about 120,000 to 31,000 cycles a hop.
+- **The saws** of the swarm and the chords took about 56 cycles a sample each, up to 32 of them at the choir's clockwise end. `lanes::RenderSaws()` runs four as if none wrapped, then puts each wrap's two samples right: about 24 cycles a sample for the four.
+- **Square roots** were each followed by a compare and a branch to the library: `-fno-fast-math` (for the formant search's `std::isfinite`) brings `-fmath-errno` back. `-fno-math-errno` takes it off again.
+- **Work with no effect** is left out: the model change's fade once it is over, the external carrier's clipper at no drive limit, the noise blended into voiced frames (two square roots a sample), the module's aux output and trigger input (`Modulator::set_jacks(false)`), the moved band levels at no formant shift, and the followers' rates while the release doesn't change (20 divides a block).
+- **The resamplers** prefetch the next output's row of weights, which is known a whole output ahead (about four L1 misses a sample were measured there).
+
+The output is byte-identical on the desktop, with the scalar code and with the lanes as plain arrays. The check is now in the lab (`lab/deluge-bench/test_hash.sh`): 558 configurations, every zone and carrier, Timbre at five places and Formant at three, with the settings changing partway, and the module's freeze switch and knob. It can't run the NEON and assembly code itself: the benchmark's hash on the Deluge (64da8efd) is the check of that.
+
+**vox-warpuli** has the changes on `main` (ddf3697, ffa797f, b7f9485, be07a0f, 0347a49). Warps keeps the scalar code; its firmware builds, 432 bytes larger, and hasn't been tried on the module. Bribeluge's copy is from the branch `deluge` (0a6e5cc), the same changes on the version it had, without 7134dcc (the formant filter's blow-out to +24 dB, with a low-pass), as that changes the sound.
+
+**To measure:** load `deluge-bins/3ff3865a/vocoder-3ff3865a-bench.bin` (before), then `deluge-bins/e210c8c5/vocoder-e210c8c5-bench.bin` (after), and compare the hash and the tables.
+
+Left, smaller: the low bands' sample rate converters (their sums must keep their order), the phaser's all-passes, `Limiter`, and `stmlib::Svf`'s coefficients loaded every sample.
 
 ## Risks
 
