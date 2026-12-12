@@ -22,8 +22,8 @@
 //
 // -----------------------------------------------------------------------------
 //
-// Four floats at once (WARPS_LANES, on with NEON), for the filter bank and the
-// pitch tracker's correlations on the Deluge's Cortex-A9, where the scalar code
+// Four floats at once (WARPS_LANES, on with NEON), for the channel vocoder's
+// bands and the pitch tracker's correlations on the Deluge's Cortex-A9, where the scalar code
 // waits on each multiply's result. Each lane does the scalar code's operations
 // in the same order, so the output is the same, but for NEON's flushing of
 // denormals (below -750 dB) to zero. Warps' Cortex-M4 has no vectors: there
@@ -55,13 +55,20 @@ inline F4 Dup(float x) { return vdupq_n_f32(x); }
 inline F4 Load(const float* p) { return vld1q_f32(p); }
 inline void Store(float* p, F4 a) { vst1q_f32(p, a); }
 inline M4 LoadMask(const uint32_t* p) { return vld1q_u32(p); }
+inline F4 Abs(F4 a) { return vabsq_f32(a); }
+inline F4 Max(F4 a, F4 b) { return vmaxq_f32(a, b); }
+// a > 0, for any a but a NaN. Compared as integers: without -ffast-math, GCC
+// makes vcgtq_f32 (and vnegq_f32) four scalar operations through the stack.
+inline M4 Positive(F4 a) { return vcgtq_s32(vreinterpretq_s32_f32(a), vdupq_n_s32(0)); }
 inline F4 Add(F4 a, F4 b) { return vaddq_f32(a, b); }
 inline F4 Sub(F4 a, F4 b) { return vsubq_f32(a, b); }
 inline F4 Mul(F4 a, F4 b) { return vmulq_f32(a, b); }
 // a + b * c, the product rounded before the sum (not fused), as the scalar
 // a += b * c without -ffast-math.
 inline F4 MulAdd(F4 a, F4 b, F4 c) { return vmlaq_f32(a, b, c); }
-inline F4 Neg(F4 a) { return vnegq_f32(a); }
+inline F4 Neg(F4 a) {
+  return vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(a), vdupq_n_u32(0x80000000u)));
+}
 inline F4 Select(M4 m, F4 a, F4 b) { return vbslq_f32(m, a, b); }
 #else
 struct F4 { float x[4]; };
@@ -70,6 +77,9 @@ inline F4 Dup(float v) { F4 r; for (int i = 0; i < 4; ++i) r.x[i] = v; return r;
 inline F4 Load(const float* p) { F4 r; for (int i = 0; i < 4; ++i) r.x[i] = p[i]; return r; }
 inline void Store(float* p, F4 a) { for (int i = 0; i < 4; ++i) p[i] = a.x[i]; }
 inline M4 LoadMask(const uint32_t* p) { M4 r; for (int i = 0; i < 4; ++i) r.x[i] = p[i]; return r; }
+inline F4 Abs(F4 a) { for (int i = 0; i < 4; ++i) a.x[i] = a.x[i] < 0.0f ? -a.x[i] : a.x[i]; return a; }
+inline F4 Max(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] = b.x[i] > a.x[i] ? b.x[i] : a.x[i]; return a; }
+inline M4 Positive(F4 a) { M4 r; for (int i = 0; i < 4; ++i) r.x[i] = a.x[i] > 0.0f ? 0xffffffffu : 0; return r; }
 inline F4 Add(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] += b.x[i]; return a; }
 inline F4 Sub(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] -= b.x[i]; return a; }
 inline F4 Mul(F4 a, F4 b) { for (int i = 0; i < 4; ++i) a.x[i] *= b.x[i]; return a; }

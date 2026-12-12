@@ -141,10 +141,45 @@ class EnvelopeFollower {
   DISALLOW_COPY_AND_ASSIGN(EnvelopeFollower);
 };
 
-struct BandGain {
-  float carrier;
-  float vocoder;
+#if WARPS_LANES
+// A set of bands' EnvelopeFollowers (FilterBank::set()), a band to a lane.
+struct FollowerLanes {
+  float envelope[4];
+  float smoothed[2][4];
+  float smoothing[4];
+  float attack[4];
+  float decay[4];
+  float peak[4];
+
+  // EnvelopeFollower::Process(), in and out interleaved.
+  void Process(const float* in, float* out, size_t size, bool freeze) {
+    using namespace lanes;
+    const F4 zero = Dup(0.0f);
+    const F4 follower_gain = Dup(kFollowerGain);
+    const F4 smooth = freeze ? zero : Load(smoothing);
+    const F4 rise = freeze ? zero : Load(attack);
+    const F4 fall = freeze ? zero : Load(decay);
+    F4 e = Load(envelope);
+    F4 s0 = Load(smoothed[0]);
+    F4 s1 = Load(smoothed[1]);
+    F4 highest = zero;
+    for (size_t j = 0; j < size; ++j) {
+      const F4 error = Sub(Abs(Mul(Load(in + 4 * j), follower_gain)), e);
+      e = MulAdd(e, Select(Positive(error), rise, fall), error);
+      s0 = MulAdd(s0, smooth, Sub(e, s0));
+      s1 = MulAdd(s1, smooth, Sub(s0, s1));
+      highest = Max(highest, s1);
+      Store(out + 4 * j, s1);
+    }
+    Store(envelope, e);
+    Store(smoothed[0], s0);
+    Store(smoothed[1], s1);
+    const F4 p = Load(peak);
+    const F4 error = Sub(highest, p);
+    Store(peak, MulAdd(p, Select(Positive(error), Dup(0.5f), Dup(0.1f)), error));
+  }
 };
+#endif  // WARPS_LANES
 
 class ChannelVocoder {
  public:
@@ -164,16 +199,30 @@ class ChannelVocoder {
     release_time_ = 0.5f;
     formant_shift_ = 0.5f;
 
-    BandGain zero;
-    zero.carrier = 0.0f;
-    zero.vocoder = 0.0f;
-    std::fill(&previous_gain_[0], &previous_gain_[kNumBands], zero);
-    std::fill(&gain_[0], &gain_[kNumBands], zero);
+    std::fill(&previous_carrier_gain_[0], &previous_carrier_gain_[kPaddedBands], 0.0f);
+    std::fill(&carrier_gain_[0], &carrier_gain_[kPaddedBands], 0.0f);
+    previous_vocoder_gain_ = vocoder_gain_ = 0.0f;
 
+    followers_release_time_ = -1.0f;  // Set by the first Process().
+    followers_freeze_ = false;
+#if WARPS_LANES
+    std::fill(&followers_[0], &followers_[kMaxSets], FollowerLanes());
+    for (int32_t n = 0, i = 0; n < modulator_filter_bank_.num_sets(); ++n) {
+      for (int32_t k = 0; k < modulator_filter_bank_.set(n).count; ++k, ++i) {
+        band_set_[i] = n;
+        band_lane_[i] = k;
+      }
+    }
+#endif
     for (int32_t i = 0; i < kNumBands; ++i) {
+      const float smoothing = 1.0f - expf(
+          -2.0f * 3.14159265f * kSmoothingHz / modulator_filter_bank_.band(i).sample_rate);
+#if WARPS_LANES
+      followers_[band_set_[i]].smoothing[band_lane_[i]] = smoothing;
+#else
       follower_[i].Init();
-      follower_[i].set_smoothing(1.0f - expf(
-          -2.0f * 3.14159265f * kSmoothingHz / modulator_filter_bank_.band(i).sample_rate));
+      follower_[i].set_smoothing(smoothing);
+#endif
     }
 
     sample_rate_ = sample_rate;
@@ -257,14 +306,23 @@ class ChannelVocoder {
 
     // Set the attack/release release_time of envelope followers. Not stock:
     // over 8 octaves (stock 6), for releases 4 times as long at the end.
-    float f = 80.0f * stmlib::SemitonesToRatio(-96.0f * release_time_);
-    for (int32_t i = 0; i < kNumBands; ++i) {
-      const float rate = modulator_filter_bank_.band(i).sample_rate;
-      float decay = f / rate;
-      follower_[i].set_attack(decay * 2.0f);
-      follower_[i].set_decay(decay * 0.5f);
-      follower_[i].set_freeze(release_time_ > 0.995f);
-      f *= 1.2599f;  // 2 ** (4/12.0), a third octave.
+    if (release_time_ != followers_release_time_) {
+      followers_release_time_ = release_time_;
+      followers_freeze_ = release_time_ > 0.995f;
+      float f = 80.0f * stmlib::SemitonesToRatio(-96.0f * release_time_);
+      for (int32_t i = 0; i < kNumBands; ++i) {
+        const float rate = modulator_filter_bank_.band(i).sample_rate;
+        float decay = f / rate;
+#if WARPS_LANES
+        followers_[band_set_[i]].attack[band_lane_[i]] = decay * 2.0f;
+        followers_[band_set_[i]].decay[band_lane_[i]] = decay * 0.5f;
+#else
+        follower_[i].set_attack(decay * 2.0f);
+        follower_[i].set_decay(decay * 0.5f);
+        follower_[i].set_freeze(followers_freeze_);
+#endif
+        f *= 1.2599f;  // 2 ** (4/12.0), a third octave.
+      }
     }
 
     // Compute the amplitude (or modulation amount) in all bands.
@@ -283,69 +341,34 @@ class ChannelVocoder {
     float formant_shift_amount = 2.0f * fabs(formant_shift_ - 0.5f);
     formant_shift_amount *= (2.0f - formant_shift_amount);
     formant_shift_amount *= (2.0f - formant_shift_amount);
-    const float bands_moved = 3.0f * 2.0f * (formant_shift_ - 0.5f);
-    const float kLastBand = kNumBands - 1.0001f;
-    float own_power = 0.0f;
-    float moved_power = 0.0f;
-    for (int32_t i = 0; i < kNumBands; ++i) {
-      float source = static_cast<float>(i) - bands_moved;
-      float outside = source < 0.0f ? -source : source - kLastBand;
-      float source_band = source;
-      CONSTRAIN(source_band, 0.0f, kLastBand);
-      MAKE_INTEGRAL_FRACTIONAL(source_band);
-      float a = BandLevel(source_band_integral, mix_end);
-      float b = BandLevel(source_band_integral + 1, mix_end);
-      float band_gain = (a + (b - a) * source_band_fractional);
-      if (outside > 0.0f) {
-        band_gain *= 1.0f / (1.0f + outside);
-      }
-      gain_[i].carrier = band_gain;
-      gain_[i].vocoder = 1.0f - formant_shift_amount;
-      float peak = BandLevel(i, mix_end);
-      own_power += peak * peak;
-      moved_power += band_gain * band_gain;
-    }
-    float normalization = moved_power > 1e-12f ? sqrtf(own_power / moved_power) : 1.0f;
-    for (int32_t i = 0; i < kNumBands; ++i) {
-      gain_[i].carrier *= normalization * formant_shift_amount;
+    vocoder_gain_ = 1.0f - formant_shift_amount;
+    if (formant_shift_amount == 0.0f) {
+      std::fill(&carrier_gain_[0], &carrier_gain_[kNumBands], 0.0f);
+    } else {
+      ShiftLevels(formant_shift_amount, mix_end);
     }
 
-    for (int32_t i = 0; i < kNumBands; ++i) {
-      size_t band_size = size / modulator_filter_bank_.band(i).decimation_factor;
-      const float step = 1.0f / static_cast<float>(band_size);
-
-      float* carrier = carrier_filter_bank_.band(i).samples;
-      float* modulator = modulator_filter_bank_.band(i).samples;
-      float* envelope = tmp_;
-
-      follower_[i].Process(modulator, envelope, band_size);
-      if (mix_start >= 1.0f && mix_end >= 1.0f) {
-        if (effects_active_) {
-          ApplyBand<HELD_ONLY, true>(i, envelope, carrier, band_size, mix_start, mix_end, step);
-        } else {
-          ApplyBand<HELD_ONLY, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
-        }
-      } else if (mix_start > 0.0f || mix_end > 0.0f) {
-        if (effects_active_) {
-          ApplyBand<HELD_MIXED, true>(i, envelope, carrier, band_size, mix_start, mix_end, step);
-        } else {
-          ApplyBand<HELD_MIXED, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
-        }
-      } else {
-        if (effects_active_) {
-          ApplyBand<HELD_NONE, true>(i, envelope, carrier, band_size, mix_start, mix_end, step);
-        } else {
-          ApplyBand<HELD_NONE, false>(i, envelope, carrier, band_size, mix_start, mix_end, step);
-        }
-      }
-      held_previous_[i] = held_[i];
-      if (effects_active_) {
-        effect_weight_previous_[i] = effect_weight_[i];
-        effect_level_previous_[i] = effect_level_[i];
-        effect_gain_previous_[i] = effect_gain_[i];
-      }
-      previous_gain_[i] = gain_[i];
+#if WARPS_LANES
+    for (int32_t n = 0; n < modulator_filter_bank_.num_sets(); ++n) {
+      const size_t band_size = size / modulator_filter_bank_.set_decimation_factor(n);
+      followers_[n].Process(modulator_filter_bank_.set_samples(n), envelope_, band_size, followers_freeze_);
+      ApplyBands(n, envelope_, carrier_filter_bank_.set_samples(n), band_size, mix_start, mix_end);
     }
+#else
+    for (int32_t i = 0; i < kNumBands; ++i) {
+      const size_t band_size = size / modulator_filter_bank_.band(i).decimation_factor;
+      follower_[i].Process(modulator_filter_bank_.band(i).samples, envelope_, band_size);
+      ApplyBands(i, envelope_, carrier_filter_bank_.band(i).samples, band_size, mix_start, mix_end);
+    }
+#endif
+    std::copy(&held_[0], &held_[kNumBands], &held_previous_[0]);
+    if (effects_active_) {
+      std::copy(&effect_weight_[0], &effect_weight_[kNumBands], &effect_weight_previous_[0]);
+      std::copy(&effect_level_[0], &effect_level_[kNumBands], &effect_level_previous_[0]);
+      std::copy(&effect_gain_[0], &effect_gain_[kNumBands], &effect_gain_previous_[0]);
+    }
+    std::copy(&carrier_gain_[0], &carrier_gain_[kNumBands], &previous_carrier_gain_[0]);
+    previous_vocoder_gain_ = vocoder_gain_;
 
     if (!holding_) {
       KeepScanFrame(size);
@@ -358,10 +381,13 @@ class ChannelVocoder {
     output_low_pass_.Process<stmlib::FILTER_MODE_LOW_PASS>(out, out, size);
     // Not stock: a first-order shelf, kDarkerGain above about kDarkerHz,
     // against a saw's buzz.
+    float darker = darker_state_;
+    const float darker_coefficient = darker_coefficient_;
     for (size_t i = 0; i < size; ++i) {
-      darker_state_ += darker_coefficient_ * (out[i] - darker_state_);
-      out[i] = darker_state_ + kDarkerGain * (out[i] - darker_state_);
+      darker += darker_coefficient * (out[i] - darker);
+      out[i] = darker + kDarkerGain * (out[i] - darker);
     }
+    darker_state_ = darker;
     // Stock's 1.4, 3 dB up: with a saw and the pitch following, the LPC
     // vocoder was about 3 dB louder. Here rather than the trim after it, so
     // that the limiter still holds the output under full scale.
@@ -407,6 +433,9 @@ class ChannelVocoder {
   static constexpr float kScanGlideSeconds = 0.05f;
   static constexpr float kScanMixSamples = 640.0f;  // 20 ms.
 
+  // Of the arrays that ApplyBand() reads four bands at a time, from any band.
+  static const int32_t kPaddedBands = kNumBands + 3;
+
   // How much of the held levels a block hears (scan_mix_ at its start and end).
   enum HeldMix {
     HELD_NONE,
@@ -414,6 +443,62 @@ class ChannelVocoder {
     HELD_ONLY  // The bands' own envelopes unheard.
   };
 
+  // The moved levels (see Process()), into carrier_gain_.
+  void ShiftLevels(float formant_shift_amount, float mix) {
+    const float bands_moved = 3.0f * 2.0f * (formant_shift_ - 0.5f);
+    const float kLastBand = kNumBands - 1.0001f;
+    float own_power = 0.0f;
+    float moved_power = 0.0f;
+    for (int32_t i = 0; i < kNumBands; ++i) {
+      float source = static_cast<float>(i) - bands_moved;
+      float outside = source < 0.0f ? -source : source - kLastBand;
+      float source_band = source;
+      CONSTRAIN(source_band, 0.0f, kLastBand);
+      MAKE_INTEGRAL_FRACTIONAL(source_band);
+      float a = BandLevel(source_band_integral, mix);
+      float b = BandLevel(source_band_integral + 1, mix);
+      float band_gain = (a + (b - a) * source_band_fractional);
+      if (outside > 0.0f) {
+        band_gain *= 1.0f / (1.0f + outside);
+      }
+      carrier_gain_[i] = band_gain;
+      float peak = BandLevel(i, mix);
+      own_power += peak * peak;
+      moved_power += band_gain * band_gain;
+    }
+    float normalization = moved_power > 1e-12f ? sqrtf(own_power / moved_power) : 1.0f;
+    for (int32_t i = 0; i < kNumBands; ++i) {
+      carrier_gain_[i] *= normalization * formant_shift_amount;
+    }
+  }
+
+  // ApplyBand() for the held mix and the effects there are now. index: the
+  // band, or the set of bands.
+  void ApplyBands(int32_t index, const float* envelope, float* carrier, size_t band_size,
+                  float mix_start, float mix_end) {
+    const float step = 1.0f / static_cast<float>(band_size);
+    if (mix_start >= 1.0f && mix_end >= 1.0f) {
+      if (effects_active_) {
+        ApplyBand<HELD_ONLY, true>(index, envelope, carrier, band_size, mix_start, mix_end, step);
+      } else {
+        ApplyBand<HELD_ONLY, false>(index, envelope, carrier, band_size, mix_start, mix_end, step);
+      }
+    } else if (mix_start > 0.0f || mix_end > 0.0f) {
+      if (effects_active_) {
+        ApplyBand<HELD_MIXED, true>(index, envelope, carrier, band_size, mix_start, mix_end, step);
+      } else {
+        ApplyBand<HELD_MIXED, false>(index, envelope, carrier, band_size, mix_start, mix_end, step);
+      }
+    } else {
+      if (effects_active_) {
+        ApplyBand<HELD_NONE, true>(index, envelope, carrier, band_size, mix_start, mix_end, step);
+      } else {
+        ApplyBand<HELD_NONE, false>(index, envelope, carrier, band_size, mix_start, mix_end, step);
+      }
+    }
+  }
+
+#if !WARPS_LANES
   // Band i's envelope, in one pass: toward the held level (kHeldMix), then
   // toward the effects' level by their weight and times their gain (kEffects),
   // then on the carrier; everything ramped over the block.
@@ -436,10 +521,10 @@ class ChannelVocoder {
     const float weight_step = (effect_weight_[i] - weight) * step;
     const float level_step = (effect_level_[i] - level) * step;
     const float gain_step = (effect_gain_[i] - gain) * step;
-    float vocoder_gain = previous_gain_[i].vocoder;
-    const float vocoder_gain_increment = (gain_[i].vocoder - vocoder_gain) * step;
-    float carrier_gain = previous_gain_[i].carrier;
-    const float carrier_gain_increment = (gain_[i].carrier - carrier_gain) * step;
+    float vocoder_gain = previous_vocoder_gain_;
+    const float vocoder_gain_increment = (vocoder_gain_ - vocoder_gain) * step;
+    float carrier_gain = previous_carrier_gain_[i];
+    const float carrier_gain_increment = (carrier_gain_[i] - carrier_gain) * step;
     for (size_t j = 0; j < band_size; ++j) {
       float e;
       if (kHeldMix == HELD_ONLY) {
@@ -464,6 +549,70 @@ class ChannelVocoder {
       carrier_gain += carrier_gain_increment;
     }
   }
+#else
+  // The scalar ApplyBand()'s operations, for set n's bands, interleaved.
+  template<HeldMix kHeldMix, bool kEffects>
+  void ApplyBand(
+      int32_t n,
+      const float* envelope,
+      float* carrier,
+      size_t band_size,
+      float mix_start,
+      float mix_end,
+      float step) {
+    using namespace lanes;
+    const int32_t first = modulator_filter_bank_.set(n).first;
+    const F4 steps = Dup(step);
+    F4 held = Load(&held_previous_[first]);
+    const F4 held_step = Mul(Sub(Load(&held_[first]), held), steps);
+    F4 mix = Dup(mix_start);
+    const F4 mix_step = Dup((mix_end - mix_start) * step);
+    F4 weight = Load(&effect_weight_previous_[first]);
+    const F4 weight_step = Mul(Sub(Load(&effect_weight_[first]), weight), steps);
+    F4 level = Load(&effect_level_previous_[first]);
+    const F4 level_step = Mul(Sub(Load(&effect_level_[first]), level), steps);
+    F4 gain = Load(&effect_gain_previous_[first]);
+    const F4 gain_step = Mul(Sub(Load(&effect_gain_[first]), gain), steps);
+    F4 vocoder_gain = Dup(previous_vocoder_gain_);
+    const F4 vocoder_gain_increment = Dup((vocoder_gain_ - previous_vocoder_gain_) * step);
+    F4 carrier_gain = Load(&previous_carrier_gain_[first]);
+    const F4 carrier_gain_increment = Mul(Sub(Load(&carrier_gain_[first]), carrier_gain), steps);
+    for (size_t j = 0; j < band_size; ++j) {
+      F4 e;
+      if (kHeldMix == HELD_ONLY) {
+        held = Add(held, held_step);
+        e = held;
+      } else if (kHeldMix == HELD_MIXED) {
+        held = Add(held, held_step);
+        mix = Add(mix, mix_step);
+        e = Load(envelope + 4 * j);
+        e = MulAdd(e, mix, Sub(held, e));
+      } else {
+        e = Load(envelope + 4 * j);
+      }
+      if (kEffects) {
+        weight = Add(weight, weight_step);
+        level = Add(level, level_step);
+        gain = Add(gain, gain_step);
+        e = Mul(MulAdd(e, weight, Sub(level, e)), gain);
+      }
+      Store(carrier + 4 * j, Mul(Load(carrier + 4 * j), MulAdd(carrier_gain, vocoder_gain, e)));
+      vocoder_gain = Add(vocoder_gain, vocoder_gain_increment);
+      carrier_gain = Add(carrier_gain, carrier_gain_increment);
+    }
+  }
+#endif  // WARPS_LANES
+
+  // A band's follower: the envelope's peak, and its last value.
+#if WARPS_LANES
+  inline float FollowerPeak(int32_t band) const { return followers_[band_set_[band]].peak[band_lane_[band]]; }
+  inline float FollowerLevel(int32_t band) const {
+    return followers_[band_set_[band]].smoothed[1][band_lane_[band]];
+  }
+#else
+  inline float FollowerPeak(int32_t band) const { return follower_[band].peak(); }
+  inline float FollowerLevel(int32_t band) const { return follower_[band].level(); }
+#endif
 
   // A band's level for the gains: the follower's peak toward the held level,
   // or that put through the effects.
@@ -471,13 +620,13 @@ class ChannelVocoder {
     if (effects_active_) {
       return processed_[band];
     }
-    const float live = follower_[band].peak();
+    const float live = FollowerPeak(band);
     return live + mix * (held_[band] - live);
   }
 
   // A band's level for the effects: the follower's toward the held level.
   inline float SourceLevel(int32_t band) const {
-    const float live = follower_[band].level();
+    const float live = FollowerLevel(band);
     return live + scan_mix_ * (held_[band] - live);
   }
 
@@ -489,7 +638,7 @@ class ChannelVocoder {
     if (scan_power_ > kScanMinRms * kScanMinRms * scan_samples_) {
       uint16_t* frame = scan_frames_[scan_write_];
       for (int32_t i = 0; i < kNumBands; ++i) {
-        float level = follower_[i].level() * kScanLevelScale;
+        float level = FollowerLevel(i) * kScanLevelScale;
         frame[i] = static_cast<uint16_t>(std::min(65535.0f, std::max(0.0f, level)));
       }
       scan_notes_[scan_write_] = note_;
@@ -715,12 +864,12 @@ class ChannelVocoder {
   float freeze_mix_[kNumBands];
   bool partial_active_;
   float processed_[kNumBands];
-  float effect_weight_[kNumBands];
-  float effect_weight_previous_[kNumBands];
-  float effect_level_[kNumBands];
-  float effect_level_previous_[kNumBands];
-  float effect_gain_[kNumBands];
-  float effect_gain_previous_[kNumBands];
+  float effect_weight_[kPaddedBands];
+  float effect_weight_previous_[kPaddedBands];
+  float effect_level_[kPaddedBands];
+  float effect_level_previous_[kPaddedBands];
+  float effect_gain_[kPaddedBands];
+  float effect_gain_previous_[kPaddedBands];
   float shape_gain_[kNumBands];
   float quantize_gain_[kNumBands];
 
@@ -737,15 +886,31 @@ class ChannelVocoder {
   float darker_state_;
   float darker_coefficient_;
 
-  BandGain previous_gain_[kNumBands];
-  BandGain gain_[kNumBands];
+  // The bands' gains on the carrier itself, and on it times the envelope.
+  float previous_carrier_gain_[kPaddedBands];
+  float carrier_gain_[kPaddedBands];
+  float previous_vocoder_gain_;
+  float vocoder_gain_;
 
-  float tmp_[kMaxFilterBankBlockSize];
+#if WARPS_LANES
+  alignas(8) float envelope_[4 * kMaxFilterBankBlockSize];
+#else
+  float envelope_[kMaxFilterBankBlockSize];
+#endif
 
   FilterBank modulator_filter_bank_;
   FilterBank carrier_filter_bank_;
   Limiter limiter_;
+#if WARPS_LANES
+  static const int32_t kMaxSets = (kNumBands + 3) / 4 + 2;  // FilterBank's.
+  FollowerLanes followers_[kMaxSets];
+  uint8_t band_set_[kNumBands];   // Each band's set,
+  uint8_t band_lane_[kNumBands];  // and its lane there.
+#else
   EnvelopeFollower follower_[kNumBands];
+#endif
+  float followers_release_time_;  // The release_time_ that they are set for.
+  bool followers_freeze_;
 
   float sample_rate_;
   bool scan_;
@@ -764,8 +929,8 @@ class ChannelVocoder {
   float scan_played_;     // The place played, 0 to 1.
   size_t scan_glide_size_;        // The block size scan_glide_coefficient_ is for.
   float scan_glide_coefficient_;  // Per block, for kScanGlideSeconds.
-  float held_[kNumBands];
-  float held_previous_[kNumBands];  // At the start of the block.
+  float held_[kPaddedBands];
+  float held_previous_[kPaddedBands];  // At the start of the block.
 
   DISALLOW_COPY_AND_ASSIGN(ChannelVocoder);
 };

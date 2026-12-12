@@ -62,7 +62,12 @@ const int32_t kMaxDelay = 85;
 // (stock: 6144 floats, sized for 96 kHz).
 const int32_t kDelayLineSize = kNumBands * (kMaxDelay + 1);
 const int32_t kMaxFilterBankBlockSize = 96;
+#if WARPS_LANES
+// Four sets of four low bands (of 13) and two of four high ones (of 7).
+const int32_t kSampleMemorySize = kMaxFilterBankBlockSize * (4 * 4 / 4 + 2 * 4);
+#else
 const int32_t kSampleMemorySize = kMaxFilterBankBlockSize * kNumBands / 2;
+#endif
 
 // Per band: the decimation factor, the delay (in band samples), the post
 // gain, then the two SVF passes' f and fq (filter_bank_32k.py).
@@ -103,13 +108,20 @@ class PooledDelayLine {
 
   inline int32_t size() const { return size_; }
 
-  float ReadWrite(float value) {
-    delay_line_[head_] = value;
-    // Not "% size_": the Deluge's Cortex-A9 has no divide instruction, and
-    // this runs for every band, every sample.
-    if (++head_ == size_) head_ = 0;
-    return delay_line_[head_];
-  };
+  // Adds in (every stride-th sample of it), delayed, to out.
+  void Add(const float* in, size_t stride, float* out, size_t size) {
+    float* const line = delay_line_;
+    const int32_t line_size = size_;
+    int32_t head = head_;
+    for (size_t j = 0; j < size; ++j) {
+      line[head] = in[j * stride];
+      // Not "% size_": the Deluge's Cortex-A9 has no divide instruction, and
+      // this runs for every band, every sample.
+      if (++head == line_size) head = 0;
+      out[j] += line[head];
+    }
+    head_ = head;
+  }
 
  private:
   float* delay_line_;
@@ -121,39 +133,62 @@ class PooledDelayLine {
 
 #if WARPS_LANES
 
+// What a set of lanes holds besides band-passes: the bank's first band is a
+// low-pass, its last one a high-pass.
+enum LanesKind {
+  LANES_BAND_PASS,
+  LANES_LOW_PASS,
+  LANES_HIGH_PASS
+};
+
 // Up to four consecutive bands of one group, their CrossoverSvfs' state and
-// coefficients lane by lane: [pass][the svf's two stages].
+// coefficients lane by lane: [pass][the svf's two stages]. Lanes past count
+// repeat the last band.
 struct BandLanes {
   int32_t first;  // The first band.
-  int32_t count;  // 1 to 4; the other lanes run idle.
-  uint32_t band_pass[4];  // FILTER_MODE_BAND_PASS_NORMALIZED's lanes,
-  uint32_t low_pass[4];   // FILTER_MODE_LOW_PASS's,
-  uint32_t high_pass[4];  // FILTER_MODE_HIGH_PASS's (all bits set).
+  int32_t count;  // 1 to 4.
+  LanesKind kind;
+  uint32_t other[4];  // The lanes of kind's low-pass or high-pass, all bits set.
   float f[2][4];
   float fq[2][4];
   float gain[4];
   float lp[2][2][4];
   float bp[2][2][4];
   float x[2][2][4];
+  float* samples;  // See FilterBank::set_samples().
 };
 
-// One stage of a CrossoverSvf (stmlib/dsp/filter.h), four lanes, each in its
-// own mode, the scalar operations in their order.
-inline lanes::F4 CrossoverStage(
-    lanes::F4 in, lanes::F4& lp, lanes::F4& bp, lanes::F4& x,
-    lanes::F4 f, lanes::F4 fq,
-    lanes::M4 band_pass, lanes::M4 low_pass, lanes::M4 high_pass) {
-  using namespace lanes;
-  lp = Add(lp, Mul(f, bp));
-  // bp += -fq * bp - f * lp + in;  then, band-passes, bp += x.
-  bp = Add(bp, Add(Sub(Mul(Neg(fq), bp), Mul(f, lp)), in));
-  bp = Select(band_pass, Add(bp, x), bp);
-  x = in;
-  const F4 low = Mul(lp, f);
-  const F4 band = Mul(bp, fq);
-  const F4 high = Sub(Sub(in, low), band);
-  return Select(low_pass, low, Select(high_pass, high, band));
-}
+// One stage of a CrossoverSvf (stmlib/dsp/filter.h), four lanes, the scalar
+// operations in their order:
+//   lp += f * bp;  bp += -fq * bp - f * lp + in;
+// then, band-passes only, bp += the last in (FILTER_MODE_BAND_PASS_NORMALIZED).
+// In two parts, so that two stages' can overlap: Start() does not need the
+// stage's input.
+struct CrossoverStage {
+  lanes::F4 lp, bp, x;
+  lanes::F4 low;   // f * lp,
+  lanes::F4 partial;  // and -fq * bp - low, from Start().
+
+  inline void Start(lanes::F4 f, lanes::F4 minus_fq) {
+    using namespace lanes;
+    lp = MulAdd(lp, f, bp);
+    low = Mul(f, lp);
+    partial = Sub(Mul(minus_fq, bp), low);
+  }
+
+  template<LanesKind kind>
+  inline lanes::F4 Finish(lanes::F4 in, lanes::F4 fq, lanes::M4 other) {
+    using namespace lanes;
+    bp = Add(bp, Add(partial, in));
+    const F4 normalized = Add(bp, x);
+    bp = kind == LANES_BAND_PASS ? normalized : Select(other, bp, normalized);
+    x = in;
+    const F4 band = Mul(bp, fq);
+    if (kind == LANES_LOW_PASS) return Select(other, low, band);
+    if (kind == LANES_HIGH_PASS) return Select(other, Sub(Sub(in, low), band), band);
+    return band;
+  }
+};
 #endif  // WARPS_LANES
 
 struct Band {
@@ -162,7 +197,9 @@ struct Band {
   float post_gain;
   stmlib::CrossoverSvf svf[2];
   int32_t decimation_factor;
+#if !WARPS_LANES
   float* samples;
+#endif
   PooledDelayLine delay_line;
   int32_t delay;
 };
@@ -177,7 +214,9 @@ class FilterBank {
     low_src_up_.Init();
 
     int32_t max_delay = 0;
+#if !WARPS_LANES
     float* samples = &samples_[0];
+#endif
 
     int32_t group = -1;
     int32_t decimation_factor = -1;
@@ -195,8 +234,10 @@ class FilterBank {
 
       b.group = group;
       b.sample_rate = sample_rate / static_cast<float>(b.decimation_factor);
+#if !WARPS_LANES
       b.samples = samples;
       samples += kMaxFilterBankBlockSize / b.decimation_factor;
+#endif
 
       b.delay = static_cast<int32_t>(coefficients[1]);
       b.delay *= b.decimation_factor;
@@ -213,23 +254,29 @@ class FilterBank {
     band_[kNumBands].group = band_[kNumBands - 1].group + 1;
 #if WARPS_LANES
     num_lanes_ = 0;
+    float* lane_samples = &samples_[0];
     for (int32_t i = 0; i < kNumBands; ) {
       BandLanes& l = lanes_[num_lanes_++];
       std::fill(reinterpret_cast<char*>(&l), reinterpret_cast<char*>(&l + 1), 0);
       l.first = i;
       l.count = 0;
       while (l.count < 4 && i < kNumBands && band_[i].group == band_[l.first].group) {
-        const int32_t k = l.count++;
-        const float* coefficients = kFilterBank32k[i];
-        l.low_pass[k] = i == 0 ? 0xffffffffu : 0;
-        l.high_pass[k] = i == kNumBands - 1 ? 0xffffffffu : 0;
-        l.band_pass[k] = i != 0 && i != kNumBands - 1 ? 0xffffffffu : 0;
+        ++l.count;
+        ++i;
+      }
+      l.samples = lane_samples;
+      lane_samples += 4 * kMaxFilterBankBlockSize / band_[l.first].decimation_factor;
+      l.kind = l.first == 0 ? LANES_LOW_PASS
+          : l.first + l.count == kNumBands ? LANES_HIGH_PASS : LANES_BAND_PASS;
+      for (int32_t k = 0; k < 4; ++k) {
+        const int32_t band = l.first + std::min(k, l.count - 1);
+        const float* coefficients = kFilterBank32k[band];
+        l.other[k] = band == 0 || band == kNumBands - 1 ? 0xffffffffu : 0;
         for (int32_t pass = 0; pass < 2; ++pass) {
           l.f[pass][k] = coefficients[pass * 2 + 3];
           l.fq[pass][k] = coefficients[pass * 2 + 4];
         }
-        l.gain[k] = band_[i].post_gain;
-        ++i;
+        l.gain[k] = band_[band].post_gain;
       }
     }
 #endif
@@ -285,50 +332,73 @@ class FilterBank {
   }
 
 #if WARPS_LANES
-  // Analyze()'s filtering, four bands at a time: per sample, the input through
-  // both passes' two stages and the post gain, as the scalar code does it pass
-  // by pass over the block.
+  // The bands' sets, and a set's samples, its bands interleaved (lane k of
+  // sample j at [4 * j + k]).
+  inline int32_t num_sets() const { return num_lanes_; }
+  inline const BandLanes& set(int32_t n) const { return lanes_[n]; }
+  inline float* set_samples(int32_t n) { return lanes_[n].samples; }
+  inline size_t set_decimation_factor(int32_t n) const {
+    return band_[lanes_[n].first].decimation_factor;
+  }
+
+  // Analyze()'s filtering, four bands at a time: a pass at a time over the
+  // block, as the scalar code does it. (All four stages of both passes in one
+  // loop don't fit the Cortex-A9's 16 vector registers: most values went
+  // through the stack, at about 380 cycles a sample.)
   void AnalyzeLanes(const float* in, size_t size) {
-    using namespace lanes;
     const float* sources[2] = { tmp_, in };
     for (int32_t n = 0; n < num_lanes_; ++n) {
       BandLanes& l = lanes_[n];
       const Band& first = band_[l.first];
       const size_t band_size = size / first.decimation_factor;
       const float* input = sources[first.group];
-      const M4 band_pass = LoadMask(l.band_pass);
-      const M4 low_pass = LoadMask(l.low_pass);
-      const M4 high_pass = LoadMask(l.high_pass);
-      const F4 f0 = Load(l.f[0]), fq0 = Load(l.fq[0]);
-      const F4 f1 = Load(l.f[1]), fq1 = Load(l.fq[1]);
-      const F4 gain = Load(l.gain);
-      F4 lp00 = Load(l.lp[0][0]), bp00 = Load(l.bp[0][0]), x00 = Load(l.x[0][0]);
-      F4 lp01 = Load(l.lp[0][1]), bp01 = Load(l.bp[0][1]), x01 = Load(l.x[0][1]);
-      F4 lp10 = Load(l.lp[1][0]), bp10 = Load(l.bp[1][0]), x10 = Load(l.x[1][0]);
-      F4 lp11 = Load(l.lp[1][1]), bp11 = Load(l.bp[1][1]), x11 = Load(l.x[1][1]);
-      float* out[4];
-      for (int32_t k = 0; k < 4; ++k) {
-        out[k] = band_[l.first + std::min(k, l.count - 1)].samples;
+      switch (l.kind) {
+        case LANES_BAND_PASS: FilterLanes<LANES_BAND_PASS>(l, input, band_size); break;
+        case LANES_LOW_PASS: FilterLanes<LANES_LOW_PASS>(l, input, band_size); break;
+        case LANES_HIGH_PASS: FilterLanes<LANES_HIGH_PASS>(l, input, band_size); break;
       }
-      for (size_t j = 0; j < band_size; ++j) {
-        F4 v = Dup(input[j]);
-        v = CrossoverStage(v, lp00, bp00, x00, f0, fq0, band_pass, low_pass, high_pass);
-        v = CrossoverStage(v, lp01, bp01, x01, f0, fq0, band_pass, low_pass, high_pass);
-        v = CrossoverStage(v, lp10, bp10, x10, f1, fq1, band_pass, low_pass, high_pass);
-        v = CrossoverStage(v, lp11, bp11, x11, f1, fq1, band_pass, low_pass, high_pass);
-        v = Mul(v, gain);
-        float result[4];
-        Store(result, v);
-        // Idle lanes write the last real band again, with its own value
-        for (int32_t k = l.count; k-- > 0; ) {
-          out[k][j] = result[k];
-        }
-      }
-      Store(l.lp[0][0], lp00); Store(l.bp[0][0], bp00); Store(l.x[0][0], x00);
-      Store(l.lp[0][1], lp01); Store(l.bp[0][1], bp01); Store(l.x[0][1], x01);
-      Store(l.lp[1][0], lp10); Store(l.bp[1][0], bp10); Store(l.x[1][0], x10);
-      Store(l.lp[1][1], lp11); Store(l.bp[1][1], bp11); Store(l.x[1][1], x11);
     }
+  }
+
+  template<LanesKind kind>
+  void FilterLanes(BandLanes& l, const float* input, size_t size) {
+    using namespace lanes;
+    const F4 gain = Load(l.gain);
+    float* samples = l.samples;
+    FilterPass<kind>(l, 0, size,
+        [=](size_t j) { return Dup(input[j]); },
+        [=](size_t j, F4 v) { Store(samples + 4 * j, v); });
+    FilterPass<kind>(l, 1, size,
+        [=](size_t j) { return Load(samples + 4 * j); },
+        [=](size_t j, F4 v) { Store(samples + 4 * j, Mul(v, gain)); });
+  }
+
+  // One pass, its second stage a sample behind its first, so that neither
+  // waits for the other.
+  template<LanesKind kind, typename Read, typename Write>
+  static inline void FilterPass(BandLanes& l, int32_t pass, size_t size, Read read, Write write) {
+    using namespace lanes;
+    if (size == 0) return;
+    const M4 other = LoadMask(l.other);
+    const F4 f = Load(l.f[pass]), fq = Load(l.fq[pass]);
+    const F4 minus_fq = Neg(fq);
+    CrossoverStage a, b;
+    a.lp = Load(l.lp[pass][0]); a.bp = Load(l.bp[pass][0]); a.x = Load(l.x[pass][0]);
+    b.lp = Load(l.lp[pass][1]); b.bp = Load(l.bp[pass][1]); b.x = Load(l.x[pass][1]);
+    a.Start(f, minus_fq);
+    F4 between = a.template Finish<kind>(read(0), fq, other);
+    for (size_t j = 1; j < size; ++j) {
+      a.Start(f, minus_fq);
+      b.Start(f, minus_fq);
+      const F4 next = a.template Finish<kind>(read(j), fq, other);
+      const F4 v = b.template Finish<kind>(between, fq, other);
+      between = next;
+      write(j - 1, v);
+    }
+    b.Start(f, minus_fq);
+    write(size - 1, b.template Finish<kind>(between, fq, other));
+    Store(l.lp[pass][0], a.lp); Store(l.bp[pass][0], a.bp); Store(l.x[pass][0], a.x);
+    Store(l.lp[pass][1], b.lp); Store(l.bp[pass][1], b.bp); Store(l.x[pass][1], b.x);
   }
 #endif
 
@@ -336,14 +406,19 @@ class FilterBank {
     float* buffers[2] = { tmp_, out };
 
     std::fill(&buffers[0][0], &buffers[0][size / band_[0].decimation_factor], 0.0f);
+#if WARPS_LANES
+    int32_t n = 0;
+#endif
     for (int32_t i = 0; i < kNumBands; ++i) {
       Band& b = band_[i];
 
       size_t band_size = size / b.decimation_factor;
-      float* s = buffers[b.group];
-      for (size_t j = 0; j < band_size; ++j) {
-        s[j] += b.delay_line.ReadWrite(b.samples[j]);
-      }
+#if WARPS_LANES
+      if (i == lanes_[n].first + lanes_[n].count) ++n;
+      b.delay_line.Add(lanes_[n].samples + i - lanes_[n].first, 4, buffers[b.group], band_size);
+#else
+      b.delay_line.Add(b.samples, 1, buffers[b.group], band_size);
+#endif
 
       // The low bands' sum, up-sampled, starts the full-rate sum.
       if (band_[i + 1].group != b.group && b.group == 0) {
@@ -361,7 +436,7 @@ class FilterBank {
   SampleRateConverter<SRC_UP, kLowFactor, 48> low_src_up_;
 
   float tmp_[kMaxFilterBankBlockSize];
-  float samples_[kSampleMemorySize];
+  alignas(8) float samples_[kSampleMemorySize];
   float delay_buffer_[kDelayLineSize];
 
   Band band_[kNumBands + 1];
