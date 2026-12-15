@@ -181,7 +181,7 @@
 <main>
   <header>
     <h1>vox-warpuli</h1>
-    <div id="status">fork ddd3c94</div>
+    <div id="status">fork a6b89c3</div>
     <button id="play">Play</button>
     <button id="mute" aria-pressed="false">Mute</button>
     <button id="copy">Copy settings</button>
@@ -1166,7 +1166,7 @@
   // about it (the raw knob positions reproduce it in web/render.mjs). Shown in
   // a text box to copy by hand if the clipboard refuses.
   function settingsText() {
-    const lines = [`${document.title}, fork ddd3c94`];
+    const lines = [`${document.title}, fork a6b89c3`];
     const names = ['Level 1', 'Level 2', 'Algorithm', 'Timbre'];
     pots.forEach((v, i) => {
       let shown = knobs[i].value.textContent;
@@ -1340,7 +1340,7 @@
   // Each supporting file's content hash, as a query on its URL, so that a
   // cache (the site's Cloudflare keeps .js and .flac for hours) never hands
   // out an old copy after a rebuild.
-  const kVersions = {"worklet.js": "c22ea7b851", "warps.wasm": "0a5d826e97", "voices/fortuneteller.flac": "8a3327dc19", "voices/flat.flac": "dfc916bbb0", "voices/dynamic.flac": "68a150bed7", "voices/happy_birthday.flac": "c76f9e6975", "voices/tobe.flac": "6acdb8c7ee", "voices/vocadito_set.flac": "754e61f193"};
+  const kVersions = {"worklet.js": "c22ea7b851", "warps.wasm": "02ef06bb39", "voices/fortuneteller.flac": "8a3327dc19", "voices/flat.flac": "dfc916bbb0", "voices/dynamic.flac": "68a150bed7", "voices/happy_birthday.flac": "c76f9e6975", "voices/tobe.flac": "6acdb8c7ee", "voices/vocadito_set.flac": "754e61f193"};
   const versioned = (path) => kVersions[path] ? `${path}?v=${kVersions[path]}` : path;
   for (const name of kVoices) $('builtin').append(new Option(name, name));
   $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];
