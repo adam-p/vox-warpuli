@@ -456,6 +456,16 @@ The live runs (swarm, Timbre 25, with a stand-in for the rest of the song): the 
 
 Left, smaller: the low bands' sample rate converters (their sums must keep their order), the phaser's all-passes, `Limiter`, and `stmlib::Svf`'s coefficients loaded every sample.
 
+## Rebased on Bribeluge v1.64 (2026-12-14)
+
+Adam: "We also need a rebase soon, as Bribeluge dev proceeds quickly." Bribeluge `vocoder` rebased onto upstream a3769f17 (59 commits: two more same-sound CPU passes, the CHIP and BRASH101 engines, the community USB audio, RAM savings in the patch cables); backup branch `vocoder-before-rebase-2026-12-14`.
+
+- **The render loop**: upstream now renders a track into its USB bus when one is routed, holding off every interrupt but USB audio's (`InterruptMaskGuard`). The vocoders' voice tracks, rendered before the others, do the same.
+- **Checked with `git range-diff`** and, file by file, our whole change before and after (70 files): only the render loop and one blank line differ. The script that resolved the conflicts where both sides only added lines had dropped two closing braces (in the song file's reader and writer for the CHOP length); repaired in the commit that lost them.
+- **The image**: upstream's new code and the vocoder's 93 KB put the Release build 63 KB past the bootloader's 0x202E8000. Bribeluge 03d82caf compiles `gui/` with `-Os` in every build (menus, views, the OLED and pads; not the audio render): 113 KB to spare.
+- **Upstream's own image** (with its `ALIGN(0xFFFF)` padding, which this branch replaced with an assert) now ends at 0x202EDFD1, past 0x202E8000: by the bootloader's behaviour found on 2026-12-09, it would hang at power-on if flashed. Not tried. Bribeluge's GitHub issues are disabled.
+- **A display fault after loading over USB**: the text drawn too far right, stray pixels at the left edge. It came with `dbt loadfw` of plain upstream a3769f17 and of the rebase, and after a benchmark run, not with d76f7077 (with or without `-Os` on `gui/`); a power cycle clears it. Flashed from the SD card and booted, 03d82caf is right (Adam: "Behaviour seems correct"). So it is the OLED's state when firmware is started without a power cycle: only for sessions like the benchmark's, where a power cycle afterwards puts it right.
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.
