@@ -62,6 +62,22 @@ With an internal carrier, input 1 works the freeze switch (a trigger toggles it,
 
 See "Input 1 with an internal carrier" in `design-history.md`.
 
+### The formant shift while frozen
+
+Adam (2026-12-14): "users might want formant shift during freeze, rather than timbre access (heck, even I might). This might mean moving freeze-slide to the timbre knob." With the freeze switch on, the Algorithm knob's place in the zone (`zone_position`) is the place in the held voice (`p->freeze_position` in `CvScaler::Read()`, `warps/cv_scaler.cc`), and Timbre keeps working the zone's effects. To swap them, take `freeze_position` from Timbre (`p->variation`) while frozen, hold the variation at its value from the tap, and let `zone_position` go on to `p->formant_shift`. Two things to know:
+
+- **The held frames are already shifted.** `LpcVocoder`'s ring keeps reflection coefficients from analyses made at the formant shift of their time (the shift is applied by `Analyze()` to the window, before the model is fitted), so a shift after the tap has no handle on them. Options: shift F1 and F2 alone (the formant filter's resonators take them directly, so that zone is cheap); or keep the held voice's audio rather than its frames and re-analyze it at the current shift (the earlier note on this: about 6 KB for one window's history, much more for 2 s). The channel vocoder's held bands can be shifted at playback, as its live bands are.
+- **Timbre loses its job while frozen,** and Timbre's knob pickup after a hold (`LOCKED_POT_TIMBRE`) has to treat the switch's release like a hold's, or the zone's Timbre jumps to the knob.
+
+### The tracked pitch on the Aux output
+
+Adam (2026-12-14): "Make aux output produce a square wave that matches the tracked pitch. Then the user can use some other module to convert that to a pitch CV to be used elsewhere." The outputs are AC-coupled (no DC: see the design history's outputs section), so a pitch can leave only as audio, and a square at the voice's pitch is what pitch-to-CV converters read best. `Modulator::tracked_note_` holds the tracked pitch as a MIDI note (written by `Analyze()` every 8 ms hop). In the loop at the end of `Modulator::Process()` (`warps/dsp/modulator.cc`), write a square at that note to `output[i].r` in place of the delayed voice (`aux_delay_`): a phase accumulator at `oscillator_.midi_to_increment(note)`, its level fixed (about half of full scale, about 5 V peak, suits most converters). Things to decide:
+
+- **While unvoiced** (consonants, pauses, where the tracker hears no pitch): hold the last note (the converter's CV stays put, which suits a sequence), or silence (which some converters read as a gate).
+- **Glide:** the tracked note jumps every 8 ms; a short slew (10 to 20 ms) smooths octave slips but lags.
+- **Timing:** the note lags the live voice by about 30 to 40 ms (the analysis' hop and window), and the main output by about the same, so the CV will land late on each syllable's pitch.
+- **Range:** speech sits low (about 80 to 250 Hz); a converter that tracks poorly there may do better an octave or two up.
+
 ### Syllable triggers on the Aux output
 
 A detector that fires a trigger at each syllable's onset, from the voice's level between 150 Hz and 1 kHz (6 dB over a slowly rising valley, 100 ms hold-off, a −50 dBFS floor, no voicing requirement). It sounded right on every test recording, but as a clock it was finicky with some sequencers (one would not advance from it), and the Aux output went to the dry voice instead. The code is on the `eurorack` branch `aux-triggers` (5ddd53f). Note that the outputs are AC-coupled: triggers only, no gates or pitch CV.
