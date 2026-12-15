@@ -439,6 +439,21 @@ The output is byte-identical on the desktop, with the scalar code and with the l
 
 **To measure:** load `deluge-bins/3ff3865a/vocoder-3ff3865a-bench.bin` (before), then `deluge-bins/e210c8c5/vocoder-e210c8c5-bench.bin` (after), and compare the hash and the tables.
 
+**Measured on the Deluge** (2026-12-14, `lab/deluge-bench/2026-12-14-before-rework.log` and `-hot-loops-rework.log`, 3ff3865a against e210c8c5): the hash is 64da8efd in both, so the output is unchanged on the hardware too. Cache churned, on-chip RAM:
+
+| Zone | CPU before | CPU after |
+|---|---|---|
+| Vocoder | 25.0 to 28.1 | 19.8 to 21.8 |
+| Channel vocoder | 42.3 to 48.3 | 23.9 to 28.1 |
+| Choir | 26.1 to 42.5 | 20.5 to 30.6 |
+| Chords | 25.2 to 34.4 | 20.0 to 25.3 |
+| Formant filter | 24.0 to 31.8 | 19.5 to 25.9 |
+| Whisper | 25.7 to 38.4 | 20.5 to 32.4 |
+
+The parts: the channel vocoder's whole `Process()` 77,527 to 37,270 cycles a block (the two filter banks 49,244 to 20,500, the rest 23,926 to 11,796); the voice's order-40 analysis 135,533 to 106,874 cycles a hop, the carrier's order-4 62,705 to 29,575, the formant filter's order-10 23,267 to 10,949; the resamplers 2.9 + 1.4 to 2.5 + 1.0%. The voice's analysis gained least: its 768-sample windowing and the zero crossings, not the correlation, are most of what is left.
+
+The live runs (swarm, Timbre 25, with a stand-in for the rest of the song): the channel vocoder reached `cpuDireness` 14 and culled voices with the song at 40% before; now it stays at direness 1.7 to 3.7, with no culling, up to 50%. The vocoder zone at 50%: renders judged dire 24% to 10%, culling 13% to 0.9%.
+
 Left, smaller: the low bands' sample rate converters (their sums must keep their order), the phaser's all-passes, `Limiter`, and `stmlib::Svf`'s coefficients loaded every sample.
 
 ## Risks
