@@ -25,13 +25,14 @@ args = parser.parse_args()
 lines = subprocess.run([args.exe, f'step={args.step}', str(args.sung)], check=True, capture_output=True,
                        text=True).stdout.splitlines()
 late = float(lines[0].split()[-1])
+tuning = float(lines[0].split()[-3])  # In the singer's, so that the two can be heard together.
 voice = np.fromfile(args.sung, np.float32)
 notes = np.zeros(len(voice) + 2 * RATE, np.float32)
 for line in lines[1:]:
     start, length, note, velocity = (int(x) for x in line.split())
     note = min(range(note - 6, note + 7), key=lambda m: (m % 12 not in args.scale, abs(m - note)))
     t = np.arange(int((length * args.step + 0.05) * RATE)) / RATE
-    frequency = 440 * 2 ** ((note - 69) / 12)
+    frequency = 440 * 2 ** ((note - 69 + tuning) / 12)
     # A mellow electric piano: a few harmonics, the higher ones dying sooner.
     tone = sum(np.sin(2 * np.pi * frequency * k * t) * np.exp(-t * (1.0 + 1.5 * k)) / k for k in (1, 2, 3, 4, 5))
     tone *= np.minimum(1, t / 0.004) * np.minimum(1, (t[-1] - t) / 0.05) * (velocity / 127) ** 2

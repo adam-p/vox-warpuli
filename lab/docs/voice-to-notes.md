@@ -18,8 +18,15 @@ Searched 2026-12-15: no such feature or request in the Deluge community firmware
 - **The singer's tuning** is the circular mean of the steady hops' fractions of a semitone, as in the snapped following prototype, over the whole recording.
 - **A Viterbi search** finds the cheapest sequence of notes and rests. A hop costs by how far its pitch is from its note; starting a note costs a fixed amount, less where the level dips (a consonant). So a glide doesn't become a run of notes, and a repeated note is split only at a dip.
 - **Slides:** a note under 0.1 s that runs straight into a longer one is folded into it.
-- **The grid** (`ToGrid()`): how early or late the singer is throughout is learned the same way as the tuning, up to a quarter of a step, and taken off before the starts are rounded.
 - **Velocity:** 1.5 per dB, around 90 for the median note.
+
+With the tempo known (`ProcessOnGrid()`, for a recording made to a click), the search is told more:
+
+- **Notes start only on the grid's steps,** so a slide up into a note can't become a note of its own. How early or late the singer is throughout is learned as the tuning is, up to a quarter of a step.
+- **Each step is asked whether a syllable starts there,** by how far the level dips in seven bands from 150 Hz to 6 kHz, averaged, plus how much the spectrum's shape changes. It is looked for 65 ms before the step: singers put the vowel on the beat, and the consonant before it. Its windows are 16 ms, longer than a low voice's period (with 4 ms ones, the pulses of a 110 Hz voice look like syllables).
+- **A start can cost less than nothing.** Otherwise the same pitch going on is always cheaper than repeating it, and no evidence could split a repeated note.
+- **The tuning and the major key** are the ones that make the whole phrase cheapest, a note outside the key costing extra.
+- **A hop counts less while its pitch slides.** On the grid only: without one it made the scores below worse.
 
 ## Against people's transcriptions
 
@@ -35,20 +42,28 @@ Without folding slides ours is 0.753: in ordinary singing some quick notes are r
 
 ## Against a known melody
 
-`compare_melody.py`: Adam's `happy_birthday` recording, sung with its words to a guide at 80 BPM, so the right 50 notes and their times are known (the program reads all 50 from the guide itself). On a grid of sixteenths:
+Adam's recordings on the Deluge (2026-12-15, its own mic, headphones, 98 BPM; `recordings/humtest`, not in git): "Row, Row, Row Your Boat", 27 notes over 4 bars, on a grid of eighth-note triplets. And the older `happy_birthday`, sung with its words to a guide at 80 BPM, 50 notes on a grid of sixteenths. `tune_grid.py` tunes the grid's settings with one recording left out, then scores that one:
 
-| | Right | Wrong pitch only | Wrong step only | Both wrong | Missing | Extra |
-|---|---|---|---|---|---|---|
-| As found | 29 | 10 (8 by a semitone) | 2 | 6 | 3 | 8 |
-| Moved to the melody's scale (E-flat major) | 33 | 6 (2 by a semitone) | 5 | 2 | 4 | 9 |
+| | Right | Of | Missing | Extra |
+|---|---|---|---|---|
+| "Da" | 22 | 27 | 0 | 1 |
+| Sung with its words | 19 | 27 | 1 | 3 |
+| Sung, recorded with playback stopped | 18 | 27 | 2 | 3 |
+| Hummed | 10 | 27 | 10 | 1 |
+| Happy Birthday, sung with its words | 36 | 50 | 2 | 17 |
 
-- **The semitone errors are mostly the singing:** several notes are 0.5 to 0.9 of a semitone from the guide's, after which rounding can only guess. The song's scale, when it is known, settles most of them.
-- **The extra notes** are mostly slides into a note and the voice's low creak as a phrase ends.
-- **Basic Pitch,** given the best time offset of those tried, gets 20 right, with 57 extra.
-- The 0.1 s for slides was chosen on this one recording, so these counts flatter it. Adam's new recordings are the test.
+Right is the pitch and the step both (the third after moving everything up a semitone: with no reference, Adam sang about that much flat). The rest of the 27 or 50 have the wrong pitch or step, mostly by one. These flatter it a little: four of the five are one tune, all are one singer, and the method was designed while looking at them.
+
+- **Before the grid mode,** the first four takes got 13, 11, 6, and 10 right, with 6 to 11 missing: the "merrily" repeats merged, and slides of 2 to 5 semitones up into notes became notes.
+- **Humming loses the repeats for good:** in the spectrum there is nothing between the three notes of a hummed "merrily".
+- **Basic Pitch** on `happy_birthday`, given the best time offset of those tried: 20 right, 57 extra.
+
+What separates a syllable from a held note on these takes (how often a start's measure beats a held step's): the dip below 800 Hz alone 79 to 80%, the dip over all seven bands 82 to 90%, and with the change of the spectrum's shape 87 to 92% ("da", and sung with words).
 
 ## Open
 
-- Whether "da" does better than words, and humming how much worse.
-- The scale: use the song's when it is set, find it from the notes, or leave them as found.
-- The low creak at the ends of phrases.
+- **Something from Adam's head,** the use this is for, isn't recorded yet, nor any second tune on "da".
+- **Triplets or sixteenths** has to be a setting: how tightly the starts cluster on each grid picked wrongly for `happy_birthday` and for "da".
+- **Note lengths** are cut short where the voice stops early; nothing has been scored on lengths.
+- **Extra notes** as a long note ends, and in sung words.
+- **Minor keys:** the key is found as a major one, so a natural minor tune should fit its relative major; a raised seventh costs extra.

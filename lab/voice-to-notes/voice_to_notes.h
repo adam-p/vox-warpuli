@@ -31,6 +31,8 @@
 // sequence of notes and rests: a hop costs by how far its pitch is from its
 // note, and starting a note costs a fixed amount, less where the level dips
 // (the consonant of a "da"), so a repeated note is split only at a dip.
+//
+// With the tempo known, ProcessOnGrid() lets notes start only on its steps.
 
 #ifndef VOICE_TO_NOTES_H_
 #define VOICE_TO_NOTES_H_
@@ -59,6 +61,18 @@ struct Settings {
   float dip_weight = 2.5f;       // Off the costs above, per dB of dip.
   float dip_floor = 4.5f;        // dB: a shallower dip is no consonant.
   float dip_cap = 16.0f;         // dB: a deeper dip counts no more.
+  // On a grid only:
+  float syllable_weight = 2.0f;  // Off a start's cost, per dB a step's
+  float syllable_floor = 5.5f;   // syllable measure is over this.
+  float syllable_cap = 7.0f;     // The most it takes off, or adds.
+  float grid_start_cost = 5.0f;  // A note after a rest.
+  float grid_change_cost = 3.5f; // A note straight after another pitch.
+  float slide_rate = 25.0f;      // Semitones per second: a hop whose pitch
+                                 // moves this fast counts half for its note.
+  float early = 0.065f;           // Seconds a syllable's consonant comes before
+                                 // its step, the vowel being on it...
+  float reach = 0.06f;           // ...and how far either side to look for it.
+  float key_cost = 8.0f;         // A note outside the key.
   float quiet = 22.0f;           // dB under the loud hops: silence.
   float min_seconds = 0.06f;     // Shorter notes are dropped.
   float slide_seconds = 0.1f;    // A shorter note that runs straight into a
@@ -131,7 +145,12 @@ inline std::vector<GridNote> ToGrid(const std::vector<Note>& notes, float step_s
 struct Hop {
   float pitch;  // MIDI note; only if voiced.
   float level;  // dB, 150 Hz to 1 kHz.
+  float bands[2][7];  // dB, each of kBandEdges, around each half of the hop,
+                      // over 16 ms: longer than a low voice's period.
   float dip;    // dB the level is under the louder hops on both sides.
+  float syllable;  // dB: the bands' dips, and how much the spectrum's shape
+                   // changes here, each averaged over the bands.
+  float weight; // Of the pitch: less while it slides.
   bool voiced;
 };
 
@@ -146,6 +165,53 @@ class VoiceToNotes {
     return Segment();
   }
 
+  // For a recording made to a click: notes start only on the grid's steps.
+  // The tuning and the (major) key are those that make the notes cheapest;
+  // key_cost 0 for no key. Returns the search's cost per hop in cost, to
+  // compare grids by.
+  std::vector<GridNote> ProcessOnGrid(const float* samples, size_t size, float step_seconds, float* cost = nullptr) {
+    const std::vector<Note> free = Process(samples, size);
+    ToGrid(free, step_seconds, &late_);
+    step_ = step_seconds;
+    float best = 1e9f;
+    int best_tuning = 0;
+    const int keys = settings.key_cost > 0.0f ? 12 : 1;
+    for (int t = -5; t < 5; ++t) {
+      tuning_ = 0.1f * t;
+      for (int key = 0; key < keys; ++key) {
+        key_ = key;
+        const float c = Search(nullptr);
+        if (c < best) {
+          best = c;
+          best_tuning = t;
+          best_key_ = key;
+        }
+      }
+    }
+    tuning_ = 0.1f * best_tuning;
+    key_ = best_key_;
+    std::vector<Note> notes;
+    Search(&notes);
+    SetVelocities(&notes);
+    if (cost) *cost = best / hops_.size();
+    std::vector<GridNote> result;
+    for (const Note& note : notes) {
+      GridNote g;
+      g.start = int(floorf((note.start - late_) / step_ + 0.5f));
+      g.length = std::max(1, int(floorf((note.end - late_) / step_ + 0.5f)) - g.start);
+      g.note = note.note;
+      g.velocity = note.velocity;
+      if (g.start < 0) continue;
+      if (!result.empty()) result.back().length = std::min(result.back().length, g.start - result.back().start);
+      result.push_back(g);
+    }
+    step_ = 0.0f;
+    return result;
+  }
+
+  // The tonic of the key last found, 0 (C) to 11.
+  int key() const { return key_; }
+  float late() const { return late_; }
   const std::vector<Hop>& hops() const { return hops_; }
   // Semitones the singer is from A440, -0.5 to 0.5.
   float tuning() const { return tuning_; }
@@ -162,6 +228,34 @@ class VoiceToNotes {
 
   static float Decibels(float power) { return 10.0f * log10f(power + 1e-10f); }
 
+  static const int kBands = 7;
+  static constexpr float kBandEdges[kBands + 1] = { 150.0f, 400.0f, 800.0f, 1300.0f, 2000.0f, 3000.0f, 4200.0f, 6000.0f };
+  // Two band-passes in a row.
+  class BandPass {
+   public:
+    void Init(float low, float high) {
+      const float centre = sqrtf(low * high);
+      const float w = 2.0f * float(M_PI) * centre / kSampleRate;
+      const float alpha = sinf(w) * (high - low) / (2.0f * centre);
+      b0_ = alpha / (1.0f + alpha);
+      a1_ = -2.0f * cosf(w) / (1.0f + alpha);
+      a2_ = (1.0f - alpha) / (1.0f + alpha);
+    }
+    float Process(float x) {
+      for (float* z : { z_[0], z_[1] }) {
+        const float y = b0_ * x + z[0];
+        z[0] = z[1] - a1_ * y;
+        z[1] = -b0_ * x - a2_ * y;
+        x = y;
+      }
+      return x;
+    }
+
+   private:
+    float b0_, a1_, a2_;
+    float z_[2][2] = { };
+  };
+
   void Measure(const float* samples, size_t size) {
     const int hops = static_cast<int>(size / warps::kHop);
     hops_.assign(hops, Hop());
@@ -171,9 +265,13 @@ class VoiceToNotes {
     low_pass.Init(1000.0f, kSampleRate);
     const float k = 1.0f - expf(-2.0f * float(M_PI) * 150.0f / kSampleRate);
     float slow_1 = 0.0f, slow_2 = 0.0f;
+    BandPass bands[kBands];
+    for (int b = 0; b < kBands; ++b) bands[b].Init(kBandEdges[b], kBandEdges[b + 1]);
     std::vector<float> levels(hops);
+    std::vector<float> half_powers(2 * hops * kBands);
     for (int h = 0; h < hops; ++h) {
       float power = 0.0f;
+      float band_power[2][kBands] = { };
       for (int i = 0; i < warps::kHop; ++i) {
         float x = low_pass.Process(samples[h * warps::kHop + i]);
         slow_1 += k * (x - slow_1);
@@ -181,10 +279,27 @@ class VoiceToNotes {
         slow_2 += k * (x - slow_2);
         x -= slow_2;
         power += x * x;
+        for (int b = 0; b < kBands; ++b) {
+          const float y = bands[b].Process(samples[h * warps::kHop + i]);
+          band_power[i >= warps::kHop / 2][b] += y * y;
+        }
+      }
+      for (int half = 0; half < 2; ++half) {
+        for (int b = 0; b < kBands; ++b) half_powers[(2 * h + half) * kBands + b] = band_power[half][b] / (warps::kHop / 2);
       }
       hops_[h].level = levels[h] = Decibels(power / warps::kHop);
     }
     if (hops == 0) return;
+    for (int half = 0; half < 2 * hops; ++half) {
+      for (int b = 0; b < kBands; ++b) {
+        const float weights[4] = { 1.0f / 6.0f, 1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f };
+        float power = 0.0f;
+        for (int i = 0; i < 4; ++i) {
+          power += weights[i] * half_powers[std::max(0, std::min(2 * hops - 1, half + i - 1)) * kBands + b];
+        }
+        hops_[half >> 1].bands[half & 1][b] = Decibels(power);
+      }
+    }
     // The loud hops' level, for the gain into the tracker (whose threshold of
     // silence is absolute) and for what counts as silence.
     std::sort(levels.begin(), levels.end());
@@ -205,16 +320,54 @@ class VoiceToNotes {
       hop.pitch = hop.voiced ? 69.0f + 12.0f * log2f(tracker.frequency() / 440.0f) : 0.0f;
     }
 
-    // The dip: how far a hop is under the loudest hop within kDipHops before
-    // it and the loudest within kDipHops after it, whichever is less loud.
     for (int h = 0; h < hops; ++h) {
-      float before = hops_[h].level, after = hops_[h].level;
-      for (int i = 1; i <= kDipHops; ++i) {
-        if (h - i >= 0) before = std::max(before, hops_[h - i].level);
-        if (h + i < hops) after = std::max(after, hops_[h + i].level);
+      hops_[h].dip = Dip([this](int i) { return hops_[i].level; }, h, hops, kDipHops);
+      hops_[h].syllable = 0.0f;
+      for (int half = 2 * h; half < 2 * h + 2; ++half) {
+        float syllable = Change(half);
+        for (int b = 0; b < kBands; ++b) {
+          syllable += Dip([this, b](int i) { return Band(i, b); }, half, 2 * hops, 2 * kDipHops) / kBands;
+        }
+        hops_[h].syllable = std::max(hops_[h].syllable, syllable);
       }
-      hops_[h].dip = std::min(before, after) - hops_[h].level;
+      // The pitch's rate over two hops each way, or as many as are voiced.
+      int from = h, to = h;
+      while (from > 0 && h - from < 2 && hops_[from - 1].voiced) --from;
+      while (to + 1 < hops && to - h < 2 && hops_[to + 1].voiced) ++to;
+      const float rate = !hops_[h].voiced || from == to ? 0.0f
+          : (hops_[to].pitch - hops_[from].pitch) / ((to - from) * kHopSeconds * settings.slide_rate);
+      hops_[h].weight = 1.0f / (1.0f + rate * rate);
     }
+  }
+
+  // A band's level in a half hop.
+  float Band(int half, int b) const { return hops_[half >> 1].bands[half & 1][b]; }
+
+  // How far a level is under the loudest of those up to reach before it and
+  // the loudest of those up to reach after it, whichever is less loud.
+  template <typename Level>
+  static float Dip(Level level, int h, int size, int reach) {
+    float before = level(h), after = before;
+    for (int i = 1; i <= reach; ++i) {
+      if (h - i >= 0) before = std::max(before, level(h - i));
+      if (h + i < size) after = std::max(after, level(h + i));
+    }
+    return std::min(before, after) - level(h);
+  }
+
+  // How much the bands' levels, next to each other, differ between the half
+  // hops around 24 ms before and after.
+  float Change(int half) const {
+    if (half < 8 || half + 8 >= 2 * int(hops_.size())) return 0.0f;
+    float change[kBands], mean = 0.0f;
+    for (int b = 0; b < kBands; ++b) {
+      change[b] = 0.0f;
+      for (int i = 4; i <= 8; ++i) change[b] += (Band(half + i, b) - Band(half - i, b)) / 5.0f;
+      mean += change[b] / kBands;
+    }
+    float sum = 0.0f;
+    for (int b = 0; b < kBands; ++b) sum += fabsf(change[b] - mean) / kBands;
+    return sum;
   }
   static const int kDipHops = 12;  // 96 ms.
 
@@ -232,9 +385,27 @@ class VoiceToNotes {
   }
 
   std::vector<Note> Segment() {
-    const int hops = static_cast<int>(hops_.size());
     std::vector<Note> notes;
-    if (hops == 0) return notes;
+    Search(&notes);
+    FoldSlides(&notes);
+    SetVelocities(&notes);
+    return notes;
+  }
+
+  bool InKey(int note) const { return (0xab5 >> ((note - key_ + 120) % 12)) & 1; }  // Major: bits 0 2 4 5 7 9 11.
+
+  // Whether a step of the grid begins at this hop.
+  bool OnStep(int h) const {
+    return floorf((h * kHopSeconds - late_) / step_) != floorf(((h - 1) * kHopSeconds - late_) / step_);
+  }
+
+  // The cheapest sequence of notes and rests; returns its cost.
+  float Search(std::vector<Note>* notes) {
+    const int hops = static_cast<int>(hops_.size());
+    if (hops == 0) return 0.0f;
+    const bool on_grid = step_ > 0.0f;
+    const int reach = int(settings.reach / kHopSeconds + 0.5f);
+    const int early = int(settings.early / kHopSeconds + 0.5f);
 
     // came_from: the state before, or kStarted + it where a note starts.
     const uint8_t kStarted = 128;
@@ -247,12 +418,29 @@ class VoiceToNotes {
       // The deepest dip in the last few hops: a note starts as the level
       // comes back up.
       float dip = 0.0f;
-      for (int i = std::max(0, h - 2); i <= h; ++i) dip = std::max(dip, hops_[i].dip);
-      dip = std::min(dip, settings.dip_cap) - settings.dip_floor;
-      const float bonus = settings.dip_weight * std::max(dip, 0.0f);
-      const float start = std::max(settings.start_cost - bonus, 0.5f);
-      const float change = std::max(settings.change_cost - bonus, 0.5f);
-      const float repeat = std::max(settings.repeat_cost - bonus, 0.5f);
+      const bool may_start = !on_grid || h == 0 || OnStep(h);
+      if (!on_grid) {
+        for (int i = std::max(0, h - 2); i <= h; ++i) dip = std::max(dip, hops_[i].dip);
+      } else if (may_start) {
+        for (int i = std::max(0, h - early - reach); i <= std::min(hops - 1, h - early + reach); ++i) dip = std::max(dip, hops_[i].syllable);
+      }
+      float start, change, repeat;
+      if (on_grid) {
+        // Here a start can cost less than nothing: each step is asked once
+        // whether a syllable starts there, and the same pitch going on would
+        // otherwise always be cheaper.
+        const float syllable = std::max(-settings.syllable_cap, std::min(settings.syllable_cap,
+            settings.syllable_weight * (dip - settings.syllable_floor)));
+        start = settings.grid_start_cost;
+        change = settings.grid_change_cost - syllable;
+        repeat = -syllable;
+      } else {
+        dip = std::min(dip, settings.dip_cap) - settings.dip_floor;
+        const float bonus = settings.dip_weight * std::max(dip, 0.0f);
+        start = std::max(settings.start_cost - bonus, 0.5f);
+        change = std::max(settings.change_cost - bonus, 0.5f);
+        repeat = std::max(settings.repeat_cost - bonus, 0.5f);
+      }
 
       int best = 0;  // The cheapest note so far.
       for (int n = 1; n < kNotes; ++n) if (cost[n] < cost[best]) best = n;
@@ -262,15 +450,16 @@ class VoiceToNotes {
         from[n] = n;
         const float started[3] = { cost[kRest] + start, cost[best] + change, cost[n] + repeat };
         const int source[3] = { kRest, best, n };
-        for (int i = 0; i < 3; ++i) {
+        const float outside = on_grid && settings.key_cost > 0.0f && !InKey(kLowestNote + n) ? settings.key_cost : 0.0f;
+        for (int i = 0; i < 3 && may_start; ++i) {
           if (i == 1 && best == n) continue;
-          if (started[i] < next[n]) {
-            next[n] = started[i];
+          if (started[i] + outside < next[n]) {
+            next[n] = started[i] + outside;
             from[n] = kStarted + source[i];
           }
         }
         next[n] += hop.voiced
-            ? std::min(settings.pitch_cost * fabsf(hop.pitch - tuning_ - (kLowestNote + n)), settings.pitch_cost_cap)
+            ? (on_grid ? hop.weight : 1.0f) * std::min(settings.pitch_cost * fabsf(hop.pitch - tuning_ - (kLowestNote + n)), settings.pitch_cost_cap)
             : settings.unvoiced_cost;
       }
       next[kRest] = std::min(cost[kRest], cost[best]);
@@ -280,6 +469,8 @@ class VoiceToNotes {
     }
 
     int state = static_cast<int>(std::min_element(cost, cost + kNotes + 1) - cost);
+    const float total = cost[state];
+    if (!notes) return total;
     int end = hops;
     for (int h = hops - 1; h >= 0; --h) {
       const uint8_t from = came_from[h * (kNotes + 1) + state];
@@ -287,20 +478,18 @@ class VoiceToNotes {
       if (state == kRest) {
         if (previous != kRest) end = h;
       } else if (from & kStarted) {
-        AddNote(h, end, kLowestNote + state, &notes);
+        AddNote(h, end, kLowestNote + state, notes);
         end = h;
       }
       state = previous;
     }
-    std::reverse(notes.begin(), notes.end());
-    FoldSlides(&notes);
-    SetVelocities(&notes);
-    return notes;
+    std::reverse(notes->begin(), notes->end());
+    return total;
   }
 
   void AddNote(int start, int end, int note, std::vector<Note>* notes) {
     // Unvoiced hops at the ends are the consonant before and the breath after.
-    while (start < end && !hops_[start].voiced) ++start;
+    if (step_ <= 0.0f) while (start < end && !hops_[start].voiced) ++start;
     while (end > start && !hops_[end - 1].voiced) --end;
     if ((end - start) * kHopSeconds < settings.min_seconds) return;
     std::vector<float> pitches;
@@ -356,6 +545,10 @@ class VoiceToNotes {
   std::vector<Hop> hops_;
   float loud_;
   float tuning_;
+  float step_ = 0.0f;  // Of the grid, in seconds; 0 for none.
+  float late_ = 0.0f;
+  int key_ = 0;
+  int best_key_ = 0;
 };
 
 }  // namespace voice_to_notes
