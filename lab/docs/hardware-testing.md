@@ -4,12 +4,12 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The formant filter's level, steadier** (2026-12-17): the level reference at order 20 with a per-frame correction. With Adam's setup (wales, the swarm, a sequence into the Level 1 CV, Timbre about 4:00), check that the loudness no longer jumps around more than the vocoder's, that the zone is as loud as the vocoder, and the diagnostic build if it is to hand: more yellow at the formant filter's ends than before is expected to be possible (the analysis about 0.3 ms longer, modelled), red is not.
 - **The formant filter's blow-out without the hiss** (2026-12-09): at either end of Timbre's travel, the output drive tops out at +24 dB (was +36) with a low-pass after it closing to 4.5 kHz. Check that it is no longer painful against the other zones, with an external carrier (the Legio at about 5 V) and the internal ones, and whether the pretty end now drops off in level at the very end (its -3 dB trim could go).
 - **The knobs jump on release after a hold** (fork 4aabd08): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **The formant filter's level, steadier** (fork d5b9ebe, with the diagnostic build on top of it, 2026-12-17): the level reference at order 20 with a per-frame correction. "Sounds better. There's some yellow flashing but no red."
 - **The main output's full scale** (2026-11-30), on the Mordax: about 10 V peak. The flat tops sat at +10 V, the Mordax's own input limit, and at 5 V through an attenuator at half, so the ceiling is Warps'. The Level 2 CV's dB per volt entry (2026-11-13) assumed about 8 V; at 10 V its expected CVs become about 0.65 V and 1.06 V, still within reading accuracy of the 0.75 V and 1.1 V measured.
 - **The 🟦 knob's freeze plays an external carrier** (fork b339a9b, 2026-11-28): "I think that it's better this way."
 - **The 🟪 choir with an external carrier, and FM crossing 0.525** (fork 2ba5a6b, 2026-11-28): passing noon with an external carrier, "no clicking now"; the phaser, "Okay."; FM crossing 0.525, "I don't hear a click."
