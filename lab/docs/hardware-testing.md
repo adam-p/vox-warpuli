@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **The formant filter's level, steadier** (2026-12-17): the level reference at order 20 with a per-frame correction. With Adam's setup (wales, the swarm, a sequence into the Level 1 CV, Timbre about 4:00), check that the loudness no longer jumps around more than the vocoder's, that the zone is as loud as the vocoder, and the diagnostic build if it is to hand: more yellow at the formant filter's ends than before is expected to be possible (the analysis about 0.3 ms longer, modelled), red is not.
 - **The formant filter's blow-out without the hiss** (2026-12-09): at either end of Timbre's travel, the output drive tops out at +24 dB (was +36) with a low-pass after it closing to 4.5 kHz. Check that it is no longer painful against the other zones, with an external carrier (the Legio at about 5 V) and the internal ones, and whether the pretty end now drops off in level at the very end (its -3 dB trim could go).
 - **The knobs jump on release after a hold** (fork 4aabd08): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 

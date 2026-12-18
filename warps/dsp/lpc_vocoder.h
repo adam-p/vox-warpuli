@@ -156,6 +156,9 @@ struct LpcFrame {
   float noise;             // 0 = voiced, 1 = unvoiced.
   float formant_hz[2];        // The formant filter's F1 and F2.
   float formant_amplitude[2]; // The envelope's height at each, 1 / |A|.
+  // The formant filter's level reference's gain (LpcVocoder's
+  // FormantLevelCorrection()), worked out in the formant filter zone only.
+  float formant_level = 1.0f;
 };
 
 // Levinson-Durbin recursion: r[0..order] -> k[1..order]. Returns the
@@ -722,6 +725,8 @@ class LpcVocoder {
           formant_analyzer_.Push(decimated);
         }
         if (!analysis_holding_ && analyzed_.rms > kFreezeMinRms) KeepScanFrame(analysis_note_);
+        // Held or scanned frames too: the scan's ring does not keep it.
+        analyzed_.formant_level = analysis_formants_ ? FormantLevelCorrection(analyzed_.k) : 1.0f;
         FinishAnalysis();
         return false;
       }
@@ -770,13 +775,8 @@ class LpcVocoder {
     }
     if (s.formant_filter) {
       TuneFormants(t_k, s);
-      // The lower order's prediction error is larger by the stages left
-      // out (see kCrowdOrder).
-      float left_out = 1.0f;
-      for (int i = kFormantLevelOrder + 1; i <= modulator_order_; ++i) {
-        left_out *= 1.0f - modulator_k_[i] * modulator_k_[i];
-      }
-      formant_level_gain_ = kFormantLevelTrim / sqrtf(std::max(left_out, 1e-6f));
+      formant_level_gain_ = kFormantLevelTrim *
+          Lerp(previous_.formant_level, current_.formant_level, t_k);
     }
     if (s.smear > 0.0f) {
       if (!smearing_) std::copy(modulator_k_, modulator_k_ + modulator_order_ + 1, smeared_k_);
@@ -1218,6 +1218,55 @@ class LpcVocoder {
     }
   }
 
+  // The power of a synthesis filter 1 / A(z) (unit white noise in) followed by
+  // the de-emphasis, 1 / (1 - 0.95 z^-1): the two as one all-pole filter of
+  // one order more, whose reflection coefficients the step-down recursion
+  // finds; its power is 1 / prod(1 - k^2).
+  // Both recursions update their coefficients in place, a pair (j, i - j) at
+  // a time: a copy of the array at each stage took most of their time.
+  static float DeEmphasizedPower(const float* k, int order) {
+    float b[kMaxOrder + 2];
+    b[0] = 1.0f;
+    for (int i = 1; i <= order; ++i) {  // StepUp(), in place.
+      const float ki = k[i];
+      for (int j = 1, m = i - 1; j <= m; ++j, --m) {
+        const float bj = b[j], bm = b[m];
+        b[j] = bj + ki * bm;
+        if (j != m) b[m] = bm + ki * bj;
+      }
+      b[i] = ki;
+    }
+    b[order + 1] = 0.0f;
+    for (int j = order + 1; j >= 1; --j) b[j] -= 0.95f * b[j - 1];
+    float product = 1.0f;
+    for (int i = order + 1; i >= 1; --i) {  // The step-down recursion.
+      const float ki = std::max(-0.999f, std::min(0.999f, b[i]));
+      const float scale = 1.0f / (1.0f - ki * ki);
+      product *= 1.0f - ki * ki;
+      for (int j = 1, m = i - 1; j <= m; ++j, --m) {
+        const float bj = b[j], bm = b[m];
+        b[j] = (bj - ki * bm) * scale;
+        if (j != m) b[m] = (bm - ki * bj) * scale;
+      }
+    }
+    return 1.0f / std::max(product, 1e-9f);
+  }
+
+  // The formant filter's level reference is the voice at kFormantLevelOrder
+  // rather than the whole order, for the CPU; this gain brings its power to
+  // the whole order's, de-emphasized as both are, for a white excitation.
+  // (The prediction errors' ratio alone, prod(1 - k^2) over the stages left
+  // out, is right before the de-emphasis but not after: the lows it lifts
+  // hold different shares of the two envelopes' power, so the reference was
+  // off by a different amount each frame. On wales with the swarm, 5.8% of
+  // 50 ms windows stood over 10 dB above their neighbours, against the
+  // vocoder's 3.3%; with the whole order, 3.6%. "There's still too much
+  // loudness variability in the formant algo", Adam, 2026-12-14.)
+  float FormantLevelCorrection(const float* k) const {
+    const int level_order = std::min(modulator_order_, kFormantLevelOrder);
+    return sqrtf(DeEmphasizedPower(k, modulator_order_) / DeEmphasizedPower(k, level_order));
+  }
+
   // |A(e^jw)|.
   static float Magnitude(const float* a, int order, float w) {
     float re = 0.0f, im = 0.0f;
@@ -1316,13 +1365,19 @@ class LpcVocoder {
   static const int kCrowdOrder = 10;
   // The formant filter's level reference (the vocoder's voice, for the
   // leveler), likewise: a lot of yellow and some red on the module with the
-  // whole order.
-  static const int kFormantLevelOrder = 10;
-  // Its voice comes out louder than the whole order's (the lower order's
-  // envelope is smoother, and the de-emphasis weighs it differently): the
-  // formant filter 1.7 dB over the vocoder on fortuneteller, 0.9 dB on
-  // happy_birthday, so 1.3 dB down.
-  static constexpr float kFormantLevelTrim = 0.861f;
+  // whole order. At 10 (2026-11-10 to 2026-12-17), even with
+  // FormantLevelCorrection() its level strayed from the whole order's frame
+  // by frame, where the smoother envelope met the carrier's harmonics
+  // differently: on 5 minutes of wales with the swarm, 5.4% of 50 ms windows
+  // stood over 10 dB above their neighbours (6.3% before the correction); at
+  // 20, 3.5%; at 40, 3.4%; the vocoder, 4.0%. Modelled, 20 against 10 costs
+  // about 1 point of the audio interrupt.
+  static const int kFormantLevelOrder = 20;
+  // The formant filter's level against the vocoder's (K-weighted): 1.3 dB
+  // under on fortuneteller and 0.2 dB under on happy_birthday at the trim
+  // before (0.861, from the reference at order 10 without the correction),
+  // so 0.75 dB up from it.
+  static constexpr float kFormantLevelTrim = 0.939f;
   float formant_level_gain_;
   struct CrowdFrame {
     int16_t k[kCrowdOrder];  // k[1..], at full scale 1.
