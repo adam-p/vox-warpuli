@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **Algorithm's centre flash** (commit 6b16648, 2026-12-20): the main LED goes dark for 100 ms as the Algorithm knob crosses the centre of a zone, where the formant shift is none, as Timbre's neutral flash does. Check that it fires once per crossing in every zone, in both directions, and never with the knob left alone, from the Algorithm CV, in the freeze positions at either end, or while holding the button and turning Algorithm.
 - **The formant filter's blow-out without the hiss** (2026-12-09): at either end of Timbre's travel, the output drive tops out at +24 dB (was +36) with a low-pass after it closing to 4.5 kHz. Check that it is no longer painful against the other zones, with an external carrier (the Legio at about 5 V) and the internal ones, and whether the pretty end now drops off in level at the very end (its -3 dB trim could go).
 - **The knobs jump on release after a hold** (fork 4aabd08): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
