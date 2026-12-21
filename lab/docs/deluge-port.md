@@ -466,6 +466,19 @@ Adam: "We also need a rebase soon, as Bribeluge dev proceeds quickly." Bribeluge
 - **Upstream's own image** (with its `ALIGN(0xFFFF)` padding, which this branch replaced with an assert) now ends at 0x202EDFD1, past 0x202E8000: by the bootloader's behaviour found on 2026-12-09, it would hang at power-on if flashed. Not tried. Bribeluge's GitHub issues are disabled.
 - **A display fault after loading over USB**: the text drawn too far right, stray pixels at the left edge. It came with `dbt loadfw` of plain upstream a3769f17 and of the rebase, and after a benchmark run, not with d76f7077 (with or without `-Os` on `gui/`); a power cycle clears it. Flashed from the SD card and booted, 03d82caf is right (Adam: "Behaviour seems correct"). So it is the OLED's state when firmware is started without a power cycle: only for sessions like the benchmark's, where a power cycle afterwards puts it right.
 
+## For later: the vocoder's analysis as modulation sources (2026-12-20)
+
+The reverse of the section above: the vocoder's analysis of the voice as sources the Deluge's patching can send to other params. On Warps this was never possible, as both outputs are AC-coupled (triggers only); inside the Deluge there are no jacks in the way. Adam: "That's an interesting thing to make a note of for later." The idea came from Workshop Computer cards that put such things on CV outputs: RYK's 355 Pitch to Voltage (tracked 1V/oct pitch, envelope, a gate above a threshold, and a trigger crossing it) and the Voder card (formant energy and vowel position).
+
+What the DSP has now:
+
+- **The tracked pitch** (`Modulator::tracked_note_`, a MIDI note, every 8 ms hop) and whether the hop is voiced.
+- **The voice's level**, as the gate and the level followers see it.
+- **Syllable onsets**, as triggers, from the archived trial (tag `archive/aux-triggers`; the design history's outputs section).
+- **F1 and F2** (`LpcVocoder` `formant_hz`), but only in the formant filter zone: `formant_analyzer_` runs only while `analysis_formants_` is set, so another zone would pay for that analysis too.
+
+To work out when it comes up: how the Deluge's patch sources are declared and whether a whole-synth source can be added beside its per-voice ones; where the values live, given that a kit row's Sound has no room left (see above: the newest voice's values already went into the vocoder's own state); and the lag, about 30 to 40 ms behind the live voice (the analysis' hop and window).
+
 ## Risks
 
 - **CPU** is the main one; two vocoders in a song may be too many. If a zone is too heavy, its analysis order or band count can come down for the Deluge, as was done for Warps.

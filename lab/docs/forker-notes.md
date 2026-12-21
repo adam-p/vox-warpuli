@@ -89,7 +89,7 @@ Adam (2026-12-14): "Make aux output produce a square wave that matches the track
 
 ### Syllable triggers on the Aux output
 
-A detector that fires a trigger at each syllable's onset, from the voice's level between 150 Hz and 1 kHz (6 dB over a slowly rising valley, 100 ms hold-off, a −50 dBFS floor, no voicing requirement). It sounded right on every test recording, but as a clock it was finicky with some sequencers (one would not advance from it), and the Aux output went to the dry voice instead. The code is on the `eurorack` branch `aux-triggers` (5ddd53f). Note that the outputs are AC-coupled: triggers only, no gates or pitch CV.
+A detector that fires a trigger at each syllable's onset, from the voice's level between 150 Hz and 1 kHz (6 dB over a slowly rising valley, 100 ms hold-off, a −50 dBFS floor, no voicing requirement). It sounded right on every test recording, but as a clock it was finicky with some sequencers (one would not advance from it), and the Aux output went to the dry voice instead. The code is at the tag `archive/aux-triggers` (5ddd53f), and the design history's outputs section has the trial: the detector's rules, the sequencers tried, and the verdict. Note that the outputs are AC-coupled: triggers only, no gates or pitch CV.
 
 ### Snapped pitch following
 
