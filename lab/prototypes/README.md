@@ -4,7 +4,7 @@ The listening prototypes from the work on the fork, kept as a record. Each `vari
 
 They were written in a session's temporary directory, so their scripts name absolute paths there, and their copies of the fork's files are of the fork at the time: they may not build against today's code. Renders, built pages and recordings are not kept.
 
-`tools/` has the Node renderers the check scripts call (`render_ext.mjs`, `render_ext_cv.mjs`, `render_triggers.mjs`: the simulator's worklet run in Node, with knob, CV, button and test-control options) and two build scripts.
+`tools/` has the Node renderers the check scripts call (`render_ext.mjs`, `render_ext_cv.mjs`, `render_triggers.mjs`: the simulator's worklet run in Node, with knob, CV, button and test-control options) and two build scripts. `render_steps.mjs` (2026-12-20) reads the worklet from a build directory instead of a fixed path: knob positions stepped over the same stretch of a voice, or a knob or test control swept over a clip; `chords_timbre_check.py` measures where the chords zone's Timbre changes the sound from its steps.
 
 | Directory | What it tried |
 |---|---|
@@ -22,3 +22,4 @@ They were written in a session's temporary directory, so their scripts name abso
 | `variant_triggers_band` | Syllable triggers on the Aux output, the onset detector band-limited (branch `aux-triggers`, tag `archive/aux-triggers`) |
 | `variant_hold_timbre` | Hold+Timbre ideas, every one on a slider (version 3) |
 | `variant_timbre_packages` | Packages of those effects at Timbre's ends (version 4; dropped) |
+| `variant_vowel_snap` | The formant filter's F1 and F2 snapped toward the nearest of ten vowels, with an amount and a glide (its `patch.py` reads the repository's own `warps/dsp`, not a session's directory) |
