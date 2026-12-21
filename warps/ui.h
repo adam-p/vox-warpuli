@@ -128,6 +128,15 @@ class Ui {
   float timbre_pot_;
   uint32_t timbre_moved_;
   bool timbre_neutral_;
+  // The same for the Algorithm knob, which flashes it as it crosses the
+  // middle of a zone: the zone (-1 in the freeze positions) and the position
+  // in it from the middle at the last reading, and whether the next crossing
+  // counts.
+  float algorithm_pot_;
+  uint32_t algorithm_moved_;
+  int32_t algorithm_zone_;
+  float algorithm_from_middle_;
+  bool algorithm_armed_;
   uint32_t neutral_flash_;  // When the flash started; 0: none.
 
   DISALLOW_COPY_AND_ASSIGN(Ui);

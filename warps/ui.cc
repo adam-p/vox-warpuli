@@ -75,14 +75,26 @@ const uint8_t kUntrackedBrightness = 32;
 // voice model's neutral position (Modulator::timbre_neutral()), the knob's
 // own, without Timbre's CV, so that it flashes at the same place whatever
 // the CV ("CV should be ignored for the flash indicator", Adam, 2026-11-23);
-// only if the knob moved by kTimbreMoved within the last kTimbreMoving, so
+// only if the knob moved by kKnobMoved within the last kKnobMoving, so
 // that a CV moving Timbre does not flash it; not before kNeutralFlashFrom,
 // while the knobs' filters settle after power-up. In the clock's ticks:
 // 100 ms, 500 ms, 1 s.
 const uint32_t kNeutralFlash = 160;
-const uint32_t kTimbreMoving = 800;
+const uint32_t kKnobMoving = 800;
 const uint32_t kNeutralFlashFrom = 1600;
-const float kTimbreMoved = 0.003f;
+const float kKnobMoved = 0.003f;
+
+// The same flash as the Algorithm knob crosses the middle of a voice model's
+// zone, where the formant shift is none (Adam, 2026-12-20), with no dead zone
+// there: the knob's own reading (CvScaler::AlgorithmZonePosition()), never
+// the Algorithm CV, and only while the knob moves, as for Timbre; not in the
+// freeze positions, nor while the button is held (holding it and turning
+// Algorithm changes a setting). A crossing is the position in the zone
+// passing 0.5 between two readings in the same zone. After a crossing, the
+// position must get kAlgorithmRearm (of a zone, about 2.5 degrees of the
+// knob) from the middle before the next one counts, so that the knob's noise
+// at the middle does not flash it again.
+const float kAlgorithmRearm = 0.05f;
 
 void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   leds_.Init();
@@ -100,6 +112,11 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   timbre_pot_ = 0.0f;
   timbre_moved_ = 0;
   timbre_neutral_ = false;
+  algorithm_pot_ = 0.0f;
+  algorithm_moved_ = 0;
+  algorithm_zone_ = -1;
+  algorithm_from_middle_ = 0.0f;
+  algorithm_armed_ = true;
   neutral_flash_ = 0;
 
   for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
@@ -267,20 +284,47 @@ void Ui::Poll() {
         // vocoder orange; the choir magenta; the chords yellow; the formant
         // filter white; the whisper cyan. The freeze switch pulses it.
         // Dark for a moment as the Timbre knob turns Timbre into its neutral
-        // position (see kNeutralFlash).
+        // position (see kNeutralFlash), and as the Algorithm knob crosses the
+        // middle of a zone (see kAlgorithmRearm).
         const Parameters& p = modulator_->parameters();
         const uint32_t now = system_clock.milliseconds();
         const float timbre_pot = cv_scaler_->timbre_pot();
-        if (fabsf(timbre_pot - timbre_pot_) > kTimbreMoved) {
+        if (fabsf(timbre_pot - timbre_pot_) > kKnobMoved) {
           timbre_pot_ = timbre_pot;
           timbre_moved_ = now;
         }
         const bool neutral = modulator_->timbre_neutral(timbre_pot);
-        if (neutral && !timbre_neutral_ && now - timbre_moved_ < kTimbreMoving &&
+        if (neutral && !timbre_neutral_ && now - timbre_moved_ < kKnobMoving &&
             now >= kNeutralFlashFrom) {
           neutral_flash_ = now;
         }
         timbre_neutral_ = neutral;
+        const float algorithm_pot = cv_scaler_->algorithm_pot();
+        if (fabsf(algorithm_pot - algorithm_pot_) > kKnobMoved) {
+          algorithm_pot_ = algorithm_pot;
+          algorithm_moved_ = now;
+        }
+        int32_t zone;
+        float position;
+        if (cv_scaler_->AlgorithmZonePosition(algorithm_pot, &zone, &position)) {
+          const float from_middle = position - 0.5f;
+          const bool crossed = algorithm_armed_ && zone == algorithm_zone_ &&
+              (from_middle < 0.0f) != (algorithm_from_middle_ < 0.0f);
+          if (crossed) {
+            algorithm_armed_ = false;
+            if (now - algorithm_moved_ < kKnobMoving &&
+                now >= kNeutralFlashFrom && !switches_.pressed(0)) {
+              neutral_flash_ = now;
+            }
+          }
+          if (fabsf(from_middle) > kAlgorithmRearm) {
+            algorithm_armed_ = true;
+          }
+          algorithm_zone_ = zone;
+          algorithm_from_middle_ = from_middle;
+        } else {
+          algorithm_zone_ = -1;
+        }
         const uint8_t shift = p.freeze_switch && (now & 1023) < 512 ? 2 : 0;
         auto set_main = [&](uint8_t r, uint8_t g, uint8_t b) {
           leds_.set_main(r >> shift, g >> shift, b >> shift);

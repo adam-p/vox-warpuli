@@ -144,6 +144,19 @@ void CvScaler::Unlock(LockedPot pot) {
   locked_[pot] = false;
 }
 
+bool CvScaler::AlgorithmZonePosition(
+    float pot, int32_t* zone, float* position) const {
+  if (pot <= kFreezeRelease || pot >= 1.0f - kFreezeRelease) {
+    return false;
+  }
+  const float zone_width = (1.0f - 2.0f * kFreezeRelease) / kNumVoiceModelZones;
+  const float zones = (pot - kFreezeRelease) / zone_width;
+  *zone = static_cast<int32_t>(zones);
+  CONSTRAIN(*zone, 0, kNumVoiceModelZones - 1);
+  *position = zones - *zone;
+  return true;
+}
+
 float CvScaler::PotValue(LockedPot pot, int32_t adc) {
   return locked_[pot] ? locked_value_[pot] : lp_state_[adc];
 }
