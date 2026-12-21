@@ -89,7 +89,9 @@ const float kKnobMoved = 0.003f;
 // there: the knob's own reading (CvScaler::AlgorithmZonePosition()), never
 // the Algorithm CV, and only while the knob moves, as for Timbre; not in the
 // freeze positions, nor while the button is held (holding it and turning
-// Algorithm changes a setting). A crossing is the position in the zone
+// Algorithm changes a setting), nor while the freeze switch is on (the
+// position in the zone is then the place in the held voice, not the formant
+// shift). A crossing is the position in the zone
 // passing 0.5 between two readings in the same zone. After a crossing, the
 // position must get kAlgorithmRearm (of a zone, about 2.5 degrees of the
 // knob) from the middle before the next one counts, so that the knob's noise
@@ -313,7 +315,8 @@ void Ui::Poll() {
           if (crossed) {
             algorithm_armed_ = false;
             if (now - algorithm_moved_ < kKnobMoving &&
-                now >= kNeutralFlashFrom && !switches_.pressed(0)) {
+                now >= kNeutralFlashFrom && !switches_.pressed(0) &&
+                !p.freeze_switch) {
               neutral_flash_ = now;
             }
           }
