@@ -15,7 +15,8 @@ const server = http.createServer((req, res) => {
   const file = path.join(root, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
   if (!fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
   let body = fs.readFileSync(file);
-  if (file.endsWith('index.html')) {
+  // A fragment gets the artifact host's wrapper; a whole document is served as it is.
+  if (file.endsWith('index.html') && !body.toString('utf8', 0, 15).toLowerCase().startsWith('<!doctype')) {
     body = '<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel=icon href="data:,"><style>[hidden]{display:none!important}body{margin:0}</style></head><body>' + body + '</body></html>';
   }
   res.writeHead(200, {'content-type': types[path.extname(file)] || 'application/octet-stream'});
@@ -45,7 +46,7 @@ ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); }
   if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.text + ' ' + (m.params.exceptionDetails.exception?.description || ''));
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') problems.push(m.params.entry.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') problems.push(`${m.params.entry.text} ${m.params.entry.url || ''}`);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push(JSON.stringify(m.params.args));
 };
 const call = (method, params = {}) => new Promise((r) => { const n = ++id; pending.set(n, r); ws.send(JSON.stringify({id: n, method, params})); });
@@ -62,6 +63,8 @@ for (const scale of [1, 3]) {
   await evaluate(`document.getElementById('start').click()`);
   await sleep(3000);
   console.log(`scale ${scale}: model`, await evaluate(`document.getElementById('a-model').innerText`));
+  console.log('  start overlay display after the tap:', await evaluate(`getComputedStyle(document.getElementById('start')).display`));
+  console.log('  status:', await evaluate(`document.getElementById('status').innerText`));
   console.log('  help starts:', (await evaluate(`document.getElementById('t-help').innerText`)).slice(0, 90));
   console.log('  tests:', (await evaluate(`document.getElementById('test-controls').innerText`)).replace(/\s+/g, ' '));
   console.log('  page width / window:', await evaluate(`document.documentElement.scrollWidth + ' / ' + innerWidth`));
