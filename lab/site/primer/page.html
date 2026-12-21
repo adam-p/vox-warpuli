@@ -177,7 +177,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       </div>
       <div style="display:grid;gap:8px;min-width:0">
         <canvas id="specA" style="height:270px" aria-label="Spectrum of the synthesized vowel"></canvas>
-        <div class="legend"><span class="lc">source harmonics</span><span class="le">filter (vocal tract)</span><span class="lv">what comes out</span></div>
+        <div class="legend"><span class="lc">source harmonics</span><span class="le">filter (vocal tract)</span><span class="le dash">filter before the formant shift</span><span class="lv">what comes out</span></div>
       </div>
     </div>
     <div class="vowels" id="vowelsA" aria-label="Vowels"></div>
@@ -189,6 +189,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
         <label class="pill"><input type="radio" name="srcA" value="breath"><span>Breath (whisper)</span></label>
       </div>
       <div class="ctl"><label for="pitchA">Pitch <output id="pitchAOut"></output></label><input id="pitchA" type="range" min="0" max="1000" value="300"></div>
+      <div class="ctl"><label for="shiftA">Formant shift <output id="shiftAOut"></output></label><input id="shiftA" type="range" min="-100" max="100" value="0"></div>
+      <button id="shiftAZero">No shift</button>
     </div>
   </div>
   <div class="try">
@@ -198,6 +200,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line);
       <li>Hold a pitch and drag the dot. The harmonics stay where they are; only their heights change. You hear a different vowel at the same note.</li>
       <li>Two numbers are enough to tell most vowels apart. F1 rises as the jaw opens ("heed" to "had"). F2 rises as the tongue moves forward ("who'd" to "heed").</li>
       <li>Set Pitch near 600 Hz on "heed". The harmonics are so far apart that they barely touch the formants, and the vowel gets vague. This is why sopranos' high notes are hard to understand, and it matters again in lesson 6.</li>
+      <li>Hold a vowel and a pitch, then move <strong>Formant shift</strong>. The harmonics stay where they are, while every formant is multiplied by the same ratio: up an octave doubles them, down an octave halves them. The dashed curve is the filter before the shift. It sounds like the same vowel from a smaller or larger mouth. On this linear frequency axis the curve stretches or squeezes; on a musical (octave) axis it would slide sideways with its shape intact, hence "shift". On the vowel chart, the hollow ring is where the shifted F1 and F2 land, which can be near a different vowel. On the module, this is the Algorithm knob's position inside a zone (lesson 8 explains how the firmware does it).</li>
     </ul>
   </div>
   <div class="prose">
@@ -668,8 +671,13 @@ function playBuffer(x, spec) {
 }
 
 // ---------- Lesson 1: live source-filter ----------
-const A = { F1: 730, F2: 1090, F3: 2440, f0: pitchFromSlider(300), src: 'buzz', live: null, glide: null };
+// A.shift: the formant shift in octaves, -1 to +1. It multiplies every
+// formant and its bandwidth by the same ratio (the whole envelope scaled in
+// frequency, as the firmware's shift does), so each resonator keeps its Q.
+const A = { F1: 730, F2: 1090, F3: 2440, f0: pitchFromSlider(300), src: 'buzz', shift: 0, live: null, glide: null };
 const A_BW = [90, 110, 170], A_GAIN = [1, 0.6, 0.3], A_FS = 48000;
+const shiftRatioA = () => Math.pow(2, A.shift);
+const formantsA = r => [A.F1 * r, A.F2 * r, A.F3 * r];
 function bpResp(F, bw, f) {
   const w0 = 2 * Math.PI * F / A_FS, Q = F / bw, al = Math.sin(w0) / (2 * Q), w = 2 * Math.PI * f / A_FS;
   const nr = al * (1 - Math.cos(2 * w)), ni = al * Math.sin(2 * w);
@@ -678,10 +686,11 @@ function bpResp(F, bw, f) {
   const den = dr * dr + di * di;
   return [(nr * dr + ni * di) / den, (ni * dr - nr * di) / den];
 }
-function filterDbA(f) {
+// The filter's response at f, with the formant shift (unshifted: ratio 1).
+function filterDbA(f, ratio = shiftRatioA()) {
   let re = 0, im = 0;
-  const F = [A.F1, A.F2, A.F3];
-  for (let i = 0; i < 3; i++) { const [r, j] = bpResp(F[i], A_BW[i], f); re += A_GAIN[i] * r; im += A_GAIN[i] * j; }
+  const F = formantsA(ratio);
+  for (let i = 0; i < 3; i++) { const [r, j] = bpResp(F[i], A_BW[i] * ratio, f); re += A_GAIN[i] * r; im += A_GAIN[i] * j; }
   return 10 * Math.log10(re * re + im * im + 1e-12);
 }
 const PAD = { f2min: 650, f2max: 2600, f1min: 200, f1max: 900 };
@@ -718,9 +727,20 @@ function drawPad() {
   ctx.fillStyle = c.voice; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill();
   ctx.font = MONO; ctx.fillStyle = c.ink; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
   ctx.fillText(`F1 ${Math.round(A.F1)}  F2 ${Math.round(A.F2)}`, w - g.R - 2, g.T + 2);
+  if (A.shift !== 0) {
+    // Where the shifted formants land: a hollow ring, if on the chart.
+    const [s1, s2] = formantsA(shiftRatioA());
+    const on = s1 >= PAD.f1min && s1 <= PAD.f1max && s2 >= PAD.f2min && s2 <= PAD.f2max;
+    if (on) {
+      ctx.strokeStyle = c.voice; ctx.setLineDash([3, 3]); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(g.X(s2), g.Y(s1), 9, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.fillStyle = c.muted;
+    ctx.fillText(`shifted: F1 ${Math.round(s1)}  F2 ${Math.round(s2)}${on ? '' : ' (off the chart)'}`, w - g.R - 2, g.T + 18);
+  }
 }
 function drawSpecA() {
-  const fmax = 4000, P = freqFrame($('specA'), fmax, 6, 60), { ctx, X, Y, c } = P;
+  const fmax = 5000, P = freqFrame($('specA'), fmax, 6, 60), { ctx, X, Y, c } = P;
   if (A.src === 'buzz') {
     const n = Math.floor(fmax / A.f0);
     for (let k = 1; k <= n; k++) {
@@ -739,7 +759,8 @@ function drawSpecA() {
     ctx.strokeStyle = rgba(c.carrier, 0.7); ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(X(0), Y(-8)); ctx.lineTo(X(fmax), Y(-8)); ctx.stroke(); ctx.setLineDash([]);
   }
-  curve(P, fmax, filterDbA, c.env, 2.2);
+  if (A.shift !== 0) curve(P, fmax, f => filterDbA(f, 1), c.env, 1.4, [5, 4]);
+  curve(P, fmax, f => filterDbA(f), c.env, 2.2);
   ctx.font = MONO; ctx.fillStyle = c.muted; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
   ctx.fillText(A.src === 'buzz' ? `f0 ${Math.round(A.f0)} Hz` : 'noise: no harmonics', P.w - P.R - 4, P.T + 4);
 }
@@ -779,10 +800,12 @@ function liveSource() {
 }
 function liveUpdate(now) {
   const n = A.live; if (!n) return;
-  const c = ac(), t = c.currentTime, F = [A.F1, A.F2, A.F3];
+  // Q (F / bandwidth) does not change with the shift: both scale together.
+  const c = ac(), t = c.currentTime, F = formantsA(shiftRatioA());
   n.filters.forEach((f, i) => {
-    if (now) { f.frequency.value = F[i]; f.Q.value = F[i] / A_BW[i]; }
-    else { f.frequency.setTargetAtTime(F[i], t, 0.015); f.Q.setTargetAtTime(F[i] / A_BW[i], t, 0.015); }
+    const q = F[i] / (A_BW[i] * shiftRatioA());
+    if (now) { f.frequency.value = F[i]; f.Q.value = q; }
+    else { f.frequency.setTargetAtTime(F[i], t, 0.015); f.Q.setTargetAtTime(q, t, 0.015); }
   });
   if (A.src === 'buzz' && n.src.frequency) n.src.frequency.setTargetAtTime(A.f0, t, 0.02);
 }
@@ -831,6 +854,14 @@ function startGlide() {
   const ps = $('pitchA');
   const upd = () => { A.f0 = pitchFromSlider(+ps.value); $('pitchAOut').textContent = fmtHz(A.f0); drawSpecA(); liveUpdate(false); };
   ps.addEventListener('input', upd); upd();
+  const ss = $('shiftA');
+  const updShift = () => {
+    A.shift = +ss.value / 100;
+    $('shiftAOut').textContent = `${A.shift > 0 ? '+' : ''}${A.shift.toFixed(2)} oct · ×${shiftRatioA().toFixed(2)}`;
+    drawA(); liveUpdate(false);
+  };
+  ss.addEventListener('input', updShift); updShift();
+  $('shiftAZero').addEventListener('click', () => { ss.value = 0; updShift(); });
   document.querySelectorAll('input[name="srcA"]').forEach(r => r.addEventListener('change', () => { A.src = r.value; drawSpecA(); liveSource(); liveUpdate(true); }));
   $('playA').addEventListener('click', () => { A.live ? liveStop() : liveStart(); });
   $('glideA').addEventListener('click', () => { if (A.glide) stopGlide(); else { if (!A.live) liveStart(); startGlide(); } });
