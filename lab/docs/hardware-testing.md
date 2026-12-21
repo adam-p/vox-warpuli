@@ -4,12 +4,13 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **Algorithm's centre flash** (commit 6b16648, 2026-12-20): the main LED goes dark for 100 ms as the Algorithm knob crosses the centre of a zone, where the formant shift is none, as Timbre's neutral flash does. Check that it fires once per crossing in every zone, in both directions, and never with the knob left alone, from the Algorithm CV, in the freeze positions at either end, while holding the button and turning Algorithm, or while the freeze switch is on (since commit 49a549c). Since commit 9dd84ce the crossing uses the unfiltered knob reading: check whether the flash still lands at visibly different places coming clockwise and counterclockwise when approached slowly. If it does, check for play: stop at the flash, then turn back slowly and see how far the knob turns before anything changes.
+- **No Algorithm centre flash with the freeze switch** (commit 49a549c, 2026-12-20): scrubbing a held voice with the Algorithm knob no longer flashes the main LED at a zone's centre.
 - **The formant filter's blow-out without the hiss** (2026-12-09): at either end of Timbre's travel, the output drive tops out at +24 dB (was +36) with a low-pass after it closing to 4.5 kHz. Check that it is no longer painful against the other zones, with an external carrier (the Legio at about 5 V) and the internal ones, and whether the pretty end now drops off in level at the very end (its -3 dB trim could go).
 - **The knobs jump on release after a hold** (fork 4aabd08): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
 
 ## Tested
 
+- **Algorithm's centre flash** (commits 6b16648 and 9dd84ce, 2026-12-20): it flashes at each zone's centre. It also flashed while scrubbing with the freeze switch on, since fixed (above). Coming clockwise and counterclockwise it lands at visibly different places, even approached slowly, and finding the crossing on the unfiltered reading made no visible difference: "It's not really better, but I don't think we should bother pursuing this."
 - **The formant filter's level, steadier** (fork d5b9ebe, with the diagnostic build on top of it, 2026-12-17): the level reference at order 20 with a per-frame correction. "Sounds better. There's some yellow flashing but no red."
 - **The main output's full scale** (2026-11-30), on the Mordax: about 10 V peak. The flat tops sat at +10 V, the Mordax's own input limit, and at 5 V through an attenuator at half, so the ceiling is Warps'. The Level 2 CV's dB per volt entry (2026-11-13) assumed about 8 V; at 10 V its expected CVs become about 0.65 V and 1.06 V, still within reading accuracy of the 0.75 V and 1.1 V measured.
 - **The 🟦 knob's freeze plays an external carrier** (fork b339a9b, 2026-11-28): "I think that it's better this way."
