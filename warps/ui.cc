@@ -87,15 +87,18 @@ const float kKnobMoved = 0.003f;
 // The same flash as the Algorithm knob crosses the middle of a voice model's
 // zone, where the formant shift is none (Adam, 2026-12-20), with no dead zone
 // there: the knob's own reading (CvScaler::AlgorithmZonePosition()), never
-// the Algorithm CV, and only while the knob moves, as for Timbre; not in the
+// the Algorithm CV, and only while the knob moves, as for Timbre. Not in the
 // freeze positions, nor while the button is held (holding it and turning
 // Algorithm changes a setting), nor while the freeze switch is on (the
 // position in the zone is then the place in the held voice, not the formant
-// shift). A crossing is the position in the zone
-// passing 0.5 between two readings in the same zone. After a crossing, the
-// position must get kAlgorithmRearm (of a zone, about 2.5 degrees of the
-// knob) from the middle before the next one counts, so that the knob's noise
-// at the middle does not flash it again.
+// shift). A crossing is the position in the zone passing 0.5 between two
+// readings in the same zone, found on the unfiltered reading
+// (algorithm_pot_raw()) so that it does not lag the knob by the filter's time
+// constant (about 24 ms) in the direction of travel; whether the knob is
+// moving is judged on the filtered one. After a crossing, the position must
+// get kAlgorithmRearm (of a zone, about 2.5 degrees of the knob) from the
+// middle before the next one counts, so that the knob's noise at the middle
+// does not flash it again.
 const float kAlgorithmRearm = 0.05f;
 
 void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
@@ -308,7 +311,8 @@ void Ui::Poll() {
         }
         int32_t zone;
         float position;
-        if (cv_scaler_->AlgorithmZonePosition(algorithm_pot, &zone, &position)) {
+        if (cv_scaler_->AlgorithmZonePosition(
+                cv_scaler_->algorithm_pot_raw(), &zone, &position)) {
           const float from_middle = position - 0.5f;
           const bool crossed = algorithm_armed_ && zone == algorithm_zone_ &&
               (from_middle < 0.0f) != (algorithm_from_middle_ < 0.0f);

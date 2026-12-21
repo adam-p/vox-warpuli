@@ -82,6 +82,11 @@ class CvScaler {
   // The Timbre and Algorithm knobs alone, without their CV, 0 to 1.
   inline float timbre_pot() const { return lp_state_[ADC_PARAMETER_POT]; }
   inline float algorithm_pot() const { return lp_state_[ADC_ALGORITHM_POT]; }
+  // The Algorithm knob's latest reading, unfiltered: no lag behind the knob,
+  // but noisier.
+  inline float algorithm_pot_raw() const {
+    return adc_.float_value(ADC_ALGORITHM_POT);
+  }
   // For a reading of the Algorithm knob alone (algorithm_pot()): the voice
   // model's zone it is in, and its position there, 0 at the zone's start to 1
   // at its end (the formant shift without the CV: none at 0.5). False in the
