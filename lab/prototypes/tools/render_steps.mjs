@@ -11,6 +11,7 @@
 //       follow=0|1  pot=3 (the stepped knob)  from=0 to=1 steps=241
 //       positions=a,b,... (in place of from, to and steps)  start=seconds
 //       (the voice's stretch)  settle=seconds window=seconds  tests=a,b,...
+//       steptest=N:a,b,... (test control N's value at each step)
 //       mode=sweep  sweeptest=N  csv=file:name,name (with mode=sweep: those
 //       diagnostics, one row per state message)
 // Used for the chords zone's Timbre (chords_timbre_check.py) and the vowel
@@ -101,7 +102,10 @@ const start = Math.round(Number(o.start ?? 0) * sampleRate);
 const settle = Number(o.settle ?? 0.5), window = Number(o.window ?? 1.5);
 const windowBlocks = Math.round(window * sampleRate / 128);
 const out = new Float32Array(steps * windowBlocks * 128);
+// steptest=N:a,b,...: test control N set to these values, one a step.
+const stepTest = o.steptest ? o.steptest.split(':') : null;
 for (let s = 0; s < steps; ++s) {
+  if (stepTest) send({type: 'test', index: Number(stepTest[0]), value: Number(stepTest[1].split(',')[s])});
   send({type: 'pot', index: pot, value: positions ? positions[s] : from + (to - from) * s / (steps - 1)});
   send({type: 'seek', position: start});
   run(settle);
