@@ -87,9 +87,6 @@ struct Parameters {
   // The button's: hold the modulator's recent frames, in any zone, the zone
   // keeping its carrier and its variation.
   bool freeze_switch;
-  // With an internal carrier, input 1 works the freeze switch: a gate holds
-  // it while high, or else each trigger toggles it.
-  bool freeze_on_gate;
   float freeze_position;  // The position in them, 0 the oldest to 1 the newest.
   bool freeze_cv;         // The Algorithm CV is setting freeze_position.
   float formant_shift;  // 0..1: an octave down to an octave up, 0.5 = none.

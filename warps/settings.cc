@@ -46,7 +46,7 @@ void Settings::Init() {
     data_.state.carrier_shape = 1;
     data_.state.follow = 0;
     data_.state.fm_ratio_plus_one = 0;
-    data_.state.freeze_on_gate = 0;
+    data_.state.padding = 0;
     freshly_baked_ = true;
     Save();
   }

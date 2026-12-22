@@ -85,7 +85,6 @@ class Ui {
   void UpdateCarrierShape();
   void UpdateFollow();
   void UpdateFmRatio();
-  void UpdateFreezeOnGate();
   // While the button is held: a knob turned past kBorrowMoved is borrowed
   // for its setting.
   void PollBorrowedKnobs(uint32_t now);
@@ -112,8 +111,7 @@ class Ui {
   bool freeze_before_tap_;
   uint8_t carrier_shape_;
   bool follow_;
-  int32_t fm_ratio_;     // Parameters::fm_ratio.
-  bool freeze_on_gate_;  // Parameters::freeze_on_gate.
+  int32_t fm_ratio_;  // Parameters::fm_ratio.
   // The knobs' positions at the press; which knobs this hold has borrowed,
   // and the last one turned; whether a setting changed (saved on release).
   float press_pots_[LOCKED_POT_LAST];

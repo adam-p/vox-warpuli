@@ -52,9 +52,8 @@ using namespace stmlib;
 // they were at the press. Turned past kBorrowMoved, a knob sets its setting
 // instead, and the hold neither steps the carrier nor starts calibration, and
 // puts the freeze switch back: Timbre the FM carrier's ratio (kFmRatios, in
-// kNumFmRatios equal steps), Algorithm how input 1 works the freeze switch
-// (gate counter-clockwise of noon, triggers clockwise), each step taken
-// kSettingHysteresis past its edge. On release, both knobs' parameters
+// kNumFmRatios equal steps), each step taken kSettingHysteresis past its
+// edge. On release, both knobs' parameters
 // follow the knobs again at once, from wherever they were turned to: a zone
 // or Timbre jumps rather than waiting for the knob to come back to it.
 const uint32_t kDoubleTap = 400;
@@ -144,8 +143,6 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   fm_ratio_ = fm_ratio_plus_one && fm_ratio_plus_one <= kNumFmRatios
       ? fm_ratio_plus_one - 1 : kDefaultFmRatio;
   UpdateFmRatio();
-  freeze_on_gate_ = settings_->state().freeze_on_gate != 0;
-  UpdateFreezeOnGate();
 }
 
 void Ui::UpdateCarrierShape() {
@@ -161,11 +158,6 @@ void Ui::UpdateFollow() {
 void Ui::UpdateFmRatio() {
   modulator_->mutable_parameters()->fm_ratio = fm_ratio_;
   settings_->mutable_state()->fm_ratio_plus_one = static_cast<uint8_t>(fm_ratio_ + 1);
-}
-
-void Ui::UpdateFreezeOnGate() {
-  modulator_->mutable_parameters()->freeze_on_gate = freeze_on_gate_;
-  settings_->mutable_state()->freeze_on_gate = freeze_on_gate_ ? 1 : 0;
 }
 
 void Ui::PollBorrowedKnobs(uint32_t now) {
@@ -199,16 +191,6 @@ void Ui::PollBorrowedKnobs(uint32_t now) {
           setting_flash_ = now;
         }
       }
-    } else {
-      const bool gate = freeze_on_gate_
-          ? pots[i] < 0.5f + kSettingHysteresis
-          : pots[i] < 0.5f - kSettingHysteresis;
-      if (gate != freeze_on_gate_) {
-        freeze_on_gate_ = gate;
-        UpdateFreezeOnGate();
-        setting_changed_ = true;
-        setting_flash_ = now;
-      }
     }
     if (fabsf(pots[i] - press_pots_[i]) > kBorrowMoved) {
       last_borrowed_ = static_cast<LockedPot>(i);
@@ -220,7 +202,7 @@ void Ui::PollBorrowedKnobs(uint32_t now) {
 void Ui::ShowSetting(uint32_t now) {
   if (setting_flash_ && now - setting_flash_ < kSettingFlash) {
     leds_.set_main(0, 0, 0);
-  } else if (last_borrowed_ == LOCKED_POT_TIMBRE) {
+  } else {
     // The ratio: round the colour wheel from red at x0.5 to magenta at x5.
     static const uint8_t kRatioColours[kNumFmRatios][3] = {
       { 255, 0, 0 }, { 255, 100, 0 }, { 255, 200, 0 }, { 150, 255, 0 }, { 0, 255, 0 },
@@ -228,10 +210,6 @@ void Ui::ShowSetting(uint32_t now) {
       { 255, 0, 255 } };
     const uint8_t* c = kRatioColours[fm_ratio_];
     leds_.set_main(c[0], c[1], c[2]);
-  } else if (freeze_on_gate_) {
-    leds_.set_main(255, 255, 255);  // Gate: white.
-  } else {
-    leds_.set_main(0, 255, 0);  // Triggers: green.
   }
 }
 

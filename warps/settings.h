@@ -52,7 +52,7 @@ struct State {
   // Parameters::fm_ratio + 1, so that 0, which the 2 bytes of padding these
   // replace held, means none chosen yet (Ui's default).
   uint8_t fm_ratio_plus_one;
-  uint8_t freeze_on_gate;  // Parameters::freeze_on_gate.
+  uint8_t padding;
 };
 
 struct SettingsData {
