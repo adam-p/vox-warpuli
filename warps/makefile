@@ -40,6 +40,8 @@ TARGET         = warps
 PACKAGES       = warps \
 		warps/drivers \
 		warps/dsp \
+		warps/parasites \
+		warps/parasites/dsp \
 		stmlib/dsp \
 		stmlib/utils \
 		stmlib/system
