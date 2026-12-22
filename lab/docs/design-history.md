@@ -255,6 +255,8 @@ GPT-6.3 Astra takes audio as input, so it was tested (2026-12-11) as a second li
 
 What it is good for: checking renders for hiss and distortion, and comparing intelligibility between settings. Not for clicks or short dropouts, and not for which of two sounds is better.
 
+Parked (2026-12-21): a click detector that ignores jumps repeating at the carrier's pitch, meant for the clockwise freeze's clicking, was proposed and not built, since Adam no longer really hears that clicking: "I think we should leave this path for now."
+
 ## Open and backlog
 
 - **Hold+Timbre and Timbre packages: dropped for now** (2026-11-24). Brainstormed and prototyped in `docs/hold-timbre-ideas.md` (prototype versions 3 and 4). Adam: "I've decided that I don't want to do this 'timbre packages' stuff -- maybe later, but much later. I want to get to wrapping this up." Hold+Timbre keeps the FM ratio only.
