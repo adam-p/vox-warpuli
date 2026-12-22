@@ -1,8 +1,8 @@
 """Tests how well an audio model hears defects in vocoder renders.
 
   uv run tools/listening_test.py build
-  uv run tools/listening_test.py run [--effort low] [--max-weekly-points 10] [--match REGEX]
-  uv run tools/listening_test.py score [--effort low]
+  uv run tools/listening_test.py run [--effort high] [--max-weekly-points 10] [--match REGEX]
+  uv run tools/listening_test.py score [--effort high]
 
 build writes renders/listening_test/: clips/ and trials.json. The clips come from
 the public voices (voices/), through build/render.exe, with defects of known size
@@ -448,7 +448,7 @@ def main():
     run_parser.add_argument('--match', default='', help='only trials whose id matches')
     score_parser = commands.add_parser('score')
     for p in (run_parser, score_parser):
-        p.add_argument('--effort', default='low')
+        p.add_argument('--effort', default='high')
     args = parser.parse_args()
     if args.command == 'build':
         build()

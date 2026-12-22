@@ -39,7 +39,7 @@ class ToolUsed(CodexError):
 
 
 class Listener:
-    def __init__(self, model=MODEL, effort='low'):
+    def __init__(self, model=MODEL, effort='high'):
         self.model = model
         self.effort = effort
         self.next_id = 0
@@ -143,7 +143,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('prompt')
     parser.add_argument('files', type=Path, nargs='+')
-    parser.add_argument('--effort', default='low')
+    parser.add_argument('--effort', default='high')
     args = parser.parse_args()
     with Listener(effort=args.effort) as listener:
         reply, usage = listener.ask([args.prompt, *args.files])
