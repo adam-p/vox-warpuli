@@ -117,6 +117,7 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   timbre_pot_ = 0.0f;
   timbre_moved_ = 0;
   timbre_neutral_ = false;
+  chord_ = -1;
   algorithm_pot_ = 0.0f;
   algorithm_moved_ = 0;
   algorithm_zone_ = -1;
@@ -289,8 +290,8 @@ void Ui::Poll() {
         // vocoder orange; the choir magenta; the chords yellow; the formant
         // filter white; the whisper cyan. The freeze switch pulses it.
         // Dark for a moment as the Timbre knob turns Timbre into its neutral
-        // position (see kNeutralFlash), and as the Algorithm knob crosses the
-        // middle of a zone (see kAlgorithmRearm).
+        // position (see kNeutralFlash) or to another chord, and as the
+        // Algorithm knob crosses the middle of a zone (see kAlgorithmRearm).
         const Parameters& p = modulator_->parameters();
         const uint32_t now = system_clock.milliseconds();
         const float timbre_pot = cv_scaler_->timbre_pot();
@@ -304,6 +305,14 @@ void Ui::Poll() {
           neutral_flash_ = now;
         }
         timbre_neutral_ = neutral;
+        // The chord playing changed, and the Timbre knob is moving (a CV alone
+        // does not flash it): shows how much of the knob each chord has.
+        const int32_t chord = modulator_->chord();
+        if (chord != chord_ && chord >= 0 && chord_ >= 0 &&
+            now - timbre_moved_ < kKnobMoving && now >= kNeutralFlashFrom) {
+          neutral_flash_ = now;
+        }
+        chord_ = chord;
         const float algorithm_pot = cv_scaler_->algorithm_pot();
         if (fabsf(algorithm_pot - algorithm_pot_) > kKnobMoved) {
           algorithm_pot_ = algorithm_pot;

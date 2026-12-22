@@ -128,6 +128,7 @@ class Ui {
   float timbre_pot_;
   uint32_t timbre_moved_;
   bool timbre_neutral_;
+  int32_t chord_;  // Modulator::chord() at the last reading.
   // The same for the Algorithm knob, which flashes it as it crosses the
   // middle of a zone: the zone (-1 in the freeze positions) and the position
   // in it from the middle at the last reading, and whether the next crossing
