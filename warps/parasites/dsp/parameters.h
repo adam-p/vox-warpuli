@@ -48,7 +48,9 @@ enum FeatureMode {
   FEATURE_MODE_FREQUENCY_SHIFTER,
   FEATURE_MODE_BITCRUSHER,
   FEATURE_MODE_COMPARATOR,
-  FEATURE_MODE_VOCODER,
+  // In place of Parasites' Vocoder mode: vox-warpuli, which the shell runs
+  // with its own modulator (see warps.cc).
+  FEATURE_MODE_VOX_WARPULI,
   FEATURE_MODE_DELAY,
   FEATURE_MODE_META,
 };

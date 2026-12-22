@@ -39,6 +39,7 @@
 #include "warps/cv_scaler.h"
 
 #include "warps/dsp/modulator.h"
+#include "warps/parasites/dsp/modulator.h"
 
 namespace warps {
 
@@ -65,7 +66,18 @@ class Ui {
   Ui() { }
   ~Ui() { }
   
-  void Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator);
+  // The two modulators share their memory (see warps.cc): only the running
+  // feature mode's is touched.
+  void Init(
+      Settings* settings,
+      CvScaler* cv_scaler,
+      Modulator* modulator,
+      parasites::Modulator* parasites_modulator);
+  // The feature mode chosen, whose modulator the shell runs (see warps.cc).
+  inline parasites::FeatureMode feature_mode() const { return feature_mode_; }
+  // The shell has started feature_mode()'s modulator, or between two of
+  // Parasites' modes has kept it: the settings go to it.
+  void StartFeatureMode();
   void Poll();
   void DoEvents();
   void Panic() {
@@ -85,11 +97,17 @@ class Ui {
   void UpdateCarrierShape();
   void UpdateFollow();
   void UpdateFmRatio();
+  void UpdateParasitesCarrierShape();
+  inline bool vox_warpuli() const {
+    return running_feature_mode_ == parasites::FEATURE_MODE_VOX_WARPULI;
+  }
   // While the button is held: a knob turned past kBorrowMoved is borrowed
   // for its setting.
   void PollBorrowedKnobs(uint32_t now);
   // The main LED while a knob is borrowed: its setting.
   void ShowSetting(uint32_t now);
+  // The LEDs in UI_MODE_NORMAL in Parasites' modes, as in Parasites.
+  void PollParasites(uint32_t now);
 
   stmlib::EventQueue<16> queue_;
 
@@ -99,10 +117,19 @@ class Ui {
   Settings* settings_;
   CvScaler* cv_scaler_;
   Modulator* modulator_;
+  parasites::Modulator* parasites_modulator_;
+
+  parasites::FeatureMode feature_mode_;  // Chosen (see feature_mode()).
+  parasites::FeatureMode running_feature_mode_;  // Since StartFeatureMode().
+  // While the Algorithm knob is borrowed: the feature mode it points at,
+  // chosen on release.
+  int32_t feature_mode_choice_;
+  uint8_t parasites_carrier_shape_;  // parasites::Parameters::carrier_shape.
 
   UiMode mode_;
   uint32_t press_time_;
-  // The press started in UI_MODE_NORMAL as a tap, and may yet be a hold.
+  // The press started in UI_MODE_NORMAL as a tap, and may yet be a hold (or
+  // in Parasites' modes, turn Algorithm).
   bool tap_pending_;
   // A tap's time, for a second one within kDoubleTap, and the freeze switch
   // before it, which a double tap or a hold puts back.
@@ -136,6 +163,13 @@ class Ui {
   float algorithm_from_middle_;
   bool algorithm_armed_;
   uint32_t neutral_flash_;  // When the flash started; 0: none.
+
+  // Parasites' colours: each feature mode's while choosing it (Parasites'
+  // feature_mode_palette_), the Algorithm knob's in the Meta mode (stock's
+  // palette_) and in the others (Parasites' freq_shifter_palette_).
+  static const uint8_t feature_mode_palette_[10][3];
+  static const uint8_t parasites_meta_palette_[10][3];
+  static const uint8_t parasites_algorithm_palette_[10][3];
 
   DISALLOW_COPY_AND_ASSIGN(Ui);
 };

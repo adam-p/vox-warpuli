@@ -37,8 +37,10 @@ struct CalibrationData {
   float pitch_offset;
   float pitch_scale;
   float offset[4];
-  // Unused since the normalization probe is held low (see CvScaler); kept
-  // so that the stock firmware's saved calibration keeps its layout.
+  // For Parasites' modes, which detect the unpatched Level CV jacks as
+  // stock does (see CvScaler::ReadParasites()). Stock's calibration
+  // measured them and vox-warpuli's does not, so they are stock's, or else
+  // the default.
   float normalization_detection_threshold[2];
   uint8_t padding[28];
 };
@@ -52,7 +54,12 @@ struct State {
   // Parameters::fm_ratio + 1, so that 0, which the 2 bytes of padding these
   // replace held, means none chosen yet (Ui's default).
   uint8_t fm_ratio_plus_one;
-  uint8_t padding;
+  // Parasites' carrier shape (parasites::Parameters::carrier_shape) and
+  // the feature mode (parasites::FeatureMode) plus one, so that 0, which
+  // these bits held in stock's padding and in earlier vox-warpuli settings,
+  // means none chosen yet: vox-warpuli.
+  uint8_t parasites_carrier_shape : 4;
+  uint8_t feature_mode_plus_one : 4;
 };
 
 struct SettingsData {

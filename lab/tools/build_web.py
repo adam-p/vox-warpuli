@@ -47,6 +47,7 @@ SOURCES = [
     EURORACK / 'warps' / 'ui.cc',
     EURORACK / 'warps' / 'settings.cc',
     EURORACK / 'warps' / 'dsp' / 'oscillator.cc',
+    EURORACK / 'warps' / 'parasites' / 'parasites_resources.cc',
     EURORACK / 'stmlib' / 'dsp' / 'units.cc',
     EURORACK / 'stmlib' / 'utils' / 'random.cc',
     EURORACK / 'stmlib' / 'system' / 'system_clock.cc',

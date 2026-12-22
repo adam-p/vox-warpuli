@@ -147,12 +147,13 @@ class Modulator {
   Modulator() { }
   ~Modulator() { }
 
-  void Init(float sample_rate);
+  // vocoder: the stock vocoder of the Meta mode, kept outside so that it
+  // can share the CCM with vox-warpuli's state (see warps.cc).
+  void Init(float sample_rate, Vocoder* vocoder);
   void Process(ShortFrame* input, ShortFrame* output, size_t size);
   template<XmodAlgorithm algorithm>
   void Process1(ShortFrame* input, ShortFrame* output, size_t size);
   void ProcessFreqShifter(ShortFrame* input, ShortFrame* output, size_t size);
-  void ProcessVocoder(ShortFrame* input, ShortFrame* output, size_t size);
   void ProcessBitcrusher(ShortFrame* input, ShortFrame* output, size_t size);
   void ProcessDelay(ShortFrame* input, ShortFrame* output, size_t size);
   void ProcessDoppler(ShortFrame* input, ShortFrame* output, size_t size);
@@ -308,7 +309,7 @@ class Modulator {
   SampleRateConverter<SRC_DOWN, kOversampling, 48> src_down_;
   SampleRateConverter<SRC_UP, kLessOversampling, 48> src_up2_[2];
   SampleRateConverter<SRC_DOWN, kLessOversampling, 48> src_down2_[2];
-  Vocoder vocoder_;
+  Vocoder* vocoder_;
   QuadratureTransform quadrature_transform_[2];  
 
   stmlib::OnePole filter_[4];

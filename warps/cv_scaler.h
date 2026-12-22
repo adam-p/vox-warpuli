@@ -32,12 +32,48 @@
 #include "stmlib/stmlib.h"
 
 #include "warps/drivers/adc.h"
+#include "warps/drivers/codec.h"
 #include "warps/drivers/normalization_probe.h"
 
 #include "warps/dsp/parameters.h"
+#include "warps/parasites/dsp/parameters.h"
 #include "warps/settings.h"
 
 namespace warps {
+
+// Stock's, for Parasites' modes (see CvScaler::ReadParasites()): whether the
+// normalization probe's noise shows up in a jack, which it does when nothing
+// is patched there.
+class NormalizationDetector {
+ public:
+  NormalizationDetector() { }
+  ~NormalizationDetector() { }
+
+  void Init(float lp_coefficient, float threshold) {
+    score_ = 0.0f;
+    state_ = false;
+    threshold_ = threshold;
+    lp_coefficient_ = lp_coefficient;
+  }
+
+  void Process(float x, float y) {
+    // x is supposed to be centered!
+    score_ += lp_coefficient_ * (x * y - score_);
+
+    float hysteresis = state_ ? -0.05f * threshold_ : 0.0f;
+    state_ = score_ >= (threshold_ + hysteresis);
+  }
+
+  inline bool normalized() const { return state_; }
+
+ private:
+  float score_;
+  float lp_coefficient_;
+  float threshold_;
+  bool state_;
+
+  DISALLOW_COPY_AND_ASSIGN(NormalizationDetector);
+};
 
 // The knobs that the button's hold can borrow (see Ui): their parameters keep
 // their value while locked.
@@ -54,6 +90,25 @@ class CvScaler {
   
   void Init(CalibrationData* calibration_data);
   void Read(Parameters* parameters);
+
+  // Parasites' modes. They detect the unpatched jacks as stock does, by
+  // toggling the normalization probe at random each block; vox-warpuli holds
+  // it low. StartParasites() before the first ReadParasites(),
+  // StopParasites() after the last.
+  void StartParasites();
+  void StopParasites();
+  void ReadParasites(parasites::Parameters* parameters);
+  // Silences an audio input with nothing patched, as stock does.
+  void DetectAudioNormalization(Codec::Frame* in, size_t size);
+  // Stock's correction of the knobs' taper.
+  float UnwrapPot(float x) const;
+
+  // As stock: the normalization probe held low in Parasites' modes until
+  // CalibrateC3(), so that CalibrateOffsets() reads the unpatched Level CV
+  // jacks at 0 V.
+  void StartCalibration() {
+    normalization_probe_enabled_ = false;
+  }
 
   void CalibrateC1() {
     cv_c1_ = adc_.float_value(ADC_LEVEL_1_CV);
@@ -76,6 +131,7 @@ class CvScaler {
           calibration_data_->pitch_scale * c1;
       calibration_data_->offset[0] = c1 + 0.5f * (c1 - c3);
     }
+    normalization_probe_enabled_ = true;
     return success;
   }
 
@@ -110,13 +166,18 @@ class CvScaler {
  private:
   Adc adc_;
   CalibrationData* calibration_data_;
-  // Held low: the unpatched Level CV jacks, normalled to it, then read 0 V.
-  // Stock Warps toggled it every block to detect cables, and its switching
-  // was audible as static on input 2 at high gain.
+  // Held low in vox-warpuli: the unpatched Level CV jacks, normalled to it,
+  // then read 0 V. Stock Warps toggled it every block to detect cables, and
+  // its switching was audible as static on input 2 at high gain; Parasites'
+  // modes still do (see StartParasites()).
   NormalizationProbe normalization_probe_;
-  
+  NormalizationDetector normalization_detector_[4];
+  bool normalization_probe_value_[2];
+  bool normalization_probe_enabled_;  // Toggled at random, or held low.
+
   // The knob's value for its parameter (see Lock()).
   float PotValue(LockedPot pot, int32_t adc);
+  void DetectNormalization();
 
   float lp_state_[ADC_LAST];
   bool locked_[LOCKED_POT_LAST];
@@ -130,6 +191,8 @@ class CvScaler {
   float note_cv_;
   float note_pot_;
   float note_pot_quantized_;
+  float parasites_note_cv_;
+  float parasites_note_pot_;
   float cv_c1_;
 
   DISALLOW_COPY_AND_ASSIGN(CvScaler);

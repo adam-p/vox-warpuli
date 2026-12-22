@@ -52,10 +52,18 @@ using namespace stmlib;
 // they were at the press. Turned past kBorrowMoved, a knob sets its setting
 // instead, and the hold neither steps the carrier nor starts calibration, and
 // puts the freeze switch back: Timbre the FM carrier's ratio (kFmRatios, in
-// kNumFmRatios equal steps), each step taken kSettingHysteresis past its
-// edge. On release, both knobs' parameters
-// follow the knobs again at once, from wherever they were turned to: a zone
-// or Timbre jumps rather than waiting for the knob to come back to it.
+// kNumFmRatios equal steps), Algorithm the feature mode (Parasites' modes,
+// with vox-warpuli in place of its Vocoder: kNumFeatureModes stops on the
+// knob, after stock's correction of the knob's taper, as in Parasites),
+// chosen on release; each step taken kSettingHysteresis past its edge. On
+// release, both knobs' parameters follow the knobs again at once, from
+// wherever they were turned to: a zone or Timbre jumps rather than waiting
+// for the knob to come back to it.
+//
+// In Parasites' modes, as in Parasites: released without turning Algorithm,
+// it steps the carrier (external, then three shapes of the internal
+// oscillator); held and turning Algorithm, it chooses the feature mode as
+// above; held for kCalibrationHold, it starts calibration as above.
 const uint32_t kDoubleTap = 400;
 const uint32_t kCarrierHold = 1600;
 const uint32_t kCalibrationHold = 16000;
@@ -63,6 +71,7 @@ const float kBorrowMoved = 0.02f;
 const float kSettingHysteresis = 0.02f;
 // The FM carrier's ratio until one is chosen: x2.
 const int32_t kDefaultFmRatio = 5;
+const int32_t kNumFeatureModes = parasites::FEATURE_MODE_META + 1;
 // The main LED goes dark for kSettingFlash as a setting changes.
 const uint32_t kSettingFlash = 160;  // 100 ms.
 
@@ -100,7 +109,53 @@ const float kKnobMoved = 0.003f;
 // does not flash it again.
 const float kAlgorithmRearm = 0.05f;
 
-void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
+/* static */
+const uint8_t Ui::feature_mode_palette_[10][3] = {
+  { 255, 64, 0 },
+  { 0, 192, 64 },
+  { 255, 0, 64 },
+  { 0, 255, 192 },
+  { 64, 255, 0 },
+  { 0, 0, 255 },
+  { 255, 255, 0 },
+  { 255, 0, 255 },
+  { 0, 255, 192 },
+  { 255, 0, 0 },
+};
+
+/* static */
+const uint8_t Ui::parasites_meta_palette_[10][3] = {
+  { 0, 192, 64 },
+  { 64, 255, 0 },
+  { 255, 255, 0 },
+  { 255, 64, 0 },
+  { 255, 0, 0 },
+  { 255, 0, 64 },
+  { 255, 0, 255 },
+  { 0, 0, 255 },
+  { 0, 255, 192 },
+  { 0, 255, 192 },
+};
+
+/* static */
+const uint8_t Ui::parasites_algorithm_palette_[10][3] = {
+  { 0, 0, 64 },
+  { 0, 0, 255 },
+  { 0, 255, 192 },
+  { 0, 192, 64 },
+  { 64, 255, 0 },
+  { 255, 255, 0 },
+  { 255, 192, 0 },
+  { 255, 64, 0 },
+  { 255, 0, 0 },
+  { 255, 0, 0 },
+};
+
+void Ui::Init(
+    Settings* settings,
+    CvScaler* cv_scaler,
+    Modulator* modulator,
+    parasites::Modulator* parasites_modulator) {
   leds_.Init();
   switches_.Init();
 
@@ -108,11 +163,11 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   settings_ = settings;
   cv_scaler_ = cv_scaler;
   modulator_ = modulator;
+  parasites_modulator_ = parasites_modulator;
   tap_pending_ = false;
   tap_recent_ = false;
   last_tap_ = 0;
   freeze_before_tap_ = false;
-  modulator_->mutable_parameters()->freeze_switch = false;
   timbre_pot_ = 0.0f;
   timbre_moved_ = 0;
   timbre_neutral_ = false;
@@ -136,13 +191,37 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   if (carrier_shape_ > CARRIER_SHAPE_FM) {
     carrier_shape_ = CARRIER_SHAPE_SAW;
   }
-  UpdateCarrierShape();
   follow_ = settings_->state().follow != 0;
-  UpdateFollow();
   const uint8_t fm_ratio_plus_one = settings_->state().fm_ratio_plus_one;
   fm_ratio_ = fm_ratio_plus_one && fm_ratio_plus_one <= kNumFmRatios
       ? fm_ratio_plus_one - 1 : kDefaultFmRatio;
-  UpdateFmRatio();
+  parasites_carrier_shape_ = settings_->state().parasites_carrier_shape & 3;
+  const uint8_t feature_mode_plus_one = settings_->state().feature_mode_plus_one;
+  feature_mode_ = feature_mode_plus_one && feature_mode_plus_one <= kNumFeatureModes
+      ? static_cast<parasites::FeatureMode>(feature_mode_plus_one - 1)
+      : parasites::FEATURE_MODE_VOX_WARPULI;
+  running_feature_mode_ = feature_mode_;
+  feature_mode_choice_ = feature_mode_;
+}
+
+void Ui::StartFeatureMode() {
+  running_feature_mode_ = feature_mode_;
+  if (vox_warpuli()) {
+    tap_pending_ = false;
+    tap_recent_ = false;
+    modulator_->mutable_parameters()->freeze_switch = false;
+    UpdateCarrierShape();
+    UpdateFollow();
+    UpdateFmRatio();
+  } else {
+    parasites_modulator_->set_feature_mode(feature_mode_);
+    UpdateParasitesCarrierShape();
+  }
+}
+
+void Ui::UpdateParasitesCarrierShape() {
+  parasites_modulator_->mutable_parameters()->carrier_shape = parasites_carrier_shape_;
+  settings_->mutable_state()->parasites_carrier_shape = parasites_carrier_shape_;
 }
 
 void Ui::UpdateCarrierShape() {
@@ -163,9 +242,12 @@ void Ui::UpdateFmRatio() {
 void Ui::PollBorrowedKnobs(uint32_t now) {
   const float pots[LOCKED_POT_LAST] = { cv_scaler_->algorithm_pot(), cv_scaler_->timbre_pot() };
   for (int32_t i = 0; i < LOCKED_POT_LAST; ++i) {
+    if (i == LOCKED_POT_TIMBRE && !vox_warpuli()) {
+      continue;
+    }
     if (!borrowed_[i] && fabsf(pots[i] - press_pots_[i]) > kBorrowMoved) {
       borrowed_[i] = true;
-      if (!hold_borrowed_ && tap_pending_) {
+      if (!hold_borrowed_ && tap_pending_ && vox_warpuli()) {
         modulator_->mutable_parameters()->freeze_switch = freeze_before_tap_;
       }
       hold_borrowed_ = true;
@@ -191,6 +273,21 @@ void Ui::PollBorrowedKnobs(uint32_t now) {
           setting_flash_ = now;
         }
       }
+    } else {
+      // The stop the knob is nearest, unless within kSettingHysteresis (of
+      // the knob) of the current choice's edges.
+      const float stops = static_cast<float>(kNumFeatureModes - 1);
+      const float position = cv_scaler_->UnwrapPot(pots[i]) * stops;
+      const float hysteresis = kSettingHysteresis * stops;
+      if (position < feature_mode_choice_ - 0.5f - hysteresis ||
+          position > feature_mode_choice_ + 0.5f + hysteresis) {
+        int32_t choice = static_cast<int32_t>(position + 0.5f);
+        CONSTRAIN(choice, 0, kNumFeatureModes - 1);
+        if (choice != feature_mode_choice_) {
+          feature_mode_choice_ = choice;
+          setting_flash_ = now;
+        }
+      }
     }
     if (fabsf(pots[i] - press_pots_[i]) > kBorrowMoved) {
       last_borrowed_ = static_cast<LockedPot>(i);
@@ -202,6 +299,12 @@ void Ui::PollBorrowedKnobs(uint32_t now) {
 void Ui::ShowSetting(uint32_t now) {
   if (setting_flash_ && now - setting_flash_ < kSettingFlash) {
     leds_.set_main(0, 0, 0);
+  } else if (last_borrowed_ == LOCKED_POT_ALGORITHM) {
+    // The feature mode's colour, pulsing, as in Parasites.
+    const int32_t ramp = now & 127;
+    const int32_t pulse = (now & 255) < 128 ? 127 + ramp : 255 - ramp;
+    const uint8_t* c = feature_mode_palette_[feature_mode_choice_];
+    leds_.set_main((c[0] * pulse) >> 8, (c[1] * pulse) >> 8, (c[2] * pulse) >> 8);
   } else {
     // The ratio: round the colour wheel from red at x0.5 to magenta at x5.
     static const uint8_t kRatioColours[kNumFmRatios][3] = {
@@ -211,6 +314,33 @@ void Ui::ShowSetting(uint32_t now) {
     const uint8_t* c = kRatioColours[fm_ratio_];
     leds_.set_main(c[0], c[1], c[2]);
   }
+}
+
+void Ui::PollParasites(uint32_t now) {
+  if (hold_borrowed_ && switches_.pressed(0)) {
+    ShowSetting(now);
+  } else {
+    // Main LED: the Algorithm parameter, through the mode's palette.
+    const parasites::Parameters& p = parasites_modulator_->parameters();
+    const bool meta = running_feature_mode_ == parasites::FEATURE_MODE_META;
+    float zone = meta ? p.modulation_algorithm : p.raw_algorithm;
+    const uint8_t (*palette)[3] = meta
+        ? parasites_meta_palette_ : parasites_algorithm_palette_;
+    zone *= 8.0f;
+    MAKE_INTEGRAL_FRACTIONAL(zone);
+    int32_t zone_fractional_i = static_cast<int32_t>(zone_fractional * 256.0f);
+    uint8_t rgb[3];
+    for (int32_t i = 0; i < 3; ++i) {
+      int32_t a = palette[zone_integral][i];
+      int32_t b = palette[zone_integral + 1][i];
+      rgb[i] = a + ((b - a) * zone_fractional_i >> 8);
+    }
+    leds_.set_main(rgb[0], rgb[1], rgb[2]);
+  }
+  // Small LED: the carrier, off for the external, then green, yellow and red.
+  leds_.set_osc(
+      parasites_carrier_shape_ >= 2 ? 255 : 0,
+      parasites_carrier_shape_ > 0 && parasites_carrier_shape_ <= 2 ? 255 : 0);
 }
 
 void Ui::Poll() {
@@ -231,6 +361,7 @@ void Ui::Poll() {
       }
       hold_borrowed_ = false;
       setting_changed_ = false;
+      feature_mode_choice_ = feature_mode_;
     }
   }
 
@@ -261,6 +392,10 @@ void Ui::Poll() {
   bool blink = (system_clock.milliseconds() & 127) > 64;
   switch (mode_) {
     case UI_MODE_NORMAL:
+      if (!vox_warpuli()) {
+        PollParasites(system_clock.milliseconds());
+        break;
+      }
       {
         // Main LED: blue when the knob freezes, otherwise the voice model's
         // colour, the same whatever Timbre: the vocoder green; the channel
@@ -375,7 +510,7 @@ case UI_MODE_PANIC:
       break;
   }
   
-  if (modulator_->bypass()) {
+  if (vox_warpuli() ? modulator_->bypass() : parasites_modulator_->bypass()) {
     uint16_t red = system_clock.milliseconds() & 4095;
     uint16_t green = (system_clock.milliseconds() + 1333) & 4095;
     uint16_t blue = (system_clock.milliseconds() + 2667) & 4095;
@@ -399,7 +534,7 @@ void Ui::OnSwitchPressed(const Event& e) {
           CalibrateC3();
           break;
 default:
-          {
+          if (vox_warpuli()) {
             Parameters* p = modulator_->mutable_parameters();
             const uint32_t now = system_clock.milliseconds();
             if (tap_recent_ && now - last_tap_ < kDoubleTap) {
@@ -416,6 +551,8 @@ default:
               tap_recent_ = true;
               tap_pending_ = true;
             }
+          } else {
+            tap_pending_ = true;
           }
           break;
       }
@@ -433,7 +570,20 @@ default:
 
 void Ui::OnSwitchReleased(const Event& e) {
   if (hold_borrowed_) {
+    if (feature_mode_choice_ != feature_mode_) {
+      // The shell starts it (see warps.cc).
+      feature_mode_ = static_cast<parasites::FeatureMode>(feature_mode_choice_);
+      settings_->mutable_state()->feature_mode_plus_one =
+          static_cast<uint8_t>(feature_mode_ + 1);
+      setting_changed_ = true;
+    }
     if (setting_changed_) {
+      settings_->Save();
+    }
+  } else if (!vox_warpuli()) {
+    if (tap_pending_) {
+      parasites_carrier_shape_ = (parasites_carrier_shape_ + 1) & 3;
+      UpdateParasitesCarrierShape();
       settings_->Save();
     }
   } else if (tap_pending_ && static_cast<uint32_t>(e.data - 1) >= kCarrierHold) {
@@ -448,6 +598,7 @@ void Ui::OnSwitchReleased(const Event& e) {
 }
 
 void Ui::StartCalibration() {
+  cv_scaler_->StartCalibration();
   mode_ = UI_MODE_CALIBRATION_C1;
 }
 
@@ -503,7 +654,11 @@ case FACTORY_TESTING_READ_GATE:
       break;
       
     case FACTORY_TESTING_SET_BYPASS:
-      modulator_->set_bypass(argument);
+      if (vox_warpuli()) {
+        modulator_->set_bypass(argument);
+      } else {
+        parasites_modulator_->set_bypass(argument);
+      }
       break;
       
     case FACTORY_TESTING_CALIBRATE:
@@ -524,8 +679,13 @@ case FACTORY_TESTING_READ_GATE:
           case 5:
             // The end of the factory procedure: the carrier back to the
             // external one.
-            carrier_shape_ = 0;
-            UpdateCarrierShape();
+            if (vox_warpuli()) {
+              carrier_shape_ = 0;
+              UpdateCarrierShape();
+            } else {
+              parasites_carrier_shape_ = 0;
+              UpdateParasitesCarrierShape();
+            }
             break;
         }
       }

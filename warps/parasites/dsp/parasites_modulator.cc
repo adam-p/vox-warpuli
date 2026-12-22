@@ -43,7 +43,8 @@ using namespace stmlib;
 
 const float kXmodCarrierGain = 0.5f;
 
-void Modulator::Init(float sample_rate) {
+void Modulator::Init(float sample_rate, Vocoder* vocoder) {
+  vocoder_ = vocoder;
   bypass_ = false;
   feature_mode_ = FEATURE_MODE_META;
 
@@ -59,7 +60,7 @@ void Modulator::Init(float sample_rate) {
   xmod_oscillator_.Init(sample_rate);
   vocoder_oscillator_.Init(sample_rate);
   quadrature_oscillator_.Init(sample_rate);
-  vocoder_.Init(sample_rate);
+  vocoder_->Init(sample_rate);
 
   previous_parameters_.carrier_shape = 0;
   previous_parameters_.channel_drive[0] = 0.0f;
@@ -199,72 +200,6 @@ void Modulator::ProcessFreqShifter(
   previous_parameters_ = parameters_;
 }
 
-void Modulator::ProcessVocoder(
-    ShortFrame* input,
-    ShortFrame* output,
-    size_t size) {
-  float* carrier = buffer_[0];
-  float* modulator = buffer_[1];
-  float* main_output = buffer_[0];
-  float* aux_output = buffer_[2];
-
-  if (!parameters_.carrier_shape) {
-    fill(&aux_output[0], &aux_output[size], 0.0f);
-  }
-
-  // Convert audio inputs to float and apply VCA/saturation (5.8% per channel)
-  short* input_samples = &input->l;
-  for (int32_t i = parameters_.carrier_shape ? 1 : 0; i < 2; ++i) {
-      amplifier_[i].Process(
-          parameters_.channel_drive[i],
-          1.0f,
-          input_samples + i,
-          buffer_[i],
-          aux_output,
-          2,
-          size);
-  }
-
-  // If necessary, render carrier. Otherwise, sum signals 1 and 2 for aux out.
-  if (parameters_.carrier_shape) {
-    // Scale phase-modulation input.
-    for (size_t i = 0; i < size; ++i) {
-      internal_modulation_[i] = static_cast<float>(input[i].l) / 32768.0f;
-    }
-    OscillatorShape vocoder_shape = static_cast<OscillatorShape>(
-        parameters_.carrier_shape + 1);
-
-    // Outside of the transition zone between the cross-modulation and vocoding
-    // algorithm, we need to render only one of the two oscillators.
-    float carrier_gain = vocoder_oscillator_.Render(
-          vocoder_shape,
-          parameters_.note,
-          internal_modulation_,
-          aux_output,
-          size);
-    for (size_t i = 0; i < size; ++i) {
-      carrier[i] = aux_output[i] * carrier_gain;
-    }
-  }
-
-  float release_time = parameters_.modulation_parameter;
-  vocoder_.set_release_time(release_time * (2.0f - release_time));
-  vocoder_.set_formant_shift(parameters_.modulation_algorithm);
-  vocoder_.Process(modulator, carrier, main_output, size);
-
-  // Convert back to integer and clip.
-  while (size--) {
-    output->l = Clip16(static_cast<int32_t>(*main_output * 32768.0f));
-    output->r = Clip16(static_cast<int32_t>(*aux_output * 16384.0f));
-    ++main_output;
-    ++aux_output;
-    ++output;
-  }
-  previous_parameters_ = parameters_;
-}
-
-
-
 void Modulator::ProcessMeta(
     ShortFrame* input,
     ShortFrame* output,
@@ -389,9 +324,9 @@ void Modulator::ProcessMeta(
     float release_time = 4.0f * (parameters_.modulation_algorithm - 0.75f);
     CONSTRAIN(release_time, 0.0f, 1.0f);
 
-    vocoder_.set_release_time(release_time * (2.0f - release_time));
-    vocoder_.set_formant_shift(parameters_.modulation_parameter);
-    vocoder_.Process(modulator, carrier, main_output, size);
+    vocoder_->set_release_time(release_time * (2.0f - release_time));
+    vocoder_->set_formant_shift(parameters_.modulation_parameter);
+    vocoder_->Process(modulator, carrier, main_output, size);
   }
 
   // Cross-fade to raw modulator for the transition between cross-modulation
@@ -922,8 +857,8 @@ void Modulator::Process(ShortFrame* input, ShortFrame* output, size_t size) {
     Process1<ALGORITHM_COMPARATOR_CHEBYSCHEV>(input, output, size);
     break;
 
-  case FEATURE_MODE_VOCODER:
-    ProcessVocoder(input, output, size);
+  case FEATURE_MODE_VOX_WARPULI:
+    // Never here: vox-warpuli's own modulator runs instead (see warps.cc).
     break;
 
   case FEATURE_MODE_DELAY:

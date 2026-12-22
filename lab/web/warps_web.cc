@@ -75,6 +75,8 @@ bool codec_boost = false;  // The codec's line input gain on input 2.
 // Page only: the freeze switch's Wander stopped (see warps_set_wander()).
 bool wander_off = false;
 Settings settings;
+// Never run: the page runs vox-warpuli alone, but Ui takes both modulators.
+parasites::Modulator parasites_modulator;
 Ui ui;
 
 // Codec frames: l is the carrier input and the main output, r the modulator
@@ -190,7 +192,8 @@ EMSCRIPTEN_KEEPALIVE void warps_init() {
   modulator.Init(kSampleRate, &channel_vocoder, &chords);
   settings.Init();
   cv_scaler.Init(settings.mutable_calibration_data());
-  ui.Init(&settings, &cv_scaler, &modulator);
+  ui.Init(&settings, &cv_scaler, &modulator, &parasites_modulator);
+  ui.StartFeatureMode();
 }
 
 EMSCRIPTEN_KEEPALIVE ShortFrame* warps_input() { return input; }
