@@ -4,6 +4,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
+- **Twelve chords on Timbre** (branch `chords12-test`, 8fbb372, 2026-12-21; `build/warps/vox-warpuli-8fbb372-chords12-flash.wav`): in the chords zone the main LED flashes at each change of chord as the Timbre knob turns. How wide each chord's arc is, the two end chords' above all, and whether twelve is too many. Also the Timbre CV's scale: with the knob fully counter-clockwise, chord n should be centred at about n × 0.45 V (assumed from the jack reading ±5 V, not measured).
 - **No Algorithm centre flash with the freeze switch** (commit 49a549c, 2026-12-20): scrubbing a held voice with the Algorithm knob no longer flashes the main LED at a zone's centre.
 - **The formant filter's blow-out without the hiss** (2026-12-09): at either end of Timbre's travel, the output drive tops out at +24 dB (was +36) with a low-pass after it closing to 4.5 kHz. Check that it is no longer painful against the other zones, with an external carrier (the Legio at about 5 V) and the internal ones, and whether the pretty end now drops off in level at the very end (its -3 dB trim could go).
 - **The knobs jump on release after a hold** (fork 4aabd08): after hold and turn Algorithm or Timbre, letting go puts the zone or Timbre straight where the knob now points, with no waiting for the knob to pass back.
