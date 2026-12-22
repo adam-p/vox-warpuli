@@ -32,15 +32,16 @@
 //   note's period (kCombFeedback), pitched;
 // - CHORD_VOICE_FM: the FM carrier's voice (FmVoice, set_fm_shape()).
 //
-// A value from 0 to 1 picks one of kChords, chord n centred at
-// n / (kChords - 1), the first and last at the ends, so that evenly spaced
-// voltages sit in the middle of each. The sixth and the sevenths leave out
-// the fifth. The chord changes only once the value is kHysteresis past a
-// boundary, so that a noisy pot or CV does not flicker between them. A trial
-// of twelve chords, close, without the sub-octave: the open voicings and the
-// sub-octave's slot are still here, unused, until it is decided. The notes
-// are slots: the root, two upper notes (kSawsPerNote saws each in a swarm)
-// and the sub-octave (kSubSaws).
+// A value from 0 to 1 picks one of kSteps, step n centred at
+// n / (kSteps - 1), the first and last at the ends, so that evenly spaced
+// voltages sit in the middle of each. The first kSingleChords chords have a
+// step each, close; the others two, close then open: the lower of the two
+// upper notes an octave up, the rest held. Over each step the sub-octave
+// rises from none to its full level. The sixth and the sevenths leave out the
+// fifth. The step changes only once the value is kHysteresis past a boundary,
+// so that a noisy pot or CV does not flicker between them. The notes are
+// slots: the root, two upper notes (kSawsPerNote saws each in a swarm) and
+// the sub-octave (kSubSaws).
 // Levels move with a time constant of kFadeSeconds; a slot whose pitch
 // changes fades out to kSwitchLevel, takes its new pitch, and fades back in.
 // The sum is held at one saw's level (the notes are mostly uncorrelated);
@@ -75,33 +76,40 @@ class Chords {
   static const int kSawsPerNote = 8;
   static const int kSubSaws = 4;
   static const int kChords = 12;
+  // Unison (which has no open voicing), and the fifth and the fifth and
+  // octave (whose open voicings put a note too high).
+  static const int kSingleChords = 3;
+  static const int kSteps = kSingleChords + 2 * (kChords - kSingleChords);
   // CHORD_VOICE_NOISE's comb filter delay lines: periods up to this many
   // samples (31 Hz); longer ones are taken an octave up.
   static const int kCombSize = 1024;
 
-  // The upper notes' ratios to the root, close and open; 0: silent.
+  // The upper notes' ratios to the root, close; 0: silent.
   struct Chord {
     const char* name;
-    float close[2];
-    float open[2];
+    float upper[2];
   };
 
   static const Chord& GetChord(int index) {
     static const Chord chords[kChords] = {
-      { "unison", { 0.0f, 0.0f }, { 0.0f, 0.0f } },
-      { "fifth", { 1.5f, 0.0f }, { 3.0f, 0.0f } },
-      { "fifth and octave", { 1.5f, 2.0f }, { 2.0f, 3.0f } },
-      { "sus2", { 9.0f / 8.0f, 1.5f }, { 1.5f, 9.0f / 4.0f } },
-      { "sus4", { 4.0f / 3.0f, 1.5f }, { 1.5f, 8.0f / 3.0f } },
-      { "major", { 1.25f, 1.5f }, { 1.5f, 2.5f } },
-      { "major 6", { 1.25f, 5.0f / 3.0f }, { 5.0f / 3.0f, 2.5f } },
-      { "major 7", { 1.25f, 15.0f / 8.0f }, { 15.0f / 8.0f, 2.5f } },
-      { "dominant 7", { 1.25f, 7.0f / 4.0f }, { 7.0f / 4.0f, 2.5f } },
-      { "minor", { 1.2f, 1.5f }, { 1.5f, 2.4f } },
-      { "minor 7", { 1.2f, 9.0f / 5.0f }, { 9.0f / 5.0f, 2.4f } },
-      { "diminished", { 1.2f, 7.0f / 5.0f }, { 7.0f / 5.0f, 2.4f } },
+      { "unison", { 0.0f, 0.0f } },
+      { "fifth", { 1.5f, 0.0f } },
+      { "fifth and octave", { 1.5f, 2.0f } },
+      { "sus2", { 9.0f / 8.0f, 1.5f } },
+      { "sus4", { 4.0f / 3.0f, 1.5f } },
+      { "major", { 1.25f, 1.5f } },
+      { "major 6", { 1.25f, 5.0f / 3.0f } },
+      { "major 7", { 1.25f, 15.0f / 8.0f } },
+      { "dominant 7", { 1.25f, 7.0f / 4.0f } },
+      { "minor", { 1.2f, 1.5f } },
+      { "minor 7", { 1.2f, 9.0f / 5.0f } },
+      { "diminished", { 1.2f, 7.0f / 5.0f } },
     };
     return chords[index];
+  }
+
+  static int StepChord(int step) {
+    return step < kSingleChords ? step : kSingleChords + (step - kSingleChords) / 2;
   }
 
   void Init(float sample_rate) {
@@ -130,23 +138,27 @@ class Chords {
     fade_ = 1.0f - expf(-1.0f / (kFadeSeconds * sample_rate));
     lp_coefficient_ = 1.0f - expf(-2.0f * 3.14159265f * 5450.0f / sample_rate);
     lp_state_ = 0.0f;
-    chord_ = 0;
-    open_ = false;
+    step_ = 0;
     sub_ = 0.0f;
   }
 
   // out: the chord on a root (its frequency over the sample rate), at about
-  // one saw's level (-1 to 1 peaks). value: the chord.
+  // one saw's level (-1 to 1 peaks). value: the step, and the place
+  // in it.
   void Render(float root_increment, float value, ChordVoice voice, float* out,
               size_t size) {
-    const float position = value * (kChords - 1) + 0.5f;
-    const float margin = kHysteresis * (kChords - 1);
-    if (position < chord_ - margin || position > chord_ + 1 + margin) {
-      chord_ = std::max(0, std::min(kChords - 1, static_cast<int>(position)));
+    const float position = value * (kSteps - 1) + 0.5f;
+    const float margin = kHysteresis * (kSteps - 1);
+    if (position < step_ - margin || position > step_ + 1 + margin) {
+      step_ = std::max(0, std::min(kSteps - 1, static_cast<int>(position)));
     }
-    const Chord& chord = GetChord(chord_);
-    const float* upper = open_ ? chord.open : chord.close;
-    float target_ratio[kSlots] = { 1.0f, upper[0], upper[1], 0.5f };
+    // The first and last steps are half as wide.
+    const float low = step_ == 0 ? 0.5f : step_;
+    const float high = step_ == kSteps - 1 ? kSteps - 0.5f : step_ + 1;
+    sub_ = std::max(0.0f, std::min(1.0f, (position - low) / (high - low)));
+    const float* upper = GetChord(chord()).upper;
+    float target_ratio[kSlots] = {
+        1.0f, open() ? 2.0f * upper[0] : upper[0], upper[1], 0.5f };
     float target_level[kSlots] = { 1.0f, upper[0] > 0.0f ? 1.0f : 0.0f,
                                    upper[1] > 0.0f ? 1.0f : 0.0f, sub_ };
 
@@ -219,9 +231,12 @@ class Chords {
   // CHORD_VOICE_FM's shape, for the next Render().
   void set_fm_shape(const FmShape& shape) { fm_shape_ = shape; }
 
-  // For the page: the chord, whether open, and the sub-octave's level.
-  int chord() const { return chord_; }
-  bool open() const { return open_; }
+  // The step, its chord and whether that is open, and the sub-octave's level.
+  int step() const { return step_; }
+  int chord() const { return StepChord(step_); }
+  bool open() const {
+    return step_ >= kSingleChords && (step_ - kSingleChords) % 2 == 1;
+  }
   float sub() const { return sub_; }
 
  private:
@@ -408,8 +423,7 @@ class Chords {
   float fade_;
   float lp_coefficient_;
   float lp_state_;
-  int chord_;
-  bool open_;
+  int step_;
   float sub_;
 };
 

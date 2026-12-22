@@ -227,11 +227,11 @@ class Modulator {
   // vocoder's, choir's, formant filter's and whisper's about noon. The chords
   // zone has none (Timbre picks the chord), nor has the knob's freeze.
   bool timbre_neutral(float variation) const;
-  // The chord playing, an index for Chords::GetChord(), or -1 outside the
-  // chords zone and with the external carrier.
-  inline int32_t chord() const {
+  // The step of Chords playing, or -1 outside the chords zone and with the
+  // external carrier.
+  inline int32_t chord_step() const {
     return active_model_ == VOICE_MODEL_CHORDS &&
-        parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL ? chords_->chord() : -1;
+        parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL ? chords_->step() : -1;
   }
   // Audio interrupt side.
   void Process(ShortFrame* input, ShortFrame* output, size_t size);
