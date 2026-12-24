@@ -117,6 +117,8 @@ void Ui::Init(Settings* settings, CvScaler* cv_scaler, Modulator* modulator) {
   timbre_pot_ = 0.0f;
   timbre_moved_ = 0;
   timbre_neutral_ = false;
+  chord_step_ = -1;
+  voicing_flash_ = 0;
   algorithm_pot_ = 0.0f;
   algorithm_moved_ = 0;
   algorithm_zone_ = -1;
@@ -289,8 +291,9 @@ void Ui::Poll() {
         // vocoder orange; the choir magenta; the chords yellow; the formant
         // filter white; the whisper cyan. The freeze switch pulses it.
         // Dark for a moment as the Timbre knob turns Timbre into its neutral
-        // position (see kNeutralFlash), and as the Algorithm knob crosses the
-        // middle of a zone (see kAlgorithmRearm).
+        // position (see kNeutralFlash) or to another chord (blue for another
+        // voicing of the chord), and as the Algorithm knob crosses the middle
+        // of a zone (see kAlgorithmRearm).
         const Parameters& p = modulator_->parameters();
         const uint32_t now = system_clock.milliseconds();
         const float timbre_pot = cv_scaler_->timbre_pot();
@@ -304,6 +307,19 @@ void Ui::Poll() {
           neutral_flash_ = now;
         }
         timbre_neutral_ = neutral;
+        // In the chords zone: dark as the knob changes the chord, blue as it
+        // changes only the voicing; only while the Timbre knob moves, so that
+        // a CV alone does not flash it.
+        const int32_t step = modulator_->chord_step();
+        if (step != chord_step_ && step >= 0 && chord_step_ >= 0 &&
+            now - timbre_moved_ < kKnobMoving && now >= kNeutralFlashFrom) {
+          if (Chords::StepChord(step) != Chords::StepChord(chord_step_)) {
+            neutral_flash_ = now;
+          } else {
+            voicing_flash_ = now;
+          }
+        }
+        chord_step_ = step;
         const float algorithm_pot = cv_scaler_->algorithm_pot();
         if (fabsf(algorithm_pot - algorithm_pot_) > kKnobMoved) {
           algorithm_pot_ = algorithm_pot;
@@ -340,6 +356,8 @@ void Ui::Poll() {
           ShowSetting(now);
         } else if (neutral_flash_ && now - neutral_flash_ < kNeutralFlash) {
           leds_.set_main(0, 0, 0);
+        } else if (voicing_flash_ && now - voicing_flash_ < kNeutralFlash) {
+          leds_.set_main(0, 0, 255);
         } else if (p.freeze) {
           set_main(0, 0, 255);
         } else {

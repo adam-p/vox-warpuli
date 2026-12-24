@@ -60,9 +60,9 @@ enum VoiceModel {
   VOICE_MODEL_CHOIR,
   // The LPC vocoder, its internal carrier a chord on the pitch (see Chords):
   // a saw a note for the saw, a small swarm a note for the swarm, noise
-  // comb-filtered at each note for the noise. Variation: the chord in six
-  // steps (unison, fifth, fifth and octave, major, minor, sus4), and within
-  // each the voicing, from close to open, then an octave below fading in.
+  // comb-filtered at each note for the noise. Variation: the chord, in 21
+  // steps: unison, fifth, fifth and octave, then sus2, sus4, major, major 6,
+  // major 7, dominant 7, minor, minor 7 and diminished, each close then open.
   VOICE_MODEL_CHORDS,
   // Two resonators at the voice's first two formants in place of its whole
   // envelope (see LpcVocoder). Variation, about noon (a talking filter):

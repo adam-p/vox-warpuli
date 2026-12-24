@@ -238,20 +238,25 @@ a { color: var(--accent); }
       <div class="zone-head">
         <h3>Chords</h3>
         <span class="clock">Algorithm 12:03–1:27, unshifted at 12:45</span>
-        <span class="ledline"><span class="led" style="background:var(--led-chords)"></span>yellow, the same everywhere on Timbre</span>
-        <svg class="tdial" data-timbre="chords" viewBox="0 0 160 142" role="img" aria-label="Timbre: six chords in equal steps, unison from 7:00, fifth from 8:40, fifth and octave from 10:20, major from noon, minor from 1:40, sus4 from 3:20; within each step close, then open, then the octave below fading in"></svg>
+        <span class="ledline"><span class="led" style="background:var(--led-chords)"></span>yellow; turning Timbre, dark for a moment at each new chord, blue at each voicing</span>
+        <svg class="tdial" data-timbre="chords" viewBox="0 0 160 142" role="img" aria-label="Timbre: 21 steps of half an hour each, unison at 7:00, fifth from 7:15, fifth and octave from 7:45, then nine chords of two steps each, close then open: sus2 from 8:15, sus4 from 9:15, major from 10:15, major 6 from 11:15, major 7 from 12:15, dominant 7 from 1:15, minor from 2:15, minor 7 from 3:15, diminished from 4:15"></svg>
       </div>
       <div class="col">
         <span class="label">What you should hear</span>
-        <p>Your words sung by a chord on the pitch, in just intonation, each note voiced as the carrier: one saw for the saw; a swarm of 8 detuned, drifting saws for the swarm; for the noise, noise ringing at the note (a whispered chord). Timbre picks the chord in six equal steps, and within each step the voicing: close, then open (the upper notes spread over two octaves), then an octave below the root fading in.</p>
+        <p>Your words sung by a chord on the pitch, in just intonation, each note voiced as the carrier: one saw for the saw; a swarm of 8 detuned, drifting saws for the swarm; for the noise, noise ringing at the note (a whispered chord). Timbre picks the chord in 21 steps of half an hour each on the dial (about 0.25 V each of CV, with the knob fully counterclockwise; not yet measured): unison, the fifth, and the fifth and octave one step each, then nine chords two steps each, close then open (the lower of the two upper notes an octave up). The sixth and the sevenths leave out the fifth.</p>
         <dl class="sweep">
           <dt>7:00</dt><dd>Unison: the root alone.</dd>
-          <dt>8:40</dt><dd>Fifth (open: a twelfth).</dd>
-          <dt>10:20</dt><dd>Fifth and octave (open: octave and twelfth).</dd>
-          <dt>12:00</dt><dd>Major (open: fifth and tenth).</dd>
-          <dt>1:40</dt><dd>Minor (open: fifth and minor tenth).</dd>
-          <dt>3:20</dt><dd>Sus4 (open: fifth and eleventh).</dd>
-          <dt>in each step</dt><dd>Close for about the first third of the step, open after it; from 60% of the way through, the octave below fades in, full at the step's end. For major: close 12:00–12:35, open from 12:35, the octave below from 1:00.</dd>
+          <dt>7:15</dt><dd>Fifth.</dd>
+          <dt>7:45</dt><dd>Fifth and octave.</dd>
+          <dt>8:15</dt><dd>Sus2 (open from 8:45: fifth and ninth).</dd>
+          <dt>9:15</dt><dd>Sus4 (open from 9:45: fifth and eleventh).</dd>
+          <dt>10:15</dt><dd>Major (open from 10:45: fifth and tenth).</dd>
+          <dt>11:15</dt><dd>Major 6, no fifth (open from 11:45: sixth and tenth).</dd>
+          <dt>12:15</dt><dd>Major 7, no fifth (open from 12:45: seventh and tenth).</dd>
+          <dt>1:15</dt><dd>Dominant 7, the harmonic seventh (7:4), no fifth (open from 1:45: seventh and tenth).</dd>
+          <dt>2:15</dt><dd>Minor (open from 2:45: fifth and minor tenth).</dd>
+          <dt>3:15</dt><dd>Minor 7, no fifth (open from 3:45: seventh and minor tenth).</dd>
+          <dt>4:15</dt><dd>Diminished (open from 4:45: diminished fifth and minor tenth).</dd>
         </dl>
       </div>
       <div class="col">
@@ -370,7 +375,7 @@ a { color: var(--accent); }
       <div class="control">
         <h3>Timbre</h3>
         <p>The zone's own control (its variation), over the whole knob: the vocoder's ring modulation, the channel vocoder's band effects and release, the choir's swarm and digital effects, the chord and its voicing, the formant filter's talking filter to overtone singing, whisper's comb. In the knob's freeze, the vocoder's ring modulation; with the freeze switch, still the zone's own. The CV adds to the knob. The formant shift is on Algorithm, not here.</p>
-        <p><b>Neutral position:</b> the main LED goes dark for a moment as you turn the knob into the zone's neutral position, where Timbre adds nothing: fully counterclockwise in the vocoder zone, about noon in the channel vocoder, choir, formant filter and whisper. Chords has none. Only while the knob is moving: Timbre's CV never flashes it.</p>
+        <p><b>Neutral position:</b> the main LED goes dark for a moment as you turn the knob into the zone's neutral position, where Timbre adds nothing: fully counterclockwise in the vocoder zone, about noon in the channel vocoder, choir, formant filter and whisper. Chords has none; there it goes dark at each new chord and blue at each change of voicing instead. Only while the knob is moving: Timbre's CV never flashes it.</p>
       </div>
       <div class="control">
         <h3>Button</h3>
@@ -549,7 +554,10 @@ a { color: var(--accent); }
     });
   const mix = (a, b, p) => `color-mix(in srgb, ${b} ${Math.round(100 * p)}%, ${a})`;
   const ringRatio = ratio => Math.log2(ratio * 8) / 5;
-  const chordNames = ['uni', '5', '5+8', 'maj', 'min', 'sus4'];
+  // Chords' steps: n / 20 of Timbre, the first three chords one step, the others
+  // two (close, open); the marks at some of the chords.
+  const chordBounds = [[0, 0.025], [0.025, 0.075], [0.075, 0.125], [0.125, 0.225], [0.225, 0.325], [0.325, 0.425], [0.425, 0.525], [0.525, 0.625], [0.625, 0.725], [0.725, 0.825], [0.825, 0.925], [0.925, 1]];
+  const chordMarks = [[0, 'uni'], [0.05, '5'], [0.175, 'sus'], [0.375, 'maj'], [0.675, '7'], [0.775, 'min'], [0.975, 'dim']];
   const specs = {
     vocoder: {
       segments: [
@@ -583,18 +591,14 @@ a { color: var(--accent); }
       marks: [[0, 'dirty'], [0.5, 'plain'], [0.962, 'hold']],
       caption: 'effects',
     },
-    // Each step: close, open from 0.35 of it, the octave below fading in from 0.6.
+    // Each chord: close, then (after the first three) open.
     chords: {
-      segments: chordNames.flatMap((_, k) => {
-        const s = k / 6, w = 1 / 6;
-        return [
-          [s, s + 0.35 * w, mix('var(--track)', 'var(--led-chords)', 0.45)],
-          [s + 0.35 * w, s + 0.6 * w, mix('var(--track)', 'var(--led-chords)', 0.7)],
-          ...ramp(s + 0.6 * w, s + w, x => mix('var(--track)', 'var(--led-chords)', 0.7 + 0.3 * (x - s - 0.6 * w) / (0.4 * w)), 3),
-        ];
-      }),
-      ticks: [1, 2, 3, 4, 5].map(k => k / 6),
-      marks: chordNames.map((name, k) => [(k + 0.5) / 6, name]),
+      segments: chordBounds.flatMap(([a, b], k) => k < 3
+        ? [[a, b, mix('var(--track)', 'var(--led-chords)', 0.5)]]
+        : [[a, (a + b) / 2, mix('var(--track)', 'var(--led-chords)', 0.5)],
+           [(a + b) / 2, b, mix('var(--track)', 'var(--led-chords)', 0.85)]]),
+      ticks: chordBounds.slice(1).map(([a]) => a),
+      marks: chordMarks,
       caption: 'chord',
     },
     // Depth: the effects' share of their end amounts (modulator.cc's
