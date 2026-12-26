@@ -44,6 +44,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "stmlib/dsp/units.h"
+
 #include "warps/dsp/stored_voice_data.h"
 
 namespace warps {
@@ -66,7 +68,10 @@ class StoredVoice {
     float sum = 0.0f;
     for (int j = 0; j < kHalfTaps; ++j) sum += 2.0f * taps_[j];
     for (int j = 0; j < kHalfTaps; ++j) taps_[j] /= sum;
-    std::fill(history_, history_ + 2 * kHalfTaps, 0.0f);
+    std::fill(history_, history_ + 2 * kHalfTaps - 1 + kMaxBlock, 0.0f);
+    mirror_ = increment_ = 0.0f;
+    // The frames' reflection coefficients are sines, of an angle in 127ths of 90 degrees.
+    for (int i = 0; i < 128; ++i) sines_[i] = sinf(i * (float(M_PI) / 254.0f));
     std::fill(k_, k_ + kStoredVoiceOrder, 0.0f);
     std::fill(lattice_, lattice_ + kStoredVoiceOrder + 1, 0.0f);
     gain_ = voicing_ = level_ = de_emphasis_ = next_pulse_ = 0.0f;
@@ -99,9 +104,14 @@ class StoredVoice {
       else state_ = STATE_RESTING;
     }
     Plan(stretch && format == FORMAT_LPC, trigger, selection);
-    for (size_t i = 0; i < size; i += 2) {
-      Next(out + i);
+    since_trigger_ = std::min(since_trigger_ + size / 2, kTriggeredSeconds * kRate);
+    while (size) {
+      const size_t block = std::min<size_t>(size / 2, kMaxBlock);
+      RenderBlock(out, block);
+      out += 2 * block;
+      size -= 2 * block;
     }
+    if (state_ == STATE_SENTENCE) next_ = (syllable_ + 1) % kStoredVoiceSyllables;
   }
 
   State state() const { return state_; }
@@ -119,6 +129,8 @@ class StoredVoice {
   static constexpr float kSmoothing = 0.2f;  // Of the way there a step.
   static constexpr float kFade = 1.0f / (0.003f * kRate);
   static const int kHalfTaps = 12;
+  static const size_t kMaxBlock = 16;  // At 16 kHz.
+  static constexpr float kDbToSemitones = 1.9931569f;  // 12 / (20 log10(2)).
   // Against the recording's bands over 7 kHz, through the vocoder and channel
   // vocoder zones: 20 and 6 dB off at 0, 4 and 2 at 0.7, 4 and 3 at 1.
   static constexpr float kMirror = 0.7f;
@@ -152,6 +164,8 @@ class StoredVoice {
     sample_ = s.start * kStoredVoiceHop;
     predicted_ = s.adpcm_predicted;
     index_ = s.adpcm_index;
+    step_ = static_cast<int32_t>(speed_ * kPlaceSample + 0.5f);
+    SetEvent();
     if (format_ != FORMAT_LPC) level_ = 0.0f;
   }
 
@@ -193,39 +207,48 @@ class StoredVoice {
     }
   }
 
-  // The next sample at 16 kHz, to two at 32 kHz.
-  void Next(float* out) {
-    if (since_trigger_ < kTriggeredSeconds * kRate) since_trigger_ += 1.0f;
-    bool sounding = state_ != STATE_RESTING;
-    if (state_ == STATE_SENTENCE && pause_ > 0.0f) {
-      pause_ -= 1.0f;
-      sounding = false;
-      if (pause_ <= 0.0f) StartSentence(0);
-    }
-    level_ += std::max(-kFade, std::min(kFade, (sounding ? 1.0f : 0.0f) - level_));
-    if (format_ == FORMAT_PCM) {
-      for (int i = 0; i < 2; ++i) {
-        const int n = 2 * sample_ + i;
-        out[i] = sounding && n < kStoredVoiceSamples32
-            ? kStoredPcm[n] * (level_ * kStoredVoiceLevel / 32768.0f) : 0.0f;
+  // samples at 16 kHz, to twice as many at 32 kHz.
+  void RenderBlock(float* out, size_t samples) {
+    // The last 2 * kHalfTaps - 1 samples, then the new ones.
+    float* x = &history_[2 * kHalfTaps - 1];
+    float mirror[kMaxBlock];
+    for (size_t i = 0; i < samples; ++i) {
+      bool sounding = state_ != STATE_RESTING;
+      if (pause_ > 0.0f && state_ == STATE_SENTENCE) {
+        pause_ -= 1.0f;
+        sounding = false;
+        if (pause_ <= 0.0f) StartSentence(0);
+      }
+      const float target = sounding ? 1.0f : 0.0f;
+      if (level_ != target) level_ += std::max(-kFade, std::min(kFade, target - level_));
+      if (format_ == FORMAT_PCM) {
+        for (int j = 0; j < 2; ++j) {
+          const int n = 2 * sample_ + j;
+          out[2 * i + j] = sounding && n < kStoredVoiceSamples32
+              ? kStoredPcm[n] * (level_ * kStoredVoiceLevel / 32768.0f) : 0.0f;
+        }
+      } else {
+        x[i] = level_ * kStoredVoiceLevel * (format_ == FORMAT_LPC ? Synthesize() : Decode(sounding));
+        mirror[i] = format_ == FORMAT_LPC ? mirror_ : 0.0f;
       }
       if (sounding) Advance();
-      return;
     }
-    const float x = level_ * kStoredVoiceLevel * (format_ == FORMAT_LPC ? Synthesize() : Decode(sounding));
-    if (sounding) Advance();
+    if (format_ == FORMAT_PCM) return;
     // Up to 32 kHz: the samples, and between them the half-band filter.
-    std::copy(history_ + 1, history_ + 2 * kHalfTaps, history_);
-    history_[2 * kHalfTaps - 1] = x;
-    float between = 0.0f;
-    for (int j = 0; j < kHalfTaps; ++j) {
-      between += taps_[j] * (history_[kHalfTaps - 1 - j] + history_[kHalfTaps + j]);
+    const float* taps = taps_;
+    for (size_t i = 0; i < samples; ++i) {
+      const float* h = &history_[i];
+      float between = 0.0f;
+      #pragma GCC unroll 12
+      for (int j = 0; j < kHalfTaps; ++j) {
+        between += taps[j] * (h[kHalfTaps - 1 - j] + h[kHalfTaps + j]);
+      }
+      // Consonants' noise mirrored above 8 kHz, where the frames hold nothing:
+      // every other sample's sign turned, at mirror's level, added.
+      *out++ = h[kHalfTaps - 1] * (1.0f + mirror[i]);
+      *out++ = between * (1.0f - mirror[i]);
     }
-    // Consonants' noise mirrored above 8 kHz, where the frames hold nothing:
-    // every other sample's sign turned, at mirror's level, added.
-    const float mirror = format_ == FORMAT_LPC ? kMirror * (1.0f - voicing_) : 0.0f;
-    out[0] = history_[kHalfTaps - 1] * (1.0f + mirror);
-    out[1] = between * (1.0f - mirror);
+    for (int i = 0; i < 2 * kHalfTaps - 1; ++i) history_[i] = history_[i + samples];
   }
 
   void Advance() {
@@ -236,23 +259,39 @@ class StoredVoice {
       if (hold_ > 0.0f) return;
       hold_ = 0.0f;
       state_ = STATE_SYLLABLE;
+      SetEvent();
     }
-    place_ += static_cast<int32_t>(speed_ * kPlaceSample + 0.5f);
+    place_ += step_;
+    if (place_ >= event_) Arrive();
+  }
+
+  // The next place where something happens.
+  void SetEvent() {
+    const StoredSyllable& s = kStoredSyllables[syllable_];
     if (state_ == STATE_SYLLABLE) {
-      const StoredSyllable& s = kStoredSyllables[syllable_];
-      if (hold_ != 0.0f && place_ >= s.vowel * kPlaceFrame) {
-        place_ = s.vowel * kPlaceFrame;
+      event_ = (hold_ != 0.0f ? s.vowel : s.end) * kPlaceFrame;
+    } else {
+      event_ = (syllable_ + 1 < kStoredVoiceSyllables
+          ? kStoredSyllables[syllable_ + 1].start : kStoredVoiceFrames - 1) * kPlaceFrame;
+    }
+  }
+
+  void Arrive() {
+    if (state_ == STATE_SYLLABLE) {
+      if (hold_ != 0.0f) {
+        place_ = event_;
         state_ = STATE_HOLDING;
-      } else if (place_ >= s.end * kPlaceFrame) {
+      } else {
         state_ = STATE_RESTING;
       }
       return;
     }
-    while (syllable_ + 1 < kStoredVoiceSyllables && place_ >= kStoredSyllables[syllable_ + 1].start * kPlaceFrame) {
+    if (syllable_ + 1 < kStoredVoiceSyllables) {
       ++syllable_;
+      SetEvent();
+    } else {
+      pause_ = kPauseSeconds * kRate;
     }
-    next_ = (syllable_ + 1) % kStoredVoiceSyllables;
-    if (place_ >= (kStoredVoiceFrames - 1) * kPlaceFrame) pause_ = kPauseSeconds * kRate;
   }
 
   // The LPC frame at place_: a buzz at the stored pitch, and noise, in the
@@ -262,9 +301,10 @@ class StoredVoice {
       update_ = kUpdate - 1;
       const int frame = std::min<int>(place_ / kPlaceFrame, kStoredVoiceFrames - 2);
       if (frame != frame_) {
-        frame_ = frame;
-        DecodeFrame(kStoredFrames[frame], &a_);
+        if (frame == frame_ + 1 && frame_ >= 0) a_ = b_;
+        else DecodeFrame(kStoredFrames[frame], &a_);
         DecodeFrame(kStoredFrames[frame + 1], &b_);
+        frame_ = frame;
       }
       const float t = std::min(static_cast<float>(place_ - frame * kPlaceFrame) / kPlaceFrame, 1.0f);
       for (int i = 0; i < kStoredVoiceOrder; ++i) {
@@ -274,26 +314,32 @@ class StoredVoice {
       voicing_ += kSmoothing * (a_.voicing + t * (b_.voicing - a_.voicing) - voicing_);
       pitch_ += kSmoothing * (a_.pitch + t * (b_.pitch - a_.pitch) - pitch_);
       buzz_gain_ = sqrtf(voicing_);
-      noise_gain_ = sqrtf(3.0f * (1.0f - voicing_));  // Uniform, to a power of 1.
+      noise_gain_ = sqrtf(3.0f * (1.0f - voicing_)) * (1.0f / 2147483648.0f);  // Uniform, to a power of 1.
+      mirror_ = kMirror * (1.0f - voicing_);
+      increment_ = pitch_ * (1.0f / kRate);
     }
     float buzz = next_pulse_;
     next_pulse_ = 0.0f;
-    const float increment = pitch_ / kRate;
-    phase_ += increment;
+    phase_ += increment_;
     if (phase_ >= 1.0f) {
       phase_ -= 1.0f;
       // Between this sample and the next, by when it fell due.
-      const float late = phase_ / increment;
-      const float pulse = sqrtf(1.0f / increment);
+      const float late = phase_ / increment_;
+      const float pulse = sqrtf(1.0f / increment_);
       buzz += pulse * late;
       next_pulse_ = pulse * (1.0f - late);
     }
     noise_ = noise_ * 1664525u + 1013904223u;
-    const float noise = static_cast<int32_t>(noise_) * (1.0f / 2147483648.0f);
+    const float noise = static_cast<int32_t>(noise_);
     float e = gain_ * (buzz * buzz_gain_ + noise * noise_gain_);
-    for (int m = kStoredVoiceOrder; m > 0; --m) {
-      e -= k_[m - 1] * lattice_[m - 1];
-      lattice_[m] = lattice_[m - 1] + k_[m - 1] * e;
+    const float* k = &k_[kStoredVoiceOrder];
+    float* delay = &lattice_[kStoredVoiceOrder];
+    #pragma GCC unroll 20
+    for (int m = 0; m < kStoredVoiceOrder; ++m) {
+      const float reflection = *--k;
+      const float delayed = *--delay;
+      e -= reflection * delayed;
+      delay[1] = delayed + reflection * e;
     }
     lattice_[0] = e;
     de_emphasis_ = e + 0.9f * de_emphasis_;
@@ -325,12 +371,13 @@ class StoredVoice {
     float gain, pitch, voicing;
     float k[kStoredVoiceOrder];
   };
-  static void DecodeFrame(const uint8_t* bytes, Frame* frame) {
-    frame->gain = bytes[0] ? powf(10.0f, 0.375f * (bytes[0] - 255) / 20.0f) : 0.0f;
-    frame->pitch = 50.0f * exp2f(bytes[1] / 96.0f);
+  void DecodeFrame(const uint8_t* bytes, Frame* frame) const {
+    frame->gain = bytes[0] ? stmlib::SemitonesToRatioSafe(kDbToSemitones * 0.375f * (bytes[0] - 255)) : 0.0f;
+    frame->pitch = 50.0f * stmlib::SemitonesToRatio(bytes[1] * 0.125f);
     frame->voicing = bytes[2] / 255.0f;
     for (int i = 0; i < kStoredVoiceOrder; ++i) {
-      frame->k[i] = sinf(static_cast<int8_t>(bytes[3 + i]) * (float(M_PI) / 254.0f));
+      const int8_t k = bytes[3 + i];
+      frame->k[i] = k < 0 ? -sines_[-k] : sines_[k];
     }
   }
 
@@ -359,7 +406,11 @@ class StoredVoice {
   float de_emphasis_;
   float level_;  // 0 to 1, fading in and out.
   float taps_[kHalfTaps];
-  float history_[2 * kHalfTaps];
+  float history_[2 * kHalfTaps - 1 + kMaxBlock];
+  int32_t step_;   // In place_, a sample.
+  int32_t event_;  // See SetEvent().
+  float mirror_, increment_;
+  float sines_[128];
 };
 
 }  // namespace warps
