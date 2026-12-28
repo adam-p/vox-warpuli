@@ -46,7 +46,8 @@ using namespace stmlib;
 // pitch follows the modulator's. Released after kCarrierHold, it puts the switch
 // back and steps the carrier; held for kCalibrationHold (with both Level CV jacks
 // unpatched), starts calibration. In the clock's ticks (see Poll()): 250 ms, 1 s
-// and 10 s.
+// and 4.9 s, Parasites' calibration hold, so that it is the same in every
+// feature mode and in Parasites.
 //
 // Held, it borrows the Algorithm and Timbre knobs: their parameters stay as
 // they were at the press. Turned past kBorrowMoved, a knob sets its setting
@@ -66,7 +67,7 @@ using namespace stmlib;
 // above; held for kCalibrationHold, it starts calibration as above.
 const uint32_t kDoubleTap = 400;
 const uint32_t kCarrierHold = 1600;
-const uint32_t kCalibrationHold = 16000;
+const uint32_t kCalibrationHold = 7800;
 const float kBorrowMoved = 0.02f;
 const float kSettingHysteresis = 0.02f;
 // The FM carrier's ratio until one is chosen: x2.
