@@ -4,7 +4,6 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## To test
 
-- **The stored voice, always on** (`build/warps/vox-warpuli-29be3b4-stored-voice-diagnostic-always-on.wav`, 2026-12-26, a diagnostic build, not for keeping): "To be, or not to be" loops in place of input 2, whatever is patched there, at Level 2's level. That it no longer halts in any zone; and the LEDs again, now that it plays all the time: the main LED red, an analysis or the stored voice late; yellow, together over 6 of their 8 ms; the small LED red, an audio interrupt over 90% of its block.
 - **The twelve chords, final**: in the chords zone, 21 steps on Timbre (unison, fifth, fifth and octave, then nine chords close then open), no sub-octave; the main LED dark at each new chord and blue at each new voicing while the knob turns, and not on Timbre's CV alone. That it plays as the kitchen sink did without the sub-octave, and that an LFO or sequence on Timbre's CV no longer flashes it.
 - **No Algorithm centre flash with the freeze switch** (commit 49a549c, 2026-12-20): scrubbing a held voice with the Algorithm knob no longer flashes the main LED at a zone's centre.
 - **The formant filter's blow-out without the hiss** (2026-12-09): at either end of Timbre's travel, the output drive tops out at +24 dB (was +36) with a low-pass after it closing to 4.5 kHz. Check that it is no longer painful against the other zones, with an external carrier (the Legio at about 5 V) and the internal ones, and whether the pretty end now drops off in level at the very end (its -3 dB trim could go).
@@ -12,6 +11,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 
 ## Tested
 
+- **The stored voice, always on** (`build/warps/vox-warpuli-29be3b4-stored-voice-diagnostic-always-on.wav`, 2026-12-27): "No halts now. Still no red."
 - **The stored voice's CPU** (`build/warps/vox-warpuli-29be3b4-stored-voice-diagnostic.wav`, 2026-12-26), playing only while input 2 was silent: "I haven't seen any red, although formant is certainly yellow." It halted for a second or two at a time in most zones; see `design-history.md`.
 - **The chords zone's kitchen sink** (branch `chords12-test`, c15cbfd, 2026-12-21; `build/warps/vox-warpuli-c15cbfd-chords12-kitchen-sink.wav`): 21 steps on Timbre, about 0.25 V each: unison, the fifth, the fifth and octave, then nine chords each close then open, the sub-octave rising from none to full over every step. The main LED goes dark at a new chord and blue as only the voicing changes, on the CV too. "I think there's enough arc per chord. Barely. I was also able to sequence it with my joystick. Barely." Close then open kept; the sub-octave dropped (see the design history).
 - **Twelve chords on Timbre** (branch `chords12-test`, 8fbb372, 2026-12-21), with the main LED flashing at each change: "Knob arc range is fine. CV is fine, I think -- I tried with joystick and with Bela Gliss. (Might need a flash on CV for testing -- and only for testing -- to really tell.)" The Timbre CV's volts per chord were not measured.
