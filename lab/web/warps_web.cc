@@ -126,7 +126,6 @@ ShortFrame output[kBlockSize];
   X(ring_hz, ring_increment * kSampleRate) \
   X(chords_chord, modulator.chords_->chord()) \
   X(chords_open, modulator.chords_->open()) \
-  X(chords_sub, modulator.chords_->sub()) \
   X(formant_f1_hz, v.current_.formant_hz[0]) \
   X(formant_f2_hz, v.current_.formant_hz[1]) \
   X(formant_f2_db, 20.0f * log10f(v.current_.formant_amplitude[1] / v.current_.formant_amplitude[0])) \

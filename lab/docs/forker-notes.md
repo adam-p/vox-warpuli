@@ -46,6 +46,16 @@ The change is in `CvScaler::Read()` (`warps/cv_scaler.cc`): add the CV to `algor
 
 ## Bigger changes
 
+### The chords zone's chords
+
+The chords are a table, `Chords::GetChord()` in `warps/dsp/chords.h`: each chord's two upper notes as ratios to the root (0 for a silent note), in just intonation. Timbre steps through them in order, each step centred at an even spacing (`kSteps` of them, the first and last at the knob's ends). Things to change:
+
+- **Which chords, and how many:** remove, add, or reorder rows and set `kChords`. A set for one patch works too: only blues colours, say, or Eastern ones (a phrygian or hijaz flavour from a minor second, 16:15, over the root). With fewer chords each gets more of the knob and of the CV; with more, less (at 21 steps, as now, about 12° of the knob and 0.25 V each, which Adam found just enough by hand and with a joystick sequencing it).
+- **Close, open, or both:** the first `kSingleChords` chords get one step, close; the others two, close then open (`open()`: the lower of the two upper notes an octave up). For close only, set `kSingleChords` to `kChords`; for open only, make `open()` true for every chord with a second step and set `kSteps` to `kChords`.
+- **The order of the voicings:** close then open for every chord. The other order tried (2026-12-21), mirrored, alternates: close, open, then the next chord open, close, so that each step changes only the chord or only the voicing (sus4 open to major open moves the top note a semitone rather than dropping it most of an octave). In `open()`: `((step_ - kSingleChords) % 2 == 1) != ((step_ - kSingleChords) / 2 % 2 == 1)`. Adam on the two: "splitting hairs, but I guess I prefer the close-then-open one".
+- **More notes:** only two upper notes (slots), which is why the sixth and the sevenths leave out the fifth. A third upper note costs another swarm of 8 saws per voice in the swarm carrier: check the CPU with `tools/m4_profile.py`.
+- **The sub-octave:** taken out (2026-12-23). It was a slot an octave below the root, 4 saws in the swarm, in the trial at tag `archive/chords12-test` (c15cbfd) rising from none to full over each step (and in releases up to v1.2 fading in over the end of each of six chords). Adam: "It can be nice, although not terribly noticeable", and later "isn't worth it, and maybe even takes away from the character of the chords. But it's not bad!" To bring it back, take that commit's `chords.h`: a fourth slot at ratio 0.5, `kSubSaws`, and `sub_` set in `Render()`. It costs about 4 KB of CCM (its comb's delay line) and 4 saws.
+
 ### The freeze length
 
 The freeze switch holds 2 s of voice: `kScanFrames` (250 hops of 8 ms) in two rings. `LpcVocoder`'s ring (`warps/dsp/lpc_vocoder.h`) keeps 112 bytes a frame (40 reflection coefficients in 16 bits, gain, level, noisiness, the note followed, F1 and F2 and their levels): 28 KB of main RAM. The channel vocoder's ring (`warps/dsp/channel_vocoder.h`) keeps 20 band levels in 16 bits, 40 bytes a frame: 10 KB of CCM.

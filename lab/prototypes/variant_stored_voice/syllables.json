@@ -1,0 +1,359 @@
+[
+ {
+  "text": "to",
+  "word": true,
+  "start": 1.135,
+  "vowel": 1.255,
+  "end": 1.4
+ },
+ {
+  "text": "be",
+  "word": true,
+  "start": 1.4,
+  "vowel": 1.445,
+  "end": 1.78
+ },
+ {
+  "text": "or",
+  "word": true,
+  "start": 1.78,
+  "vowel": 1.87,
+  "end": 1.97
+ },
+ {
+  "text": "not",
+  "word": true,
+  "start": 1.97,
+  "vowel": 2.075,
+  "end": 2.28
+ },
+ {
+  "text": "to",
+  "word": true,
+  "start": 2.28,
+  "vowel": 2.325,
+  "end": 2.43
+ },
+ {
+  "text": "be",
+  "word": true,
+  "start": 2.43,
+  "vowel": 2.465,
+  "end": 2.705
+ },
+ {
+  "text": "that",
+  "word": true,
+  "start": 3.07,
+  "vowel": 3.23,
+  "end": 3.375
+ },
+ {
+  "text": "is",
+  "word": true,
+  "start": 3.375,
+  "vowel": 3.425,
+  "end": 3.545
+ },
+ {
+  "text": "the",
+  "word": true,
+  "start": 3.545,
+  "vowel": 3.58,
+  "end": 3.66
+ },
+ {
+  "text": "ques",
+  "word": true,
+  "start": 3.66,
+  "vowel": 3.765,
+  "end": 3.92
+ },
+ {
+  "text": "tion",
+  "word": false,
+  "start": 3.92,
+  "vowel": 4.015,
+  "end": 4.235
+ },
+ {
+  "text": "whe",
+  "word": true,
+  "start": 4.92,
+  "vowel": 5.0,
+  "end": 5.035
+ },
+ {
+  "text": "ther",
+  "word": false,
+  "start": 5.035,
+  "vowel": 5.07,
+  "end": 5.185
+ },
+ {
+  "text": "tis",
+  "word": true,
+  "start": 5.185,
+  "vowel": 5.26,
+  "end": 5.355
+ },
+ {
+  "text": "no",
+  "word": true,
+  "start": 5.355,
+  "vowel": 5.55,
+  "end": 5.68
+ },
+ {
+  "text": "bler",
+  "word": false,
+  "start": 5.68,
+  "vowel": 5.82,
+  "end": 6.045
+ },
+ {
+  "text": "in",
+  "word": true,
+  "start": 6.045,
+  "vowel": 6.07,
+  "end": 6.16
+ },
+ {
+  "text": "the",
+  "word": true,
+  "start": 6.16,
+  "vowel": 6.18,
+  "end": 6.27
+ },
+ {
+  "text": "mind",
+  "word": true,
+  "start": 6.27,
+  "vowel": 6.445,
+  "end": 7.015
+ },
+ {
+  "text": "to",
+  "word": true,
+  "start": 7.015,
+  "vowel": 7.075,
+  "end": 7.24
+ },
+ {
+  "text": "suf",
+  "word": true,
+  "start": 7.24,
+  "vowel": 7.31,
+  "end": 7.415
+ },
+ {
+  "text": "fer",
+  "word": false,
+  "start": 7.415,
+  "vowel": 7.48,
+  "end": 7.57
+ },
+ {
+  "text": "the",
+  "word": true,
+  "start": 7.57,
+  "vowel": 7.61,
+  "end": 7.66
+ },
+ {
+  "text": "slings",
+  "word": true,
+  "start": 7.66,
+  "vowel": 7.9,
+  "end": 8.235
+ },
+ {
+  "text": "and",
+  "word": true,
+  "start": 8.235,
+  "vowel": 8.285,
+  "end": 8.5
+ },
+ {
+  "text": "ar",
+  "word": true,
+  "start": 8.5,
+  "vowel": 8.59,
+  "end": 8.655
+ },
+ {
+  "text": "rows",
+  "word": false,
+  "start": 8.655,
+  "vowel": 8.785,
+  "end": 9.01
+ },
+ {
+  "text": "of",
+  "word": true,
+  "start": 9.01,
+  "vowel": 9.08,
+  "end": 9.125
+ },
+ {
+  "text": "out",
+  "word": true,
+  "start": 9.125,
+  "vowel": 9.185,
+  "end": 9.385
+ },
+ {
+  "text": "ra",
+  "word": false,
+  "start": 9.385,
+  "vowel": 9.55,
+  "end": 9.69
+ },
+ {
+  "text": "geous",
+  "word": false,
+  "start": 9.69,
+  "vowel": 9.78,
+  "end": 10.03
+ },
+ {
+  "text": "for",
+  "word": true,
+  "start": 10.03,
+  "vowel": 10.12,
+  "end": 10.235
+ },
+ {
+  "text": "tune",
+  "word": false,
+  "start": 10.235,
+  "vowel": 10.34,
+  "end": 10.585
+ },
+ {
+  "text": "or",
+  "word": true,
+  "start": 11.125,
+  "vowel": 11.19,
+  "end": 11.28
+ },
+ {
+  "text": "to",
+  "word": true,
+  "start": 11.28,
+  "vowel": 11.315,
+  "end": 11.4
+ },
+ {
+  "text": "take",
+  "word": true,
+  "start": 11.4,
+  "vowel": 11.5,
+  "end": 11.925
+ },
+ {
+  "text": "arms",
+  "word": true,
+  "start": 11.925,
+  "vowel": 11.945,
+  "end": 12.2
+ },
+ {
+  "text": "a",
+  "word": true,
+  "start": 12.2,
+  "vowel": 12.26,
+  "end": 12.385
+ },
+ {
+  "text": "gainst",
+  "word": false,
+  "start": 12.385,
+  "vowel": 12.44,
+  "end": 12.775
+ },
+ {
+  "text": "a",
+  "word": true,
+  "start": 12.775,
+  "vowel": 12.83,
+  "end": 12.995
+ },
+ {
+  "text": "sea",
+  "word": true,
+  "start": 12.995,
+  "vowel": 13.16,
+  "end": 13.2
+ },
+ {
+  "text": "of",
+  "word": true,
+  "start": 13.2,
+  "vowel": 13.2,
+  "end": 13.29
+ },
+ {
+  "text": "trou",
+  "word": true,
+  "start": 13.29,
+  "vowel": 13.42,
+  "end": 13.52
+ },
+ {
+  "text": "bles",
+  "word": false,
+  "start": 13.52,
+  "vowel": 13.56,
+  "end": 14.01
+ },
+ {
+  "text": "and",
+  "word": true,
+  "start": 14.21,
+  "vowel": 14.31,
+  "end": 14.41
+ },
+ {
+  "text": "by",
+  "word": true,
+  "start": 14.41,
+  "vowel": 14.555,
+  "end": 14.72
+ },
+ {
+  "text": "op",
+  "word": true,
+  "start": 14.72,
+  "vowel": 14.72,
+  "end": 14.81
+ },
+ {
+  "text": "po",
+  "word": false,
+  "start": 14.81,
+  "vowel": 14.92,
+  "end": 15.075
+ },
+ {
+  "text": "sing",
+  "word": false,
+  "start": 15.075,
+  "vowel": 15.155,
+  "end": 15.455
+ },
+ {
+  "text": "end",
+  "word": true,
+  "start": 15.645,
+  "vowel": 15.715,
+  "end": 15.98
+ },
+ {
+  "text": "them",
+  "word": true,
+  "start": 15.98,
+  "vowel": 16.045,
+  "end": 16.4
+ }
+]
