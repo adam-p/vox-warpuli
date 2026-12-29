@@ -5,6 +5,7 @@ What is still to be heard or checked on the module, and what has been. Firmware 
 ## To test
 
 - **Parasites' modes** (branch `parasites`, 01996e7, 2026-12-27; `build/warps/vox-warpuli-01996e7-parasites-modes.wav` in the `vox-warpuli-parasites` worktree, about 200 s to load): Parasites' modes beside vox-warpuli, which takes the place of Parasites' Vocoder, chosen by holding the button and turning Algorithm. Heard so far: through every mode and back (81b2356), power-up, the change of mode, input 1's triggers and the Level CVs in Parasites' modes (01996e7; see `design-history.md`). Still to check:
+    - Input 1's freeze (ec5ee44, `build/warps/vox-warpuli-ec5ee44-parasites-modes.wav`): a gate (the Bloom) holds the freeze switch while high, and a trigger (Pamela's, Ornament & Crime's) toggles it.
     - Whether vox-warpuli is quieter than Parasites' modes (Adam: "I have a bit of a sense that our volume levels might be a bit lower than the other Parasites modes"; measured in `design-history.md`).
     - In a Parasites mode, with nothing or a quiet voice in input 2 and Level 2 turned well up: whether a faint crackle or static is there that isn't in vox-warpuli (the normalization probe, which only Parasites' modes toggle).
     - Calibration on the 5 s hold, from vox-warpuli and from a Parasites mode: optional, and only with a source of exactly 1 V and 3 V.

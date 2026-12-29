@@ -11,7 +11,7 @@ The Algorithm knob picks one of six zones; the position within a zone shifts the
 - ⬜ **Formant filter:** two resonators at the voice's first two formants; Timbre decays it like a damaged transmission, dirty one way and pretty the other.
 - 🩵 **Whisper:** noise in place of the carrier; Timbre pitches it with a comb one way, and adds a crowd, vocal fry and smear the other.
 
-Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1's triggers do); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre, it sets the FM carrier's ratio.
+Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does: a trigger toggles it, a gate holds it); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre, it sets the FM carrier's ratio.
 
 It also carries the other modes of Matthias Puech's [Parasites](https://github.com/mqtthiqs/parasites) firmware for Warps: hold the button and turn Algorithm to choose among its nine stops, and let go. vox-warpuli is the seventh, where Parasites has its Vocoder; the other eight work as [Parasites' manual](https://mqtthiqs.github.io/parasites/warps.html) describes.
 
