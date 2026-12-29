@@ -357,6 +357,10 @@ class Modulator {
   float trigger_high_pass_;
   float trigger_previous_;
   bool trigger_rise_armed_;  // Back under kTriggerRearm since the last rise.
+  bool trigger_fall_armed_;
+  bool trigger_high_;  // A rise and no fall since.
+  size_t trigger_high_samples_;  // Since that rise.
+  size_t trigger_gate_samples_;  // kGateSeconds.
   size_t trigger_hold_off_;  // Samples left before an edge can count.
   float buffer_[4][kMaxBlockSize];
 
