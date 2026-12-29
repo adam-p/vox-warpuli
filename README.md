@@ -11,11 +11,15 @@ The Algorithm knob picks one of six zones; the position within a zone shifts the
 - ⬜ **Formant filter:** two resonators at the voice's first two formants; Timbre decays it like a damaged transmission, dirty one way and pretty the other.
 - 🩵 **Whisper:** noise in place of the carrier; Timbre pitches it with a comb one way, and adds a crowd, vocal fry and smear the other.
 
-Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1 does, by gate or trigger); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre or Algorithm, it sets the FM carrier's ratio or input 1's freeze mode. The site, https://adam-p.ca/vox-warpuli/, has a [cheatsheet](https://adam-p.ca/vox-warpuli/) of what every knob position, button gesture and jack does, a [primer](https://adam-p.ca/vox-warpuli/primer/) on how a vocoder takes a voice apart, and a [simulator](https://adam-p.ca/vox-warpuli/simulator/) that runs the firmware in the browser. The full account of every control, and why, is in `lab/docs/design-history.md`.
+Algorithm's two ends freeze the voice. The button toggles the freeze switch (or input 1's triggers do); a double tap toggles pitch following; held for a second it steps the carrier; held while turning Timbre, it sets the FM carrier's ratio.
+
+It also carries the other modes of Matthias Puech's [Parasites](https://github.com/mqtthiqs/parasites) firmware for Warps: hold the button and turn Algorithm to choose among its nine stops, and let go. vox-warpuli is the seventh, where Parasites has its Vocoder; the other eight work as [Parasites' manual](https://mqtthiqs.github.io/parasites/warps.html) describes.
+
+The site, https://adam-p.ca/vox-warpuli/, has a [cheatsheet](https://adam-p.ca/vox-warpuli/) of what every knob position, button gesture and jack does, a [primer](https://adam-p.ca/vox-warpuli/primer/) on how a vocoder takes a voice apart, and a [simulator](https://adam-p.ca/vox-warpuli/simulator/) that runs the firmware in the browser. The full account of every control, and why, is in `lab/docs/design-history.md`.
 
 ## Layout
 
-- `warps/`: the firmware (Mutable Instruments' Warps code, with the fork's changes).
+- `warps/`: the firmware (Mutable Instruments' Warps code, with the fork's changes); `warps/parasites/`, Parasites' modes (see its README).
 - `docs/`: the GitHub Pages site, built by `lab/tools/build_site.py`: don't edit it.
 - `stmlib/`, `stm_audio_bootloader/`: Mutable Instruments' libraries, as git submodules at their upstream commits.
 - `lab/`: everything around the firmware:
@@ -53,6 +57,6 @@ Clone with `--recursive` (or run `git submodule update --init`).
 
 ## Licence and credits
 
-Mutable Instruments' code is by Emilie Gillet, under the MIT licence; the fork's files are by Adam Pritchard, under the MIT licence too, as each file's header says. Warps' hardware design is Mutable Instruments' (cc-by-sa-3.0). "Mutable Instruments" is a registered trademark; this is not their product.
+Mutable Instruments' code is by Emilie Gillet, under the MIT licence; Parasites' changes to it (`warps/parasites/`, and its reading of the knobs and its UI merged into `warps/`) are by Matthias Puech, under the MIT licence; the fork's files are by Adam Pritchard, under the MIT licence too, as each file's header says. Warps' hardware design is Mutable Instruments' (cc-by-sa-3.0). "Mutable Instruments" is a registered trademark; this is not their product.
 
 `lab/voices/vocadito_set.flac` is from the vocadito dataset (R. M. Bittner, K. Pasalo, J. J. Bosch, G. Meseguer-Brocal and D. Rubinstein), under CC BY 4.0: see `lab/voices/README.md`.
