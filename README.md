@@ -1,5 +1,7 @@
 # vox-warpuli
 
+A vocoder for Warps, built on [Parasites](https://github.com/mqtthiqs/parasites).
+
 Alternative firmware for the Mutable Instruments Warps module: a talking-synth vocoder. Your voice goes into input 2; the module re-voices it with an internal carrier (saw, swarm, noise or FM, at Level 1's pitch or following your voice's) or with input 1.
 
 The Algorithm knob picks one of six zones; the position within a zone shifts the formants, and Timbre is each zone's own effect:
