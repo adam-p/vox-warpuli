@@ -1,6 +1,6 @@
 # Warps LPC: hardware testing
 
-What is still to be heard or checked on the module, and what has been. Firmware is the latest release's WAV (`build/warps/vox-warpuli.wav`, release v1.0) unless an item says otherwise. Verdicts and the reasons behind changes go in `design-history.md`; this list only tracks what is tested.
+What is still to be heard or checked on the module, and what has been. Firmware is the latest release's WAV (`build/warps/vox-warpuli.wav`, release v1.3) unless an item says otherwise. Verdicts and the reasons behind changes go in `design-history.md`; this list only tracks what is tested.
 
 ## To test
 
