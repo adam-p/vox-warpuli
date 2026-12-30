@@ -695,7 +695,10 @@ void Modulator::FreezeFromInput1(const ShortFrame* input, size_t size) {
   // internal one is not an edge; only no edge is armed meanwhile.
   const bool internal = parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL;
   for (size_t i = 0; i < size; ++i) {
-    const float x = static_cast<float>(input[i].l) / 32768.0f;
+    // Negated: the module's input stage inverts input 1, so a rise at the jack
+    // is a fall in the samples (on the module, triggers did nothing and a gate
+    // held the switch while low until this, 2026-12-29).
+    const float x = -static_cast<float>(input[i].l) / 32768.0f;
     trigger_high_pass_ = trigger_coefficient_ * (trigger_high_pass_ + x - trigger_previous_);
     trigger_previous_ = x;
     if (trigger_hold_off_ || !internal) {

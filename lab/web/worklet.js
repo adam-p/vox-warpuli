@@ -307,7 +307,9 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.levels = {count: 0, inputPower: 0, inputPeak: 0, outputPower: 0, outputPeak: 0, auxPower: 0, auxPeak: 0, clipped: 0};
   }
 
-  // The next sample patched into input 1 (this.input1), -1 to 1.
+  // The next sample patched into input 1 (this.input1), -1 to 1, as the codec
+  // reads it: negated, as the module's input stage inverts it (see
+  // Modulator::FreezeFromInput1()).
   nextInput1() {
     const {source, volts, hz} = this.input1;
     if (source === 'off') return 0;
@@ -332,7 +334,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
       this.input1Phase += hz / kSampleRate;
       if (this.input1Phase >= 1) this.input1Phase -= 1;
     }
-    return x * scale;
+    return -x * scale;
   }
 
   // The next 32 kHz sample of the output listened to (this.listen).
