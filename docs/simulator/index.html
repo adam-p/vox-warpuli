@@ -181,7 +181,7 @@
 <main>
   <header>
     <h1>vox-warpuli</h1>
-    <div id="status">fork cc806e7</div>
+    <div id="status">fork 5581c0c</div>
     <button id="play">Play</button>
     <button id="mute" aria-pressed="false">Mute</button>
     <button id="copy">Copy settings</button>
@@ -206,7 +206,6 @@
       <span>freeze</span><div class="options" id="freeze-options"></div>
       <span>wander</span><div class="options" id="wander-options"></div>
       <span>FM ratio</span><div class="options" id="fm-ratio-options"></div>
-      <span>input 1 freeze</span><div class="options" id="freeze-method-options"></div>
       <span>listen to</span><div class="options" id="listen-options"></div>
       <span>Algorithm CV</span><div class="cv"><input id="algorithm-cv" type="range" min="-5" max="5" step="0.01" value="0" aria-label="Algorithm CV in volts"><span id="algorithm-cv-value">0.00 V</span><button id="algorithm-cv-zero">0 V</button></div>
       <span>Level 1 CV</span><div class="cv"><input id="level-1-cv" type="range" min="-5" max="5" step="0.0833333" value="0" aria-label="Level 1 CV in volts, 1 V an octave"><span id="level-1-cv-value">0.00 V</span><button id="level-1-cv-zero">0 V</button></div>
@@ -652,7 +651,6 @@
   }
   choices('carrier-options', [['saw', 1], ['swarm', 2], ['noise', 3], ['FM', 4], ['external', 0]], 'carrier', () => d.carrier_shape);
   choices('fm-ratio-options', kFmRatios.map((r, i) => [r, i]), 'fm_ratio', () => d.fm_ratio);
-  choices('freeze-method-options', [['trigger', 0], ['gate', 1]], 'freeze_on_gate', () => d.freeze_on_gate);
   choices('pitch-options', [['Level 1', 0], ['your voice', 1]], 'follow', () => d.follow);
   choices('freeze-options', [['off', 0], ['on', 1]], 'freeze', () => d.freeze_switch);
   // Page only: the freeze switch's Wander (its held place drifting ±31 ms over
@@ -1178,14 +1176,14 @@
   // about it (the raw knob positions reproduce it in web/render.mjs). Shown in
   // a text box to copy by hand if the clipboard refuses.
   function settingsText() {
-    const lines = [`${document.title}, fork cc806e7`];
+    const lines = [`${document.title}, fork 5581c0c`];
     const names = ['Level 1', 'Level 2', 'Algorithm', 'Timbre'];
     pots.forEach((v, i) => {
       let shown = knobs[i].value.textContent;
       if (i === 2 && d) shown = `${d.freeze ? 'freeze' : kModels[d.voice_model]}, ${shown}`;
       lines.push(`${names[i]}: ${v.toFixed(3)} (${shown})`);
     });
-    if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}, FM ratio: ${kFmRatios[d.fm_ratio]}, input 1 freeze: ${d.freeze_on_gate ? 'gate' : 'trigger'}`);
+    if (d) lines.push(`carrier: ${kCarriers[d.carrier_shape]}, pitch: ${d.follow ? 'follows the voice' : 'Level 1'}, freeze switch: ${d.freeze_switch ? 'on' : 'off'}, FM ratio: ${kFmRatios[d.fm_ratio]}`);
     lines.push(`input 1: ${input1.source}` + (input1.source === 'off' ? '' : `, ${Number(input1.volts).toFixed(1)} V` + (['saw', 'pad', 'plucks'].includes(input1.source) ? `, ${noteName(input1.note)}` : '')));
     lines.push(`listening to: the ${listenTo} output`);
     const looped = loop ? `, looping ${loop[0].toFixed(2)} to ${loop[1].toFixed(2)} s` : '';
@@ -1352,7 +1350,7 @@
   // Each supporting file's content hash, as a query on its URL, so that a
   // cache (the site's Cloudflare keeps .js and .flac for hours) never hands
   // out an old copy after a rebuild.
-  const kVersions = {"worklet.js": "c22ea7b851", "warps.wasm": "5e20ad63db", "voices/fortuneteller.flac": "8a3327dc19", "voices/flat.flac": "dfc916bbb0", "voices/dynamic.flac": "68a150bed7", "voices/happy_birthday.flac": "c76f9e6975", "voices/tobe.flac": "6acdb8c7ee", "voices/vocadito_set.flac": "754e61f193"};
+  const kVersions = {"worklet.js": "657104cd52", "warps.wasm": "3cf58e22b2", "voices/fortuneteller.flac": "8a3327dc19", "voices/flat.flac": "dfc916bbb0", "voices/dynamic.flac": "68a150bed7", "voices/happy_birthday.flac": "c76f9e6975", "voices/tobe.flac": "6acdb8c7ee", "voices/vocadito_set.flac": "754e61f193"};
   const versioned = (path) => kVersions[path] ? `${path}?v=${kVersions[path]}` : path;
   for (const name of kVoices) $('builtin').append(new Option(name, name));
   $('builtin').value = kVoices.includes(store.get('voice', '')) ? store.get('voice', '') : kVoices[0];

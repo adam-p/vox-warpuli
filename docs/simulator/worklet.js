@@ -6,9 +6,8 @@
 // 2 Algorithm, 3 Timbre; 0 to 1), {type: 'button', pressed},
 // {type: 'carrier', value} (a CarrierShape), {type: 'follow', value} (0 or 1),
 // {type: 'freeze', value} (the freeze switch, 0 or 1),
-// {type: 'fm_ratio', value} (an index in kFmRatios), {type: 'freeze_on_gate',
-// value} (0 or 1), {type: 'wander', value} (0 stops the freeze switch's
-// Wander; page only),
+// {type: 'fm_ratio', value} (an index in kFmRatios), {type: 'wander', value}
+// (0 stops the freeze switch's Wander; page only),
 // {type: 'algorithm_cv', value} (volts), {type: 'level_1_cv', value} (volts),
 // {type: 'voice', samples} (a Float32Array at 32 kHz, looped into the
 // modulator input), {type: 'loop', start, end} (the samples it loops, end
@@ -274,7 +273,6 @@ class WarpsProcessor extends AudioWorkletProcessor {
       case 'follow': x.warps_set_follow(message.value); break;
       case 'freeze': x.warps_set_freeze(message.value); break;
       case 'fm_ratio': x.warps_set_fm_ratio(message.value); break;
-      case 'freeze_on_gate': x.warps_set_freeze_on_gate(message.value); break;
       case 'wander': x.warps_set_wander(message.value); break;
       case 'algorithm_cv': x.warps_set_algorithm_cv(message.value); break;
       case 'level_1_cv': x.warps_set_level_1_cv(message.value); break;
@@ -309,7 +307,9 @@ class WarpsProcessor extends AudioWorkletProcessor {
     this.levels = {count: 0, inputPower: 0, inputPeak: 0, outputPower: 0, outputPeak: 0, auxPower: 0, auxPeak: 0, clipped: 0};
   }
 
-  // The next sample patched into input 1 (this.input1), -1 to 1.
+  // The next sample patched into input 1 (this.input1), -1 to 1, as the codec
+  // reads it: negated, as the module's input stage inverts it (see
+  // Modulator::FreezeFromInput1()).
   nextInput1() {
     const {source, volts, hz} = this.input1;
     if (source === 'off') return 0;
@@ -334,7 +334,7 @@ class WarpsProcessor extends AudioWorkletProcessor {
       this.input1Phase += hz / kSampleRate;
       if (this.input1Phase >= 1) this.input1Phase -= 1;
     }
-    return x * scale;
+    return -x * scale;
   }
 
   // The next 32 kHz sample of the output listened to (this.listen).

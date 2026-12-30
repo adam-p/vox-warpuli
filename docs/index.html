@@ -136,7 +136,7 @@ a { color: var(--accent); }
 <div class="page">
   <header>
     <h1>vox-warpuli cheatsheet</h1>
-    <p class="sub">What each knob position does in <a href="https://github.com/adam-p/vox-warpuli">vox-warpuli</a> 1.2, alternative firmware for the Mutable Instruments Warps module: a vocoder for your voice. Patch your voice into input 2 and listen at the main output. To try it without the module, the <a href="simulator/">simulator</a> runs the firmware in your browser; for how it works, read <a href="primer/">Vocoding: a primer</a>.</p>
+    <p class="sub">What each knob position does in <a href="https://github.com/adam-p/vox-warpuli">vox-warpuli</a> 1.3, alternative firmware for the Mutable Instruments Warps module: a vocoder for Warps, built on <a href="https://github.com/mqtthiqs/parasites">Parasites</a>. Patch your voice into input 2 and listen at the main output. To try it without the module, the <a href="simulator/">simulator</a> runs the firmware in your browser; for how it works, read <a href="primer/">Vocoding: a primer</a>.</p>
     <p class="sub">To install, download <span class="mono">vox-warpuli.wav</span> from the <a href="https://github.com/adam-p/vox-warpuli/releases/latest">latest release</a> and play it into the module in its bootloader, as for a stock Warps update.</p>
     <p class="sub">Algorithm's clock positions were measured on one module, whose reading doesn't change for about 25° from the counterclockwise stop and 22° from the clockwise one. Timbre's assume 300° of even travel, 7:00 to 5:00, so treat them as approximate.</p>
   </header>
@@ -431,14 +431,14 @@ a { color: var(--accent); }
         <p><b>Double-tap, within 250 ms:</b> the pitch follows your voice, or Level 1 again (see above). The freeze switch goes back as it was.</p>
         <p><b>Hold 1 s and let go:</b> the next carrier: external, saw, swarm, noise, FM, back to external. It changes when you let go, and the freeze switch goes back as it was. The small LED shows the carrier: off for external, green for saw, yellow for swarm, red for noise, amber for FM.</p>
         <p><b>Hold and turn Timbre:</b> the FM carrier's ratio, in eleven steps from left to right: ×0.5, ×0.71, ×1, ×1.41, ×1.5, ×2 (the default, at about 1:00), ×2.76, ×3, ×3.5, ×4, ×5. On the note's harmonics: ×1, ×2, ×3, ×4, ×5; on the octave below's: ×0.5, ×1.5, ×3.5; inharmonic, bell-like, the same on every note: ×0.71, ×1.41, ×2.76. While you hold, the main LED shows it, round the colour wheel from red to magenta, going dark for a moment at each step. You can set it with any carrier. ×5 is quieter than the rest.</p>
-        <p><b>Hold and turn Algorithm:</b> how input 1 works the freeze switch: left of noon a gate holds it while high, right of noon each trigger toggles it (the default). The main LED shows white for gate, green for trigger. Input 1's triggers count from about 1 s after power-up.</p>
+        <p><b>Hold and turn Algorithm:</b> the mode, one of nine stops across the knob: Parasites' modes, with vox-warpuli seventh, where Parasites has its Vocoder. While you hold, the main LED pulses in the stop's colour (vox-warpuli's is yellow); the mode changes when you let go. In Parasites' modes the knobs and the button work as in Parasites: see <a href="https://mqtthiqs.github.io/parasites/warps.html">its manual</a>.</p>
         <p>Turning a knob while holding means the hold doesn't change the carrier or start calibration, and the freeze switch goes back as it was. Let go and each knob goes back to its usual job at once, from where it now points: the zone or Timbre jumps there.</p>
-        <p>The carrier, the pitch, the FM ratio and the freeze by gate or trigger survive power-off; the freeze switch doesn't. Holding for 10 s without turning a knob, with both Level CV jacks unpatched, starts pitch calibration (both LEDs blink).</p>
+        <p>The mode, the carrier, the pitch and the FM ratio survive power-off; the freeze switch doesn't. Holding for about 5 s without turning a knob, with both Level CV jacks unpatched, starts pitch calibration (both LEDs blink), as in Parasites.</p>
       </div>
       <div class="control">
         <h3>Inputs</h3>
         <p><b>Input 2:</b> your voice.</p>
-        <p><b>Input 1:</b> the carrier when the small LED is off. With an internal carrier, it works the freeze switch instead: each trigger toggles it, or a gate holds it while high (hold and turn Algorithm to choose), from about 0.8 V. The button still works between edges. At audio rates it gets weird.</p>
+        <p><b>Input 1:</b> the carrier when the small LED is off. With an internal carrier, it works the freeze switch instead: a trigger toggles it, and a gate holds it on while high and lets go when it falls, whatever the switch was before (anything high for 50 ms or more is a gate), from about 0.8 V, counting from about 1 s after power-up. The button still works between edges. At audio rates it gets weird.</p>
       </div>
       <div class="control">
         <h3>Outputs</h3>
