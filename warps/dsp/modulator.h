@@ -359,6 +359,7 @@ class Modulator {
   bool trigger_rise_armed_;  // Back under kTriggerRearm since the last rise.
   bool trigger_fall_armed_;
   bool trigger_high_;  // A rise and no fall since.
+  bool trigger_gate_;  // And for kGateSeconds or more: a gate.
   size_t trigger_high_samples_;  // Since that rise.
   size_t trigger_gate_samples_;  // kGateSeconds.
   size_t trigger_hold_off_;  // Samples left before an edge can count.

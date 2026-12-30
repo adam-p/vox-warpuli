@@ -66,9 +66,9 @@ const float kFmTrim = 0.355f;  // -9 dB.
 // leaves a spike whether it reaches the codec AC-coupled or not; a spike past
 // kTriggerThreshold (about 0.8 V) is a rise, one past -kTriggerThreshold a
 // fall, and the next edge the same way waits until the high-passed input is
-// back within kTriggerRearm. A fall at least kGateSeconds after the rise ends
-// a gate rather than a trigger: triggers are 1 to 20 ms (Pamela's shortest
-// and Ornament & Crime's about 5 ms), and nearly every gate is longer, even a
+// back within kTriggerRearm. Input 1 high for kGateSeconds with no fall is a
+// gate rather than a trigger: triggers are 1 to 20 ms (Pamela's shortest and
+// Ornament & Crime's about 5 ms), and nearly every gate is longer, even a
 // sequencer's sixteenths at 120 BPM (about 60 ms at half the step). No edge
 // counts for kTriggerHoldOffSeconds after power-up, so that the codec's start
 // does not freeze the module.
@@ -292,7 +292,7 @@ void Modulator::Init(float sample_rate, ChannelVocoder* channel_vocoder,
   trigger_coefficient_ = expf(-2.0f * M_PI_F * kTriggerHighPassHz / sample_rate);
   trigger_high_pass_ = trigger_previous_ = 0.0f;
   trigger_rise_armed_ = trigger_fall_armed_ = false;
-  trigger_high_ = false;
+  trigger_high_ = trigger_gate_ = false;
   trigger_high_samples_ = 0;
   trigger_gate_samples_ = static_cast<size_t>(kGateSeconds * sample_rate);
   trigger_hold_off_ = static_cast<size_t>(kTriggerHoldOffSeconds * sample_rate);
@@ -687,12 +687,17 @@ FmShape Modulator::FmCarrierShape(size_t size) {
 }
 
 void Modulator::FreezeFromInput1(const ShortFrame* input, size_t size) {
-  // A rise toggles the freeze switch, as a tap of the button does, at once,
-  // whether a trigger or a gate follows; the fall of a gate (kGateSeconds or
-  // more after the rise) toggles it back, so that a gate holds it while high.
-  // Each once per edge, so that the button still works between edges. The
-  // high-pass runs with the external carrier too, so that switching to an
-  // internal one is not an edge; only no edge is armed meanwhile.
+  // A rise toggles the freeze switch at once, as a tap of the button does, as
+  // a trigger should. If no fall follows within kGateSeconds, it is a gate,
+  // which turns the switch on, and its fall turns it off: a gate holds the
+  // switch while high, whatever it was before, so that a cable moved to a
+  // source already high does not leave the switch on while low. A gate that
+  // comes while the switch is on turns it off for kGateSeconds (its rise
+  // could still be a trigger's) and then on again. Only the input's edges are
+  // seen, not its level (the codec's inputs are AC-coupled), and the button
+  // still works between them. The high-pass runs with the external carrier
+  // too, so that switching to an internal one is not an edge; only no edge
+  // is armed meanwhile.
   const bool internal = parameters_.carrier_shape != CARRIER_SHAPE_EXTERNAL;
   for (size_t i = 0; i < size; ++i) {
     // Negated: the module's input stage inverts input 1, so a rise at the jack
@@ -704,26 +709,29 @@ void Modulator::FreezeFromInput1(const ShortFrame* input, size_t size) {
     if (trigger_hold_off_ || !internal) {
       trigger_hold_off_ -= trigger_hold_off_ ? 1 : 0;
       trigger_rise_armed_ = trigger_fall_armed_ = false;
-      trigger_high_ = false;
+      trigger_high_ = trigger_gate_ = false;
       continue;
     }
-    if (trigger_high_) {
-      ++trigger_high_samples_;
+    if (trigger_high_ && !trigger_gate_ &&
+        ++trigger_high_samples_ >= trigger_gate_samples_) {
+      trigger_gate_ = true;
+      parameters_.freeze_switch = true;
     }
     if (trigger_rise_armed_ && trigger_high_pass_ > kTriggerThreshold) {
       trigger_rise_armed_ = false;
       parameters_.freeze_switch = !parameters_.freeze_switch;
       trigger_high_ = true;
+      trigger_gate_ = false;
       trigger_high_samples_ = 0;
     } else if (!trigger_rise_armed_ && trigger_high_pass_ < kTriggerRearm) {
       trigger_rise_armed_ = true;
     }
     if (trigger_fall_armed_ && trigger_high_pass_ < -kTriggerThreshold) {
       trigger_fall_armed_ = false;
-      if (trigger_high_ && trigger_high_samples_ >= trigger_gate_samples_) {
-        parameters_.freeze_switch = !parameters_.freeze_switch;
+      if (trigger_gate_) {
+        parameters_.freeze_switch = false;
       }
-      trigger_high_ = false;
+      trigger_high_ = trigger_gate_ = false;
     } else if (!trigger_fall_armed_ && trigger_high_pass_ > -kTriggerRearm) {
       trigger_fall_armed_ = true;
     }
